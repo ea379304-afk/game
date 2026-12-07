@@ -1,0 +1,6 @@
+{
+  "name": "Raven",
+  "description": "Tactical 3D first-person shooter in Three.js WebGL with desert bomb-defusal map, full arsenal, grenades, economy, and AI bots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1060 @@
+import * as THREE from 'three';
+
+function makeMat(color, opts = {}) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: opts.roughness ?? 0.5,
+    metalness: opts.metalness ?? 0.15,
+    emissive: opts.emissive ?? 0x000000,
+    emissiveIntensity: opts.emissiveIntensity ?? 0,
+    side: opts.side ?? THREE.FrontSide,
+  });
+}
+
+function roundedBlock(w, h, d, r = 0.025, bevel = 0.01) {
+  const ww = Math.max(0.02, w - bevel * 2);
+  const hh = Math.max(0.02, h - bevel * 2);
+  const rad = Math.min(r, ww * 0.45, hh * 0.45);
+  const s = new THREE.Shape();
+  s.moveTo(-ww / 2 + rad, -hh / 2);
+  s.lineTo(ww / 2 - rad, -hh / 2);
+  s.quadraticCurveTo(ww / 2, -hh / 2, ww / 2, -hh / 2 + rad);
+  s.lineTo(ww / 2, hh / 2 - rad);
+  s.quadraticCurveTo(ww / 2, hh / 2, ww / 2 - rad, hh / 2);
+  s.lineTo(-ww / 2 + rad, hh / 2);
+  s.quadraticCurveTo(-ww / 2, hh / 2, -ww / 2, hh / 2 - rad);
+  s.lineTo(-ww / 2, -hh / 2 + rad);
+  s.quadraticCurveTo(-ww / 2, -hh / 2, -ww / 2 + rad, -hh / 2);
+
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth: Math.max(0.01, d - bevel * 2),
+    bevelEnabled: true,
+    bevelSegments: 4,
+    steps: 1,
+    bevelSize: bevel,
+    bevelThickness: bevel,
+    curveSegments: 10,
+  });
+  g.center();
+  g.computeVertexNormals();
+  return g;
+}
+
+function latheProfile(pts, segs = 22, sx = 1, sz = 1) {
+  const g = new THREE.LatheGeometry(
+    pts.map(([r, y]) => new THREE.Vector2(Math.max(0.004, r), y)),
+    segs
+  );
+  g.computeVertexNormals();
+  if (sx !== 1 || sz !== 1) g.scale(sx, 1, sz);
+  return g;
+}
+
+function curvedPath(coords, radius = 0.02, segs = 20, radSegs = 12) {
+  const curve = new THREE.CatmullRomCurve3(coords.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const g = new THREE.TubeGeometry(curve, segs, radius, radSegs, false);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Normaliza qualquer nome/ID de skin para um canônico único.
+ */
+export function resolveSkinKey(rawId = 'soldier') {
+  const k = String(rawId || 'soldier')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_');
+
+  const aliases = {
+    soldier: 'soldier',
+    soldado: 'soldier',
+    operador: 'soldier',
+    team_kit: 'soldier',
+    kit_time: 'soldier',
+    hulk: 'hulk',
+    bruto: 'hulk',
+    dino: 'dino',
+    dinossauro: 'dino',
+    dinosaur: 'dino',
+    iron_man: 'iron_man',
+    homem_de_ferro: 'iron_man',
+    batman: 'batman',
+    superman: 'superman',
+    flash: 'flash',
+    deadpool: 'deadpool',
+    spider_man: 'spider_man',
+    homem_aranha: 'spider_man',
+    aranha: 'spider_man',
+    black_spider_man: 'black_spider_man',
+    homem_aranha_preto: 'black_spider_man',
+    simbionte: 'black_spider_man',
+    venom_suit: 'black_spider_man',
+    joker: 'joker',
+    coringa: 'joker',
+    terminator: 'terminator',
+    exterminador: 'terminator',
+    t800: 'terminator',
+    jigsaw_billy: 'jigsaw_billy',
+    jogos_mortais: 'jigsaw_billy',
+    billy: 'jigsaw_billy',
+    money_heist: 'money_heist',
+    la_casa_de_papel: 'money_heist',
+    casa_de_papel: 'money_heist',
+    super_mario: 'super_mario',
+    mario: 'super_mario',
+    chaves: 'chaves',
+    it_clown: 'it_clown',
+    palhaco_it: 'it_clown',
+    palhaco: 'it_clown',
+    it: 'it_clown',
+  };
+
+  return aliases[k] || 'soldier';
+}
+
+const GLOVE_THEMES = {
+  tactical_default: { cuff: 0x1f2429, palm: 0x16191d, knuckle: 0x3b424c, finger: 0x1c2024, metal: 0.25, rough: 0.55 },
+  crimson_spec: { cuff: 0x6e131b, palm: 0x24070a, knuckle: 0xd12a38, finger: 0x3b0c11, metal: 0.35, rough: 0.42 },
+  cobalt_elite: { cuff: 0x123370, palm: 0x091326, knuckle: 0x3278f0, finger: 0x102247, metal: 0.45, rough: 0.38 },
+  gold_royale: { cuff: 0x6e510b, palm: 0x241a04, knuckle: 0xf5c22c, finger: 0x3d2d07, metal: 0.82, rough: 0.22 },
+  white_classic: { cuff: 0xd0d5dd, palm: 0xf4f6f8, knuckle: 0xffffff, finger: 0xe4e7ec, metal: 0.08, rough: 0.48 },
+};
+
+/**
+ * Luva 3D com punho, tira de ajuste, dorso/palma, proteção nos nós dos dedos
+ * e 5 dedos individuais articulados (1ª pessoa, 3ª pessoa e loja).
+ */
+export function createGloveHand({ isLeft = false, gloveId = 'tactical_default', scale = 1 } = {}) {
+  const th = GLOVE_THEMES[gloveId] || GLOVE_THEMES.tactical_default;
+  const side = isLeft ? 1 : -1;
+  const group = new THREE.Group();
+  group.name = isLeft ? 'glove_left' : 'glove_right';
+
+  const cuff = new THREE.Mesh(
+    latheProfile(
+      [
+        [0.038, -0.055],
+        [0.042, -0.025],
+        [0.045, 0],
+      ],
+      18,
+      1.05,
+      0.92
+    ),
+    makeMat(th.cuff, { roughness: th.rough, metalness: th.metal })
+  );
+  group.add(cuff);
+
+  const strap = new THREE.Mesh(
+    new THREE.TorusGeometry(0.0445, 0.006, 10, 20),
+    makeMat(th.knuckle, { roughness: 0.38, metalness: Math.max(0.3, th.metal) })
+  );
+  strap.rotation.x = Math.PI / 2;
+  strap.scale.set(1.05, 0.92, 1);
+  strap.position.y = -0.016;
+  group.add(strap);
+
+  const palm = new THREE.Mesh(
+    roundedBlock(0.082, 0.072, 0.036, 0.022, 0.01),
+    makeMat(th.palm, { roughness: th.rough, metalness: th.metal })
+  );
+  palm.position.set(0, -0.082, 0.002);
+  group.add(palm);
+
+  const knuckleGuard = new THREE.Mesh(
+    roundedBlock(0.076, 0.02, 0.018, 0.008, 0.005),
+    makeMat(th.knuckle, { roughness: 0.32, metalness: Math.max(0.45, th.metal) })
+  );
+  knuckleGuard.position.set(0, -0.112, 0.014);
+  group.add(knuckleGuard);
+
+  // Polegar
+  const thumbRoot = new THREE.Group();
+  thumbRoot.position.set(side * 0.042, -0.072, 0.01);
+  thumbRoot.rotation.set(0.2, side * 0.5, side * 0.42);
+
+  const t1 = new THREE.Mesh(
+    latheProfile(
+      [
+        [0.011, -0.032],
+        [0.0135, -0.015],
+        [0.0145, 0],
+      ],
+      12
+    ),
+    makeMat(th.finger, { roughness: th.rough, metalness: th.metal })
+  );
+  thumbRoot.add(t1);
+
+  const thumbTip = new THREE.Group();
+  thumbTip.position.y = -0.032;
+  thumbTip.rotation.x = -0.5;
+  const t2 = new THREE.Mesh(
+    latheProfile(
+      [
+        [0.0085, -0.024],
+        [0.011, -0.01],
+        [0.0115, 0],
+      ],
+      12
+    ),
+    makeMat(th.finger, { roughness: th.rough, metalness: th.metal })
+  );
+  thumbTip.add(t2);
+  thumbRoot.add(thumbTip);
+  group.add(thumbRoot);
+
+  // 4 dedos
+  const fingersMeta = [
+    { name: 'index', x: -0.028, l1: 0.028, l2: 0.022, r: 0.0115, c1: -0.55, c2: -0.65 },
+    { name: 'middle', x: -0.0095, l1: 0.031, l2: 0.024, r: 0.012, c1: -0.6, c2: -0.7 },
+    { name: 'ring', x: 0.0095, l1: 0.029, l2: 0.022, r: 0.0115, c1: -0.65, c2: -0.75 },
+    { name: 'pinky', x: 0.027, l1: 0.023, l2: 0.018, r: 0.01, c1: -0.7, c2: -0.8 },
+  ];
+
+  const fingers = {};
+  fingersMeta.forEach((f) => {
+    const base = new THREE.Group();
+    base.name = f.name;
+    base.position.set(f.x, -0.118, 0.003);
+    base.rotation.x = f.c1;
+
+    const s1 = new THREE.Mesh(
+      latheProfile(
+        [
+          [f.r * 0.92, -f.l1],
+          [f.r, -f.l1 * 0.5],
+          [f.r * 1.04, 0],
+        ],
+        12
+      ),
+      makeMat(th.finger, { roughness: th.rough, metalness: th.metal })
+    );
+    base.add(s1);
+
+    const mid = new THREE.Group();
+    mid.position.y = -f.l1;
+    mid.rotation.x = f.c2;
+
+    const s2 = new THREE.Mesh(
+      latheProfile(
+        [
+          [f.r * 0.72, -f.l2],
+          [f.r * 0.88, -f.l2 * 0.5],
+          [f.r * 0.92, 0],
+        ],
+        12
+      ),
+      makeMat(th.finger, { roughness: th.rough, metalness: th.metal })
+    );
+    mid.add(s2);
+
+    base.add(mid);
+    group.add(base);
+    fingers[f.name] = { base, mid };
+  });
+
+  group.scale.setScalar(scale);
+
+  function setGrip(grip = 0.85) {
+    const t = THREE.MathUtils.clamp(grip, 0, 1);
+    thumbRoot.rotation.x = THREE.MathUtils.lerp(0.1, -0.58, t);
+    thumbTip.rotation.x = THREE.MathUtils.lerp(-0.1, -0.78, t);
+    fingersMeta.forEach((f) => {
+      const ref = fingers[f.name];
+      ref.base.rotation.x = THREE.MathUtils.lerp(-0.12, f.c1 - 0.25, t);
+      ref.mid.rotation.x = THREE.MathUtils.lerp(-0.08, f.c2 - 0.25, t);
+    });
+  }
+
+  setGrip(0.85);
+  return { group, setGrip, fingers };
+}
+
+function buildLimb({
+  name,
+  isLeft,
+  origin,
+  upperLen,
+  lowerLen,
+  rTop,
+  rMid,
+  rBot,
+  matUpper,
+  matLower,
+  isArm,
+  gloveId,
+  handScale = 1,
+}) {
+  const root = new THREE.Group();
+  root.name = `${name}Root`;
+  root.position.copy(origin);
+  root.rotation.order = 'YXZ';
+
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(rTop * 1.05, 16, 12), matUpper);
+  cap.scale.set(1.05, 0.95, 1.02);
+  root.add(cap);
+
+  const upper = new THREE.Mesh(
+    latheProfile(
+      [
+        [rMid * 0.96, -upperLen],
+        [rMid * 1.06, -upperLen * 0.52],
+        [rTop, 0],
+      ],
+      18
+    ),
+    matUpper
+  );
+  root.add(upper);
+
+  const joint = new THREE.Group();
+  joint.name = `${name}Joint`;
+  joint.position.y = -upperLen;
+  joint.rotation.order = 'YXZ';
+
+  const lower = new THREE.Mesh(
+    latheProfile(
+      [
+        [rBot, -lowerLen],
+        [rMid * 0.98, -lowerLen * 0.45],
+        [rMid * 0.95, 0],
+      ],
+      18
+    ),
+    matLower
+  );
+  joint.add(lower);
+
+  const end = new THREE.Group();
+  end.name = `${name}End`;
+  end.position.y = -lowerLen;
+
+  let glove = null;
+  if (isArm) {
+    glove = createGloveHand({ isLeft, gloveId, scale: handScale });
+    end.add(glove.group);
+  } else {
+    const shoe = new THREE.Mesh(roundedBlock(rBot * 2.1, 0.082, 0.24, 0.024, 0.011), matLower);
+    shoe.position.set(0, -0.04, 0.062);
+    end.add(shoe);
+  }
+
+  joint.add(end);
+  root.add(joint);
+
+  return { root, joint, end, glove };
+}
+
+export function clampRig(rig) {
+  const { spine, chest, headGroup, limbs } = rig;
+  if (spine) spine.rotation.x = THREE.MathUtils.clamp(spine.rotation.x, -0.35, 0.45);
+  if (chest) chest.rotation.x = THREE.MathUtils.clamp(chest.rotation.x, -0.25, 0.35);
+  if (headGroup) {
+    headGroup.rotation.x = THREE.MathUtils.clamp(headGroup.rotation.x, -0.75, 0.75);
+    headGroup.rotation.y = THREE.MathUtils.clamp(headGroup.rotation.y, -1.1, 1.1);
+  }
+  ['leftArm', 'rightArm'].forEach((k) => {
+    const arm = limbs[k];
+    if (!arm) return;
+    arm.root.rotation.x = THREE.MathUtils.clamp(arm.root.rotation.x, -2.1, 1.1);
+    arm.joint.rotation.x = THREE.MathUtils.clamp(arm.joint.rotation.x, -2.25, 0.05);
+  });
+  ['leftLeg', 'rightLeg'].forEach((k) => {
+    const leg = limbs[k];
+    if (!leg) return;
+    leg.root.rotation.x = THREE.MathUtils.clamp(leg.root.rotation.x, -1.25, 1.05);
+    leg.joint.rotation.x = THREE.MathUtils.clamp(leg.joint.rotation.x, 0.0, 2.05);
+  });
+}
+
+/**
+ * Constrói cada skin com geometria, cores, acessórios e proporções próprias.
+ */
+export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_default') {
+  const skinKey = resolveSkinKey(rawSkinId);
+
+  const root = new THREE.Group();
+  root.name = `skin_${skinKey}`;
+
+  const pelvis = new THREE.Group();
+  pelvis.name = 'pelvis';
+  pelvis.position.set(0, 0.94, 0);
+  pelvis.rotation.order = 'YXZ';
+  root.add(pelvis);
+
+  const spine = new THREE.Group();
+  spine.name = 'spine';
+  spine.position.set(0, 0.08, 0);
+  spine.rotation.order = 'YXZ';
+  pelvis.add(spine);
+
+  const chest = new THREE.Group();
+  chest.name = 'chest';
+  chest.position.set(0, 0.22, 0);
+  chest.rotation.order = 'YXZ';
+  spine.add(chest);
+
+  const neck = new THREE.Group();
+  neck.name = 'neck';
+  neck.position.set(0, 0.28, 0);
+  chest.add(neck);
+
+  const headGroup = new THREE.Group();
+  headGroup.name = 'headGroup';
+  headGroup.position.set(0, 0.08, 0.01);
+  headGroup.rotation.order = 'YXZ';
+  neck.add(headGroup);
+
+  const specs = {
+    soldier: {
+      torso: 0x35444e, leg: 0x232d35, head: 0x35444e, arm: 0x35444e,
+      sx: 1.0, sz: 0.72, sw: 0.21, ch: 0.44,
+      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.0,
+    },
+    hulk: {
+      torso: 0x2e7d32, leg: 0x3c2c57, head: 0x2e7d32, arm: 0x2e7d32,
+      sx: 1.42, sz: 0.95, sw: 0.3, ch: 0.52,
+      arT: 0.105, arM: 0.096, arB: 0.078, lrT: 0.122, lrM: 0.108, lrB: 0.082, hs: 1.38,
+    },
+    dino: {
+      torso: 0x3a6e2b, leg: 0x2b541f, head: 0x3a6e2b, arm: 0x3a6e2b,
+      sx: 1.08, sz: 0.85, sw: 0.22, ch: 0.44,
+      arT: 0.064, arM: 0.056, arB: 0.048, lrT: 0.09, lrM: 0.08, lrB: 0.062, hs: 1.1,
+    },
+    iron_man: {
+      torso: 0xa81818, leg: 0x8f1414, head: 0xa81818, arm: 0xa81818,
+      metal: 0.88, rough: 0.22, sx: 1.06, sz: 0.76, sw: 0.22, ch: 0.45,
+      arT: 0.068, arM: 0.06, arB: 0.05, lrT: 0.09, lrM: 0.08, lrB: 0.062, hs: 1.05,
+    },
+    batman: {
+      torso: 0x22262e, leg: 0x15171c, head: 0x15171c, arm: 0x22262e,
+      sx: 1.1, sz: 0.76, sw: 0.225, ch: 0.45,
+      arT: 0.068, arM: 0.06, arB: 0.05, lrT: 0.09, lrM: 0.08, lrB: 0.062, hs: 1.05,
+    },
+    superman: {
+      torso: 0x1b5dd6, leg: 0x1b5dd6, head: 0xeab996, arm: 0x1b5dd6,
+      sx: 1.12, sz: 0.78, sw: 0.23, ch: 0.46,
+      arT: 0.072, arM: 0.064, arB: 0.052, lrT: 0.092, lrM: 0.082, lrB: 0.062, hs: 1.05,
+    },
+    flash: {
+      torso: 0xd11b22, leg: 0xd11b22, head: 0xd11b22, arm: 0xd11b22,
+      sx: 1.02, sz: 0.72, sw: 0.21, ch: 0.44,
+      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.084, lrM: 0.075, lrB: 0.058, hs: 1.0,
+    },
+    deadpool: {
+      torso: 0xb81d24, leg: 0x1a1c20, head: 0xb81d24, arm: 0xb81d24,
+      sx: 1.02, sz: 0.72, sw: 0.215, ch: 0.44,
+      arT: 0.064, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.02,
+    },
+    spider_man: {
+      torso: 0xc81e2b, leg: 0x1d4ea8, head: 0xc81e2b, arm: 0xc81e2b,
+      sx: 1.0, sz: 0.7, sw: 0.21, ch: 0.44,
+      arT: 0.06, arM: 0.054, arB: 0.045, lrT: 0.082, lrM: 0.074, lrB: 0.056, hs: 1.0,
+    },
+    black_spider_man: {
+      torso: 0x111216, leg: 0x111216, head: 0x111216, arm: 0x111216,
+      metal: 0.35, rough: 0.3, sx: 1.02, sz: 0.72, sw: 0.215, ch: 0.44,
+      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.084, lrM: 0.075, lrB: 0.058, hs: 1.02,
+    },
+    joker: {
+      torso: 0x5f2094, leg: 0x481673, head: 0xf5f6f8, arm: 0x5f2094,
+      sx: 1.02, sz: 0.72, sw: 0.21, ch: 0.45,
+      arT: 0.06, arM: 0.054, arB: 0.045, lrT: 0.082, lrM: 0.074, lrB: 0.056, hs: 1.0,
+    },
+    terminator: {
+      torso: 0x1c1e24, leg: 0x17181c, head: 0xe5b593, arm: 0x1c1e24,
+      metal: 0.3, rough: 0.42, sx: 1.08, sz: 0.76, sw: 0.22, ch: 0.45,
+      arT: 0.066, arM: 0.058, arB: 0.048, lrT: 0.088, lrM: 0.078, lrB: 0.06, hs: 1.04,
+    },
+    jigsaw_billy: {
+      torso: 0x16161a, leg: 0x16161a, head: 0xf7f7f9, arm: 0x16161a,
+      sx: 0.96, sz: 0.68, sw: 0.2, ch: 0.42,
+      arT: 0.058, arM: 0.052, arB: 0.044, lrT: 0.08, lrM: 0.072, lrB: 0.055, hs: 0.98,
+    },
+    money_heist: {
+      torso: 0xc92626, leg: 0xc92626, head: 0xf3f0ea, arm: 0xc92626,
+      sx: 1.03, sz: 0.74, sw: 0.215, ch: 0.44,
+      arT: 0.063, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.0,
+    },
+    super_mario: {
+      torso: 0x1e56c7, leg: 0x1e56c7, head: 0xf0be99, arm: 0xd32f2f,
+      sx: 1.08, sz: 0.78, sw: 0.21, ch: 0.42,
+      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.086, lrM: 0.076, lrB: 0.058, hs: 1.02,
+    },
+    chaves: {
+      torso: 0xd98a26, leg: 0x6e4b3b, head: 0xe8b896, arm: 0xd98a26,
+      sx: 0.96, sz: 0.68, sw: 0.2, ch: 0.42,
+      arT: 0.056, arM: 0.05, arB: 0.042, lrT: 0.078, lrM: 0.07, lrB: 0.054, hs: 0.98,
+    },
+    it_clown: {
+      torso: 0xd4d6dc, leg: 0xc4c7cf, head: 0xf5f5f7, arm: 0xd4d6dc,
+      sx: 1.0, sz: 0.72, sw: 0.21, ch: 0.44,
+      arT: 0.06, arM: 0.054, arB: 0.045, lrT: 0.082, lrM: 0.074, lrB: 0.056, hs: 1.02,
+    },
+  };
+
+  const sp = specs[skinKey] || specs.soldier;
+  const matTorso = makeMat(sp.torso, { metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.55 });
+  const matLeg = makeMat(sp.leg, { metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.6 });
+  const matHead = makeMat(sp.head, { metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.6 });
+  const matArm = makeMat(sp.arm, { metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.55 });
+
+  if (skinKey === 'dino') {
+    spine.rotation.x = 0.22;
+  }
+
+  // Tronco e cabeça esculturados
+  const torso = new THREE.Mesh(
+    latheProfile(
+      [
+        [0.145, -0.06],
+        [0.14, 0.06],
+        [0.165, 0.22],
+        [0.195, 0.38],
+        [0.165, sp.ch],
+      ],
+      22,
+      sp.sx,
+      sp.sz
+    ),
+    matTorso
+  );
+  spine.add(torso);
+
+  const head = new THREE.Mesh(
+    latheProfile(
+      [
+        [0.068, 0],
+        [0.098, 0.065],
+        [0.105, 0.145],
+        [0.085, 0.215],
+        [0.01, 0.245],
+      ],
+      20,
+      0.94,
+      1.04
+    ),
+    matHead
+  );
+  headGroup.add(head);
+
+  // Peças exclusivas por personagem
+  switch (skinKey) {
+    case 'soldier': {
+      const helmet = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.116, 0.11],
+            [0.122, 0.175],
+            [0.102, 0.238],
+            [0.01, 0.265],
+          ],
+          20,
+          1.0,
+          1.05
+        ),
+        makeMat(0x2d3a45, { roughness: 0.48 })
+      );
+      headGroup.add(helmet);
+
+      const visor = new THREE.Mesh(
+        roundedBlock(0.165, 0.042, 0.036, 0.014, 0.007),
+        makeMat(0x10141c, { metalness: 0.85, roughness: 0.15 })
+      );
+      visor.position.set(0, 0.13, 0.102);
+      headGroup.add(visor);
+
+      const vest = new THREE.Mesh(
+        roundedBlock(0.36 * sp.sx, 0.34, 0.24 * sp.sz, 0.045, 0.016),
+        makeMat(0x465a66, { roughness: 0.62 })
+      );
+      vest.position.set(0, 0.25, 0.015);
+      spine.add(vest);
+      break;
+    }
+
+    case 'hulk': {
+      for (const side of [-1, 1]) {
+        const pec = new THREE.Mesh(roundedBlock(0.17, 0.13, 0.085, 0.035, 0.015), matTorso);
+        pec.position.set(side * 0.1, 0.34, 0.15);
+        spine.add(pec);
+
+        const trap = new THREE.Mesh(
+          latheProfile(
+            [
+              [0.065, 0],
+              [0.115, 0.045],
+              [0.02, 0.095],
+            ],
+            16,
+            1.25,
+            0.9
+          ),
+          matTorso
+        );
+        trap.position.set(side * 0.145, sp.ch - 0.02, -0.01);
+        spine.add(trap);
+      }
+      const hair = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.112, 0.15],
+            [0.115, 0.21],
+            [0.02, 0.255],
+          ],
+          18
+        ),
+        makeMat(0x1a381c, { roughness: 0.72 })
+      );
+      headGroup.add(hair);
+      break;
+    }
+
+    case 'dino': {
+      const snout = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.07, -0.15],
+            [0.062, -0.05],
+            [0.045, 0.045],
+            [0.01, 0.08],
+          ],
+          16,
+          0.95,
+          1.15
+        ),
+        matHead
+      );
+      snout.rotation.x = Math.PI / 2 - 0.12;
+      snout.position.set(0, 0.095, 0.155);
+      headGroup.add(snout);
+
+      const tail = new THREE.Mesh(
+        curvedPath(
+          [
+            [0, -0.04, -0.12],
+            [0, -0.08, -0.38],
+            [0, -0.05, -0.65],
+            [0, 0.02, -0.9],
+          ],
+          0.078,
+          22,
+          12
+        ),
+        matTorso
+      );
+      const pos = tail.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const t = THREE.MathUtils.clamp((-pos.getZ(i) - 0.12) / 0.78, 0, 1);
+        const f = 1 - t * 0.78;
+        pos.setX(i, pos.getX(i) * f);
+        pos.setY(i, pos.getY(i) * f);
+      }
+      tail.geometry.computeVertexNormals();
+      pelvis.add(tail);
+
+      for (let i = 0; i < 4; i++) {
+        const spike = new THREE.Mesh(
+          roundedBlock(0.025, 0.08, 0.048, 0.006, 0.003),
+          makeMat(0x8bc34a, { roughness: 0.48 })
+        );
+        spike.position.set(0, 0.12 + i * 0.09, -0.145);
+        spike.rotation.x = -0.35;
+        spine.add(spike);
+      }
+      break;
+    }
+
+    case 'iron_man': {
+      const reactor = new THREE.Mesh(
+        new THREE.TorusGeometry(0.03, 0.011, 12, 20),
+        makeMat(0x80d8ff, { emissive: 0x00b0ff, emissiveIntensity: 1.8, roughness: 0.15 })
+      );
+      reactor.position.set(0, 0.31, 0.16);
+      spine.add(reactor);
+
+      const goldMask = new THREE.Mesh(
+        roundedBlock(0.138, 0.128, 0.052, 0.022, 0.01),
+        makeMat(0xf5b719, { metalness: 0.92, roughness: 0.2 })
+      );
+      goldMask.position.set(0, 0.115, 0.09);
+      headGroup.add(goldMask);
+      break;
+    }
+
+    case 'batman': {
+      for (const side of [-1, 1]) {
+        const ear = new THREE.Mesh(
+          roundedBlock(0.035, 0.115, 0.028, 0.008, 0.004),
+          makeMat(0x15171c, { roughness: 0.48 })
+        );
+        ear.position.set(side * 0.062, 0.27, 0.01);
+        ear.rotation.z = -side * 0.14;
+        headGroup.add(ear);
+      }
+      const cape = new THREE.Mesh(
+        roundedBlock(0.48, 0.95, 0.026, 0.03, 0.01),
+        makeMat(0x0f1116, { roughness: 0.72 })
+      );
+      cape.position.set(0, -0.12, -0.155);
+      cape.rotation.x = 0.14;
+      spine.add(cape);
+
+      const belt = new THREE.Mesh(
+        roundedBlock(0.34, 0.052, 0.21, 0.014, 0.006),
+        makeMat(0xd4af37, { metalness: 0.78, roughness: 0.28 })
+      );
+      belt.position.set(0, 0.02, 0);
+      pelvis.add(belt);
+      break;
+    }
+
+    case 'superman': {
+      const cape = new THREE.Mesh(
+        roundedBlock(0.44, 0.92, 0.026, 0.03, 0.01),
+        makeMat(0xd32f2f, { roughness: 0.55 })
+      );
+      cape.position.set(0, -0.1, -0.155);
+      cape.rotation.x = 0.12;
+      spine.add(cape);
+
+      const emblem = new THREE.Mesh(
+        roundedBlock(0.085, 0.075, 0.02, 0.014, 0.006),
+        makeMat(0xffd54f, { metalness: 0.4, roughness: 0.35 })
+      );
+      emblem.position.set(0, 0.31, 0.155);
+      spine.add(emblem);
+      break;
+    }
+
+    case 'flash': {
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Mesh(
+          roundedBlock(0.065, 0.032, 0.016, 0.008, 0.004),
+          makeMat(0xffd54f, { metalness: 0.65, roughness: 0.25, emissive: 0xffb300, emissiveIntensity: 0.4 })
+        );
+        wing.position.set(side * 0.12, 0.13, 0.01);
+        wing.rotation.z = side * 0.28;
+        headGroup.add(wing);
+      }
+      const belt = new THREE.Mesh(
+        roundedBlock(0.32, 0.05, 0.2, 0.014, 0.006),
+        makeMat(0xffd54f, { metalness: 0.5, roughness: 0.3 })
+      );
+      belt.position.set(0, 0.02, 0);
+      pelvis.add(belt);
+      break;
+    }
+
+    case 'deadpool': {
+      for (const side of [-1, 1]) {
+        const katana = new THREE.Mesh(
+          latheProfile(
+            [
+              [0.011, -0.35],
+              [0.014, 0],
+              [0.012, 0.35],
+            ],
+            12
+          ),
+          makeMat(0x212121, { roughness: 0.4, metalness: 0.45 })
+        );
+        katana.position.set(side * 0.082, 0.24, -0.155);
+        katana.rotation.z = side * 0.52;
+        spine.add(katana);
+      }
+      break;
+    }
+
+    case 'spider_man':
+    case 'black_spider_man': {
+      const lensMat =
+        skinKey === 'black_spider_man'
+          ? makeMat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.4 })
+          : makeMat(0xf5f5f5, { roughness: 0.2 });
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(roundedBlock(0.054, 0.034, 0.02, 0.012, 0.005), lensMat);
+        eye.position.set(side * 0.042, 0.135, 0.098);
+        eye.rotation.z = side * -0.22;
+        headGroup.add(eye);
+      }
+      break;
+    }
+
+    case 'joker': {
+      const coat = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.215, -0.44],
+            [0.18, -0.15],
+            [0.195, 0.25],
+          ],
+          20,
+          1.12,
+          0.82
+        ),
+        makeMat(0x5f2094, { roughness: 0.55 })
+      );
+      coat.position.set(0, 0.05, 0);
+      spine.add(coat);
+
+      const hair = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.128, 0.12],
+            [0.148, 0.19],
+            [0.08, 0.26],
+            [0.01, 0.285],
+          ],
+          18,
+          1.15,
+          1.05
+        ),
+        makeMat(0x2e7d32, { roughness: 0.58 })
+      );
+      headGroup.add(hair);
+      break;
+    }
+
+    case 'terminator': {
+      const plate = new THREE.Mesh(
+        roundedBlock(0.064, 0.108, 0.028, 0.014, 0.006),
+        makeMat(0xcfd8dc, { metalness: 0.95, roughness: 0.18 })
+      );
+      plate.position.set(0.052, 0.115, 0.092);
+      headGroup.add(plate);
+
+      const redEye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.015, 12, 12),
+        makeMat(0xff1744, { emissive: 0xff0000, emissiveIntensity: 2.1 })
+      );
+      redEye.position.set(0.052, 0.135, 0.108);
+      headGroup.add(redEye);
+      break;
+    }
+
+    case 'jigsaw_billy': {
+      const bow = new THREE.Mesh(
+        roundedBlock(0.085, 0.036, 0.024, 0.01, 0.004),
+        makeMat(0xd32f2f, { roughness: 0.45 })
+      );
+      bow.position.set(0, 0.4, 0.148);
+      spine.add(bow);
+
+      for (const side of [-1, 1]) {
+        const spiral = new THREE.Mesh(
+          new THREE.TorusGeometry(0.022, 0.006, 8, 16),
+          makeMat(0xc62828, { roughness: 0.5 })
+        );
+        spiral.position.set(side * 0.055, 0.105, 0.102);
+        headGroup.add(spiral);
+      }
+      break;
+    }
+
+    case 'money_heist': {
+      const hood = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.112, 0.02],
+            [0.122, 0.13],
+            [0.1, 0.22],
+            [0.01, 0.25],
+          ],
+          18
+        ),
+        makeMat(0xc92626, { roughness: 0.65 })
+      );
+      hood.position.set(0, 0.01, -0.01);
+      headGroup.add(hood);
+      break;
+    }
+
+    case 'super_mario': {
+      const cap = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.116, 0.135],
+            [0.12, 0.195],
+            [0.095, 0.245],
+            [0.01, 0.265],
+          ],
+          18
+        ),
+        makeMat(0xd32f2f, { roughness: 0.45 })
+      );
+      headGroup.add(cap);
+
+      const brim = new THREE.Mesh(
+        roundedBlock(0.135, 0.018, 0.088, 0.008, 0.003),
+        makeMat(0xd32f2f, { roughness: 0.45 })
+      );
+      brim.position.set(0, 0.145, 0.125);
+      headGroup.add(brim);
+
+      const mustache = new THREE.Mesh(
+        roundedBlock(0.088, 0.024, 0.028, 0.008, 0.004),
+        makeMat(0x3e2723, { roughness: 0.7 })
+      );
+      mustache.position.set(0, 0.092, 0.105);
+      headGroup.add(mustache);
+      break;
+    }
+
+    case 'chaves': {
+      const beanie = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.116, 0.13],
+            [0.12, 0.195],
+            [0.09, 0.245],
+            [0.01, 0.27],
+          ],
+          18
+        ),
+        makeMat(0x2e7d32, { roughness: 0.65 })
+      );
+      headGroup.add(beanie);
+
+      for (const side of [-1, 1]) {
+        const flap = new THREE.Mesh(
+          roundedBlock(0.035, 0.075, 0.024, 0.01, 0.004),
+          makeMat(0x2e7d32, { roughness: 0.65 })
+        );
+        flap.position.set(side * 0.102, 0.1, 0.01);
+        headGroup.add(flap);
+      }
+      break;
+    }
+
+    case 'it_clown': {
+      const ruff = new THREE.Mesh(
+        new THREE.TorusGeometry(0.108, 0.034, 12, 20),
+        makeMat(0xf5f5f7, { roughness: 0.5 })
+      );
+      ruff.rotation.x = Math.PI / 2;
+      ruff.position.set(0, 0.02, 0);
+      neck.add(ruff);
+
+      for (const side of [-1, 1]) {
+        const puff = new THREE.Mesh(
+          new THREE.SphereGeometry(0.095, 14, 12),
+          makeMat(0xe65100, { roughness: 0.75 })
+        );
+        puff.position.set(side * 0.132, 0.13, -0.01);
+        headGroup.add(puff);
+      }
+      break;
+    }
+  }
+
+  const leftArm = buildLimb({
+    name: 'leftArm',
+    isLeft: true,
+    origin: new THREE.Vector3(sp.sw, sp.ch - 0.05, 0),
+    upperLen: 0.27,
+    lowerLen: 0.25,
+    rTop: sp.arT,
+    rMid: sp.arM,
+    rBot: sp.arB,
+    matUpper: matArm,
+    matLower: matArm,
+    isArm: true,
+    gloveId,
+    handScale: sp.hs,
+  });
+
+  const rightArm = buildLimb({
+    name: 'rightArm',
+    isLeft: false,
+    origin: new THREE.Vector3(-sp.sw, sp.ch - 0.05, 0),
+    upperLen: 0.27,
+    lowerLen: 0.25,
+    rTop: sp.arT,
+    rMid: sp.arM,
+    rBot: sp.arB,
+    matUpper: matArm,
+    matLower: matArm,
+    isArm: true,
+    gloveId,
+    handScale: sp.hs,
+  });
+
+  const leftLeg = buildLimb({
+    name: 'leftLeg',
+    isLeft: true,
+    origin: new THREE.Vector3(0.105 * sp.sx, -0.05, 0),
+    upperLen: 0.42,
+    lowerLen: 0.41,
+    rTop: sp.lrT,
+    rMid: sp.lrM,
+    rBot: sp.lrB,
+    matUpper: matLeg,
+    matLower: matLeg,
+    isArm: false,
+    gloveId,
+  });
+
+  const rightLeg = buildLimb({
+    name: 'rightLeg',
+    isLeft: false,
+    origin: new THREE.Vector3(-0.105 * sp.sx, -0.05, 0),
+    upperLen: 0.42,
+    lowerLen: 0.41,
+    rTop: sp.lrT,
+    rMid: sp.lrM,
+    rBot: sp.lrB,
+    matUpper: matLeg,
+    matLower: matLeg,
+    isArm: false,
+    gloveId,
+  });
+
+  pelvis.add(leftArm.root, rightArm.root, leftLeg.root, rightLeg.root);
+
+  pelvis.position.y = 0.92;
+  leftLeg.joint.rotation.x = 0.18;
+  rightLeg.joint.rotation.x = 0.18;
+  rightArm.root.rotation.x = -0.68;
+  rightArm.joint.rotation.x = -0.58;
+  leftArm.root.rotation.x = -0.56;
+  leftArm.joint.rotation.x = -0.46;
+
+  const rig = {
+    root,
+    skinKey,
+    pelvis,
+    spine,
+    chest,
+    neck,
+    headGroup,
+    limbs: { leftArm, rightArm, leftLeg, rightLeg },
+  };
+
+  clampRig(rig);
+  return rig;
+}
+
+/**
+ * Monta a skin escolhida no parent (lobby, loja ou partida), limpando qualquer personagem anterior.
+ */
+export function mountSkinOnScene(parent, prevObj, skinId, gloveId = 'tactical_default') {
+  if (!parent) return null;
+
+  if (prevObj) {
+    if (prevObj.parent) prevObj.parent.remove(prevObj);
+    prevObj.traverse((node) => {
+      if (node.geometry) node.geometry.dispose();
+      if (node.material) {
+        if (Array.isArray(node.material)) node.material.forEach((m) => m.dispose());
+        else node.material.dispose();
+      }
+    });
+  }
+
+  const rig = buildSkinCharacter(skinId, gloveId);
+  parent.add(rig.root);
+  return rig;
+}

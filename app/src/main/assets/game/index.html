@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Raven</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- ==================== 3D LOBBY SHELL (STANDOFF 2 STYLE) ==================== -->
+  <div id="lobby-root" class="lobby-root">
+    <!-- Top Header -->
+    <header class="lobby-topbar">
+      <div class="lt-left-group">
+        <div class="lt-brand-pill" title="Raven">
+          <img class="lt-brand-logo" src="./logo_raven.png" alt="Raven" />
+          <span class="lt-brand-title">RAVEN</span>
+        </div>
+        <div class="lt-profile">
+          <div id="lobby-avatar" class="lt-avatar">⚡</div>
+          <button id="lobby-rank-badge" type="button" class="lt-rank-badge" title="Patentes e Recompensas" aria-label="Ver Patentes e Recompensas"></button>
+          <div class="lt-identity">
+            <div id="lobby-player-name" class="lt-name">Operador</div>
+            <div id="lobby-level" class="lt-level">Nv.1 • Bronze 1</div>
+            <div class="lt-xp-track"><div id="lobby-xp-fill" class="lt-xp-fill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lt-currencies">
+        <div class="currency-pill silver" title="Coins">
+          <svg class="cur-svg-coin" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <defs>
+              <linearGradient id="coinGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#f8fafc"/>
+                <stop offset="55%" stop-color="#cbd5e1"/>
+                <stop offset="100%" stop-color="#64748b"/>
+              </linearGradient>
+            </defs>
+            <circle cx="10" cy="10" r="8.5" fill="url(#coinGrad)" stroke="#94a3b8" stroke-width="1.2"/>
+            <circle cx="10" cy="10" r="5.5" fill="none" stroke="rgba(15,23,42,0.45)" stroke-width="1"/>
+          </svg>
+          <span id="lobby-silver-val">3.000</span>
+          <span class="cur-tag">COINS</span>
+        </div>
+        <div class="gold-currency-group">
+          <div class="currency-pill gold" title="Golds">
+            <svg class="cur-svg-ingot" viewBox="0 0 26 16" width="21" height="13" aria-hidden="true">
+              <defs>
+                <linearGradient id="ingotTop" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#fef08a"/>
+                  <stop offset="45%" stop-color="#facc15"/>
+                  <stop offset="100%" stop-color="#d97706"/>
+                </linearGradient>
+                <linearGradient id="ingotSide" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#b45309"/>
+                  <stop offset="100%" stop-color="#78350f"/>
+                </linearGradient>
+              </defs>
+              <polygon points="5,2 21,2 24,8 2,8" fill="url(#ingotTop)" stroke="#fef9c3" stroke-width="0.8"/>
+              <polygon points="2,8 24,8 22.5,13.5 3.5,13.5" fill="url(#ingotSide)" stroke="#f59e0b" stroke-width="0.7"/>
+              <line x1="7" y1="4.5" x2="19" y2="4.5" stroke="rgba(255,255,255,0.6)" stroke-width="1" stroke-linecap="round"/>
+            </svg>
+            <span id="lobby-gold-val">250</span>
+            <span class="cur-tag gold">GOLDS</span>
+          </div>
+          <button id="btn-gold-plus" type="button" class="gold-plus-btn" title="Obter Golds" aria-label="Obter Golds">+</button>
+        </div>
+        <button id="btn-lobby-mute" class="lt-icon-btn" title="Áudio">♪</button>
+        <button id="btn-lobby-settings" class="lt-icon-btn" title="Ajustes">⚙</button>
+      </div>
+    </header>
+
+    <!-- Left Translucent Sidebar -->
+    <aside class="lobby-sidebar">
+      <button class="sb-nav-btn active" data-tab="home">
+        <span class="sbn-ico">▶</span>
+        <span class="sbn-txt">JOGAR</span>
+      </button>
+      <button class="sb-nav-btn" data-tab="inventory">
+        <span class="sbn-ico">🎒</span>
+        <span class="sbn-txt">INVENTÁRIO</span>
+      </button>
+      <button class="sb-nav-btn" data-tab="shop">
+        <span class="sbn-ico">🛒</span>
+        <span class="sbn-txt">LOJA</span>
+      </button>
+    </aside>
+
+    <!-- Home Footer (Left: Mode & Map, Right: Play Button) -->
+    <div id="lobby-home-footer" class="lobby-home-footer">
+      <button id="btn-open-mode-modal" class="mode-selector-pill">
+        <div class="msp-eyebrow">MODO E MAPA • <span id="lobby-side-chip">TR • 5v5</span></div>
+        <div id="lobby-mode-summary" class="msp-main">DESARME • SANDSTONE</div>
+        <div class="msp-change">ALTERAR ▾</div>
+      </button>
+
+      <div class="lobby-drag-hint">Arraste para girar o operador</div>
+
+      <button id="btn-lobby-play" class="play-cta-btn">JOGAR</button>
+    </div>
+
+    <!-- Inventory Panel (Leaves center clear for 3D Weapon / Agent Inspection) -->
+    <section id="panel-inventory" class="lobby-overlay-panel hidden">
+      <div class="lop-left">
+        <div class="lop-head">
+          <span>INVENTÁRIO & ARSENAL</span>
+          <button id="btn-lobby-inspect-back" class="mini-close-btn">VOLTAR</button>
+        </div>
+        <div class="filter-pills">
+          <button class="inv-filter-btn active" data-filter="all">Todas</button>
+          <button class="inv-filter-btn" data-filter="rifles">Rifles</button>
+          <button class="inv-filter-btn" data-filter="pistols">Pistolas</button>
+          <button class="inv-filter-btn" data-filter="smg">SMG/12</button>
+          <button class="inv-filter-btn" data-filter="knives">Facas</button>
+          <button class="inv-filter-btn" data-filter="gloves">Luvas</button>
+          <button class="inv-filter-btn" data-filter="agents">Agentes</button>
+        </div>
+        <div id="inv-grid" class="inv-grid"></div>
+      </div>
+      <div id="inv-detail-panel" class="lop-right-card"></div>
+    </section>
+
+    <!-- Shop / Cases / Kits Panel -->
+    <section id="panel-shop" class="lobby-full-panel hidden">
+      <div class="shop-header-bar">
+        <div class="shop-tabs">
+          <button class="shop-tab-btn active" data-shoptab="daily_cases">CAIXAS & DIÁRIA</button>
+          <button class="shop-tab-btn" data-shoptab="weapon_skins">SKINS DE ARMA</button>
+          <button class="shop-tab-btn" data-shoptab="agents">PERSONAGENS</button>
+          <button class="shop-tab-btn" data-shoptab="gloves">LUVAS</button>
+          <button class="shop-tab-btn" data-shoptab="knives">FACAS</button>
+          <button class="shop-tab-btn" data-shoptab="team_kits">KITS DE TIME</button>
+        </div>
+      </div>
+      <div id="shop-daily-banner" class="daily-crate-banner hidden"></div>
+      <div id="shop-grid" class="shop-grid"></div>
+    </section>
+  </div>
+
+  <!-- Widescreen Mode & Map Selector Modal -->
+  <div id="mode-map-modal" class="modal-backdrop hidden">
+    <div class="mode-map-panel">
+      <div class="buy-header">
+        <div>
+          <div class="buy-title">ESCOLHER MODO & MAPA</div>
+          <div class="buy-subtitle">7 modos táticos • 7 mapas 3D gigantes (até 10v10)</div>
+        </div>
+        <button id="btn-close-mode-modal" class="close-btn">PRONTO</button>
+      </div>
+      <div id="modal-modes-list" class="modes-row"></div>
+      <div id="modal-maps-cards" class="widescreen-maps-scroll"></div>
+      <div id="modal-match-opts" class="match-opts-row"></div>
+    </div>
+  </div>
+
+  <!-- Mostruário (Detailed Case Preview Modal) -->
+  <div id="shop-showcase-modal" class="modal-backdrop hidden">
+    <div class="showcase-panel">
+      <div class="buy-header">
+        <div>
+          <div id="showcase-rarity" class="inv-det-rarity">MOSTRUÁRIO</div>
+          <div id="showcase-title" class="buy-title">Detalhes do Item</div>
+        </div>
+        <button id="btn-showcase-close" class="close-btn">FECHAR</button>
+      </div>
+      <div id="showcase-preview" class="showcase-preview-box"></div>
+      <div id="showcase-desc" class="showcase-desc"></div>
+      <div id="showcase-extra" class="showcase-extra"></div>
+      <div class="showcase-footer">
+        <button id="btn-showcase-cancel" class="secondary-action-btn">VOLTAR</button>
+        <button id="btn-showcase-action" class="primary-action-btn">COMPRAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visualizador Puro 3D (Usa o WebGL principal para zero bugs visuais) -->
+  <div id="pure-skin-viewer" class="pure-skin-viewer hidden">
+    <div id="pure-skin-drag-zone" class="pure-skin-drag-zone"></div>
+    <div class="pure-viewer-topbar">
+      <div class="pure-viewer-label-pill">
+        <span id="pure-viewer-rarity" class="pure-viewer-rarity">ARCANE</span>
+        <span id="pure-viewer-title" class="pure-viewer-title">Skin</span>
+      </div>
+      <button id="btn-pure-viewer-close" class="close-btn pure-close-btn">FECHAR ✕</button>
+    </div>
+    <div class="pure-viewer-bottombar">
+      <div id="pure-viewer-sides" class="pure-viewer-sides hidden">
+        <button type="button" class="opt-chip active" data-pv-side="both">Ambos os Lados</button>
+        <button type="button" class="opt-chip" data-pv-side="left">Esquerdo</button>
+        <button type="button" class="opt-chip" data-pv-side="right">Direito</button>
+      </div>
+      <button id="btn-pure-viewer-buy" class="primary-action-btn pure-buy-btn hidden">COMPRAR</button>
+    </div>
+  </div>
+
+  <!-- Ranks & Rewards Modal -->
+  <div id="ranks-rewards-modal" class="modal-backdrop hidden">
+    <div class="ranks-modal-panel">
+      <div class="buy-header">
+        <div>
+          <div class="buy-title">PATENTES & RECOMPENSAS</div>
+          <div id="ranks-modal-sub" class="buy-subtitle">Suba de patente jogando partidas e resgate Coins e Golds</div>
+        </div>
+        <button id="btn-close-ranks-modal" class="close-btn">FECHAR</button>
+      </div>
+      <div id="ranks-modal-list" class="ranks-modal-list"></div>
+    </div>
+  </div>
+
+  <!-- Central de Golds Modal -->
+  <div id="gold-hub-modal" class="modal-backdrop hidden">
+    <div class="confirm-panel" style="width:min(460px, 92vw); text-align:left;">
+      <div class="buy-header" style="margin-bottom:8px;">
+        <div>
+          <div class="buy-title" style="color:#fbbf24;">OBTER GOLDS & COINS</div>
+          <div class="buy-subtitle">Formas ativas de conquistar Golds no Raven</div>
+        </div>
+        <button id="btn-close-gold-hub" class="close-btn">FECHAR</button>
+      </div>
+      <div class="gold-hub-list">
+        <div class="gold-hub-card">
+          <div>
+            <strong>🎁 Caixa Diária Grátis (24h)</strong>
+            <div class="hint-text">Pode dropar Golds, Coins e Skins especiais sem custo.</div>
+          </div>
+          <button id="btn-goldhub-daily" class="primary-action-btn">IR PARA CAIXAS</button>
+        </div>
+        <div class="gold-hub-card">
+          <div>
+            <strong>🛡 Recompensas de Patente</strong>
+            <div class="hint-text">Cada patente desbloqueada concede até +400 Golds!</div>
+          </div>
+          <button id="btn-goldhub-ranks" class="primary-action-btn">VER PATENTES</button>
+        </div>
+        <div class="gold-hub-card">
+          <div>
+            <strong>🏆 Bônus de Combate</strong>
+            <div class="hint-text">Vitórias concedem +15 Golds • 5+ abates concedem +5 Golds.</div>
+          </div>
+          <button id="btn-goldhub-play" class="secondary-action-btn">JOGAR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mandatory Purchase Confirmation Modal -->
+  <div id="confirm-purchase-modal" class="modal-backdrop hidden">
+    <div class="confirm-panel">
+      <div id="confirm-purchase-title" class="buy-title">CONFIRMAR COMPRA</div>
+      <div id="confirm-purchase-preview" class="confirm-preview-row hidden"></div>
+      <div id="confirm-purchase-desc" class="confirm-desc">Deseja confirmar esta aquisição?</div>
+      <div id="confirm-purchase-price" class="confirm-price"></div>
+      <div class="confirm-actions">
+        <button id="btn-confirm-cancel" class="secondary-action-btn">Cancelar</button>
+        <button id="btn-confirm-ok" class="primary-action-btn">Confirmar compra</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Case Opening Horizontal Roulette Modal -->
+  <div id="roulette-modal" class="modal-backdrop hidden">
+    <div class="roulette-panel">
+      <div class="buy-header">
+        <div class="buy-title">ABRINDO CAIXA</div>
+        <button id="btn-roulette-close" class="close-btn">FECHAR</button>
+      </div>
+      <div class="roulette-viewport">
+        <div class="roulette-needle"></div>
+        <div id="roulette-track" class="roulette-track"></div>
+      </div>
+      <div id="roulette-result" class="roulette-result"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Lobby & Pause) -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="settings-panel">
+      <div class="buy-header">
+        <div class="buy-title">AJUSTES DO JOGO</div>
+        <button id="btn-close-settings" class="close-btn">FECHAR</button>
+      </div>
+      <div class="set-tabs-row">
+        <button class="set-tab-btn active" data-settab="controls">Controles</button>
+        <button class="set-tab-btn" data-settab="video">Vídeo / FPS</button>
+        <button class="set-tab-btn" data-settab="audio">Áudio</button>
+        <button class="set-tab-btn" data-settab="profile">Perfil & Conta</button>
+        <button class="set-tab-btn" data-settab="hud_editor">Personalizar HUD</button>
+      </div>
+
+      <div id="set-pane-controls" class="set-pane">
+        <div class="set-row"><label>Sensibilidade Toque (<span id="set-touch-sens-val">100%</span>)</label><input id="set-touch-sens" type="range" min="30" max="240" value="100" /></div>
+        <div class="set-row"><label>Sensibilidade Mouse (<span id="set-mouse-sens-val">100%</span>)</label><input id="set-mouse-sens" type="range" min="30" max="240" value="100" /></div>
+        <div class="set-row"><label>Modo Botões Táteis</label>
+          <select id="set-touch-mode">
+            <option value="auto">Automático (Toque)</option>
+            <option value="always">Sempre Visíveis</option>
+            <option value="hidden">Ocultos (Teclado/Mouse)</option>
+          </select>
+        </div>
+        <div class="set-row"><label>Inverter Eixo Y</label><input id="set-invert-y" type="checkbox" /></div>
+      </div>
+
+      <div id="set-pane-video" class="set-pane hidden">
+        <div class="set-row"><label>Qualidade Gráfica</label>
+          <select id="set-graphics">
+            <option value="low">Baixa (Performance Máxima)</option>
+            <option value="medium">Média (Equilibrada)</option>
+            <option value="high">Alta (Standoff 2 HD)</option>
+          </select>
+        </div>
+        <div class="set-row"><label>Campo de Visão FOV (<span id="set-fov-val">75°</span>)</label><input id="set-fov" type="range" min="60" max="100" value="75" /></div>
+        <div class="set-row"><label>Sombras em Tempo Real</label><input id="set-shadows" type="checkbox" /></div>
+        <div class="set-row"><label>Mostrar Contador de FPS</label><input id="set-show-fps" type="checkbox" /></div>
+      </div>
+
+      <div id="set-pane-audio" class="set-pane hidden">
+        <div class="set-row"><label>Volume Geral (<span id="set-master-vol-val">85%</span>)</label><input id="set-master-vol" type="range" min="0" max="100" value="85" /></div>
+        <div class="set-row"><label>Volume Efeitos / Tiros (<span id="set-sfx-vol-val">100%</span>)</label><input id="set-sfx-vol" type="range" min="0" max="100" value="100" /></div>
+        <div class="set-row"><label>Volume Música do Lobby (<span id="set-music-vol-val">65%</span>)</label><input id="set-music-vol" type="range" min="0" max="100" value="65" /></div>
+        <div class="set-row"><label>Silenciar Tudo</label><input id="set-muted" type="checkbox" /></div>
+      </div>
+
+      <div id="set-pane-profile" class="set-pane hidden">
+        <div class="profile-settings-grid">
+          <div class="profile-card">
+            <h3>IDENTIDADE & CONTA GOOGLE</h3>
+            <div class="name-edit-row">
+              <input id="profile-name-input" type="text" maxlength="18" placeholder="Seu codinome..." />
+              <button id="btn-save-name" class="primary-action-btn">SALVAR</button>
+            </div>
+            <div id="profile-name-status" class="hint-text">Alteração de nome permitida a cada 5 horas.</div>
+            <div class="avatar-label">AVATAR TÁTICO</div>
+            <div id="profile-avatar-row" class="avatar-row"></div>
+            <div class="google-auth-box">
+              <div class="google-auth-head">
+                <span class="google-g-dot">G</span>
+                <div>
+                  <div class="google-auth-title">Conta Google (Salvar Progresso)</div>
+                  <div id="google-auth-status" class="hint-text">Não conectada • Progresso salvo apenas neste dispositivo</div>
+                </div>
+              </div>
+              <div class="google-auth-actions">
+                <button id="btn-google-signin" type="button" class="primary-action-btn">CONECTAR COM GOOGLE</button>
+                <button id="btn-cloud-sync" type="button" class="secondary-action-btn hidden">SINCRONIZAR AGORA</button>
+                <button id="btn-google-signout" type="button" class="close-btn hidden">SAIR</button>
+              </div>
+            </div>
+          </div>
+          <div class="profile-card">
+            <h3>ESTATÍSTICAS & PATENTE</h3>
+            <div id="profile-stats-grid" class="pstat-grid"></div>
+            <button id="btn-open-ranks-from-settings" type="button" class="primary-action-btn" style="margin-top:10px;width:100%;">
+              VER PATENTES & RECOMPENSAS
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="set-match-actions" class="set-match-actions hidden">
+        <button id="btn-set-resume" class="primary-action-btn">CONTINUAR PARTIDA</button>
+        <button id="btn-set-exit-match" class="secondary-action-btn">SAIR PARA O LOBBY</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Drag-and-Resize HUD Editor -->
+  <div id="hud-editor-overlay" class="hud-editor-overlay hidden">
+    <div id="hud-editor-stage" class="hud-editor-stage"></div>
+    <div class="hud-ed-toolbar">
+      <span class="hud-ed-sel">Editando: <strong id="hud-ed-selected-name">ATIRAR</strong></span>
+      <label>Tamanho <span id="hud-ed-scale-val">100%</span>
+        <input id="hud-ed-scale" type="range" min="50" max="150" value="100" />
+      </label>
+      <label>Opacidade <span id="hud-ed-opacity-val">85%</span>
+        <input id="hud-ed-opacity" type="range" min="20" max="100" value="85" />
+      </label>
+      <button id="btn-hud-ed-reset" class="close-btn">RESTAURAR PADRÃO</button>
+      <button id="btn-hud-ed-cancel" class="close-btn">CANCELAR</button>
+      <button id="btn-hud-ed-save" class="primary-action-btn">SALVAR LAYOUT</button>
+    </div>
+  </div>
+
+  <!-- ==================== MATCH OVERLAYS & HUD ==================== -->
+  <div id="flash-overlay"></div>
+  <div id="damage-overlay"></div>
+
+  <!-- 6x AWM Sniper Scope -->
+  <div id="scope-overlay" class="hidden">
+    <div class="scope-ring"></div>
+    <div class="scope-line-h"></div>
+    <div class="scope-line-v"></div>
+    <div class="scope-dot"></div>
+    <div class="scope-zoom-tag">6X</div>
+  </div>
+
+  <!-- 2x Rifle Tactical Sight -->
+  <div id="rifle-sight-overlay" class="hidden">
+    <div class="rifle-sight-ring">
+      <div class="rifle-sight-dot"></div>
+    </div>
+    <div class="scope-zoom-tag">2X</div>
+  </div>
+
+  <!-- Full-Screen Dripping Blood Death Screen ("SE FUDEO") -->
+  <div id="death-screen" class="death-screen hidden">
+    <div class="death-blood-edge"></div>
+    <div class="death-blood-drips" aria-hidden="true">
+      <span class="blood-drip" style="left:2%;width:5.5%;--drip-delay:0s;--drip-dur:3.4s;--drip-len:96%;"></span>
+      <span class="blood-drip" style="left:8%;width:7.2%;--drip-delay:0.15s;--drip-dur:3.8s;--drip-len:104%;"></span>
+      <span class="blood-drip" style="left:16%;width:4.8%;--drip-delay:0.05s;--drip-dur:3.1s;--drip-len:88%;"></span>
+      <span class="blood-drip" style="left:23%;width:8.0%;--drip-delay:0.25s;--drip-dur:4.0s;--drip-len:106%;"></span>
+      <span class="blood-drip" style="left:32%;width:5.2%;--drip-delay:0.1s;--drip-dur:3.5s;--drip-len:92%;"></span>
+      <span class="blood-drip" style="left:39%;width:6.8%;--drip-delay:0.3s;--drip-dur:3.9s;--drip-len:102%;"></span>
+      <span class="blood-drip" style="left:47%;width:7.6%;--drip-delay:0.08s;--drip-dur:3.6s;--drip-len:108%;"></span>
+      <span class="blood-drip" style="left:55%;width:5.4%;--drip-delay:0.22s;--drip-dur:3.3s;--drip-len:94%;"></span>
+      <span class="blood-drip" style="left:62%;width:7.4%;--drip-delay:0.12s;--drip-dur:3.9s;--drip-len:104%;"></span>
+      <span class="blood-drip" style="left:70%;width:4.9%;--drip-delay:0.28s;--drip-dur:3.2s;--drip-len:90%;"></span>
+      <span class="blood-drip" style="left:77%;width:7.8%;--drip-delay:0.04s;--drip-dur:3.7s;--drip-len:106%;"></span>
+      <span class="blood-drip" style="left:85%;width:5.6%;--drip-delay:0.18s;--drip-dur:3.5s;--drip-len:96%;"></span>
+      <span class="blood-drip" style="left:91%;width:8.2%;--drip-delay:0.09s;--drip-dur:4.0s;--drip-len:105%;"></span>
+    </div>
+    <div class="death-card">
+      <div class="death-headline">SE FUDEO</div>
+      <div id="death-killer" class="death-killer">Eliminado por Bot</div>
+      <div id="death-timer" class="death-timer">Voltando em 4s...</div>
+    </div>
+  </div>
+
+  <div id="hud-root" class="hidden">
+    <div id="dropped-labels-layer" class="dropped-labels-layer"></div>
+
+    <div id="hud-radar-wrap" class="hud-floating-radar">
+      <div class="radar-circle-wrap">
+        <canvas id="minimap-canvas" width="112" height="112"></canvas>
+      </div>
+      <div id="zone-label" class="zone-pill">BASE</div>
+      <div id="fps-counter" class="fps-pill hidden">60 FPS</div>
+    </div>
+
+    <div id="hud-score-wrap" class="hud-floating-score">
+      <div class="round-pill">
+        <span class="team-score t-side"><span id="score-t">0</span></span>
+        <div class="round-clock-box">
+          <span id="round-timer" class="round-timer">01:55</span>
+          <span id="round-phase" class="round-phase">COMPRA</span>
+        </div>
+        <span class="team-score ct-side"><span id="score-ct">0</span></span>
+      </div>
+      <div class="alive-strip">
+        <span id="alive-t" class="t-text">5</span>
+        <span class="alive-sep">vs</span>
+        <span id="alive-ct" class="ct-text">5</span>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="hud-utility-btns">
+        <button id="btn-hud-buy" class="hud-circle-btn buy" title="Loja de Armas (B)" aria-label="Loja de Armas">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="9" cy="20" r="1.5" fill="currentColor"/>
+            <circle cx="17" cy="20" r="1.5" fill="currentColor"/>
+            <path d="M2 3h3l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.8a1.5 1.5 0 0 0 1.4-1.1L21 7H6"/>
+          </svg>
+        </button>
+        <button id="btn-hud-score" class="hud-circle-btn" title="Placar (Tab)">≡</button>
+        <button id="btn-hud-mute" class="hud-circle-btn" title="Áudio">♪</button>
+        <button id="btn-hud-pause" class="hud-circle-btn" title="Configurações (ESC)">⚙</button>
+      </div>
+      <div id="killfeed" class="killfeed"></div>
+    </div>
+
+    <div id="crosshair-container">
+      <div id="crosshair" class="crosshair">
+        <div class="ch-tick ch-top"></div>
+        <div class="ch-tick ch-bottom"></div>
+        <div class="ch-tick ch-left"></div>
+        <div class="ch-tick ch-right"></div>
+        <div class="ch-dot"></div>
+      </div>
+      <div id="hitmarker" class="hitmarker">
+        <span class="hm-diag hm-1"></span>
+        <span class="hm-diag hm-2"></span>
+      </div>
+      <div id="damage-float-layer"></div>
+    </div>
+
+    <div id="context-prompt" class="context-prompt hidden"></div>
+    <div id="bomb-progress-box" class="bomb-progress-box hidden">
+      <div id="bomb-progress-label" class="bomb-progress-label">PLANTANDO C4...</div>
+      <div class="bomb-progress-track">
+        <div id="bomb-progress-fill" class="bomb-progress-fill"></div>
+      </div>
+    </div>
+
+    <div id="pointer-lock-banner" class="pointer-lock-banner hidden">
+      Clique na tela para mira • Q/C Inclinar • Shift Correr • B Loja • R Recarregar • E C4 • ESC Ajustes
+    </div>
+
+    <div id="desktop-stance-bar" class="desktop-stance-bar hidden">
+      <button id="dbtn-lean-left" class="stance-pill" title="Inclinar Esquerda (Q)">↶ ESQ [Q]</button>
+      <button id="dbtn-sprint" class="stance-pill sprint" title="Correr (Shift)">⚡ CORRER</button>
+      <button id="dbtn-lean-right" class="stance-pill" title="Inclinar Direita (C)">DIR [C] ↷</button>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="minimal-vitals">
+        <span class="vital-num"><small>+</small><span id="hud-hp">100</span></span>
+        <span class="vital-sep">|</span>
+        <span class="armor-num"><small>🛡</small><span id="hud-armor">0</span></span>
+        <span id="hud-kit" class="tag-badge ct hidden">KIT</span>
+        <span id="hud-c4" class="tag-badge t hidden">C4</span>
+      </div>
+      <div class="vital-bars-wrap">
+        <div class="vital-bar-track hp"><div id="hud-hp-fill" class="vital-bar-fill hp" style="width:100%"></div></div>
+        <div class="vital-bar-track armor"><div id="hud-armor-fill" class="vital-bar-fill armor" style="width:0%"></div></div>
+      </div>
+      <div id="hud-money" class="money-clean">$800</div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div class="minimal-ammo">
+        <span id="hud-ammo-clip" class="ammo-clip">20</span>
+        <span class="ammo-sep">/</span>
+        <span id="hud-ammo-reserve" class="ammo-reserve">120</span>
+      </div>
+      <div class="weapon-sub">
+        <span id="hud-weapon-name" class="weapon-name-clean">G22</span>
+        <span id="hud-weapon-skin-tag" class="skin-tag hidden"></span>
+        <span id="hud-reload-badge" class="reload-badge hidden">REC</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Customizable Touch Controls Layer -->
+  <div id="touch-controls" class="touch-controls hidden">
+    <div id="touch-look-zone" class="touch-look-zone"></div>
+    <div id="touch-joystick-zone" class="touch-joystick-zone">
+      <div id="touch-joystick-base" class="touch-joystick-base">
+        <div id="touch-joystick-knob" class="touch-joystick-knob"></div>
+      </div>
+    </div>
+
+    <button id="tbtn-fire" class="rbtn rbtn-fire" aria-label="Atirar">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M14.5 4.5l5 5-8.5 8.5-5-5 8.5-8.5zm-9.8 9.8l4.9 4.9-3.1 1.3-3.1-3.1 1.3-3.1z"/><circle cx="18.5" cy="5.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+    <button id="tbtn-alt" class="rbtn rbtn-alt" aria-label="Mira">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+    </button>
+    <button id="tbtn-jump" class="rbtn rbtn-jump" aria-label="Pular">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="4.2" r="2.1"/><path d="M9.5 7.5h5l3.2 2.4-1.1 1.5-2.6-1.7-.7 3.8 3.2 3.1-1.3 1.4-2.8-2.4-2.1 2.4-1.5-1.3 2.1-2.9.4-3.7-2.4 1.5-1.1-1.5z"/></svg>
+    </button>
+    <button id="tbtn-crouch" class="rbtn rbtn-crouch" aria-label="Agachar">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="10.5" cy="6.2" r="2.1"/><path d="M8.5 9.2h4.2l2.3 2.5h5v1.6h-5.8l-1.9-1.8-.6 3.1 3.4 1.6v4.3h-1.8v-3.1l-3.8-1.5-2.5 3.1-1.5-1.2 2.4-3.6z"/></svg>
+    </button>
+    <button id="tbtn-sprint" class="rbtn rbtn-sprint" aria-label="Correr">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="14.5" cy="4.8" r="2.1"/><path d="M12.2 8.2l3.8 1.6 2.7-1.4.9 1.7-3.4 1.9-2.2-.9-1.3 2.8 3.6 2.4-1.4 4.8-1.9-.6 1.1-3.3-3.1-1.9-2.4 3.4-3.5-1.2.6-1.8 2.4.7 2.2-3.4-2.2-1.4-2.1 2.1-1.4-1.3 2.8-3.2c.6-.7 1.6-.9 2.5-.5z"/></svg>
+    </button>
+    <button id="tbtn-lean-left" class="rbtn rbtn-lean" aria-label="Inclinar Esquerda">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5.5" r="2" fill="currentColor" stroke="none"/><path d="M12 19l-2.5-8.5M6 11l3.5-2 3.5 1.5M7 7l-3 2 3 2"/></svg>
+    </button>
+    <button id="tbtn-lean-right" class="rbtn rbtn-lean" aria-label="Inclinar Direita">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="5.5" r="2" fill="currentColor" stroke="none"/><path d="M12 19l2.5-8.5M18 11l-3.5-2-3.5 1.5M17 7l3 2-3 2"/></svg>
+    </button>
+    <button id="tbtn-reload" class="rbtn rbtn-reload" aria-label="Recarregar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/><rect x="10.2" y="9" width="3.6" height="6.2" rx="0.8" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button id="tbtn-swap" class="rbtn rbtn-swap" aria-label="Trocar Arma">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8h13l-2.5-2.5M20 16H7l2.5 2.5"/></svg>
+    </button>
+    <button id="tbtn-nade" class="rbtn rbtn-nade" aria-label="Granada">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 3h4v2h1.8l1.2 1.8-1.2.9-.8-1.2h-5V5h0V3zm2 4.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6z"/></svg>
+    </button>
+    <button id="tbtn-drop" class="rbtn rbtn-drop" aria-label="Dropar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5M5 19h14"/></svg>
+    </button>
+    <button id="tbtn-interact" class="rbtn rbtn-interact hidden" aria-label="Plantar ou Desarmar">C4</button>
+  </div>
+
+  <!-- In-Match Buy Menu -->
+  <div id="buy-menu" class="modal-backdrop hidden">
+    <div class="buy-panel">
+      <div class="buy-header">
+        <div>
+          <div class="buy-title">LOJA DE ARMAS</div>
+          <div id="buy-subtitle" class="buy-subtitle">Escolha armas, colete e granadas</div>
+        </div>
+        <div class="buy-header-right">
+          <span id="buy-money" class="buy-money">$800</span>
+          <button id="btn-close-buy" class="close-btn">FECHAR [B]</button>
+        </div>
+      </div>
+      <div id="buy-grid" class="buy-grid"></div>
+    </div>
+  </div>
+
+  <!-- Scoreboard -->
+  <div id="scoreboard-modal" class="modal-backdrop hidden">
+    <div class="scoreboard-panel">
+      <div class="scoreboard-header">
+        <span>PLACAR TÁTICO</span>
+        <span id="scoreboard-match-info">DESARME</span>
+      </div>
+      <div class="scoreboard-columns">
+        <div class="sb-team-col">
+          <div class="sb-team-title t-text">ATACANTES (TR) — <span id="sb-score-t">0</span></div>
+          <div id="sb-list-t" class="sb-list"></div>
+        </div>
+        <div class="sb-team-col">
+          <div class="sb-team-title ct-text">DEFENSORES (CT) — <span id="sb-score-ct">0</span></div>
+          <div id="sb-list-ct" class="sb-list"></div>
+        </div>
+      </div>
+      <button id="btn-close-scoreboard" class="close-btn sb-close-btn">FECHAR</button>
+    </div>
+  </div>
+
+  <!-- Round / Match End Banner -->
+  <div id="round-banner" class="round-banner hidden">
+    <div id="round-banner-title" class="round-banner-title">RODADA VENCIDA</div>
+    <div id="round-banner-sub" class="round-banner-sub">Todos os inimigos eliminados</div>
+    <div id="match-end-actions" class="match-end-actions hidden">
+      <button id="btn-play-again" class="primary-action-btn">JOGAR NOVAMENTE</button>
+      <button id="btn-back-lobby" class="secondary-action-btn">VOLTAR AO LOBBY</button>
+    </div>
+  </div>
+
+  <!-- Loading Overlay with Store Showcase & Tactical Tips -->
+  <div id="loading-overlay" class="loading-overlay hidden">
+    <div class="loading-top-row">
+      <div class="loading-spinner"></div>
+      <div>
+        <div id="loading-title" class="loading-title">CARREGANDO PARTIDA...</div>
+        <div id="loading-sub" class="loading-sub">Preparando mapa, operadores 3D e arsenal...</div>
+      </div>
+    </div>
+    <div class="loading-progress-wrap">
+      <div class="loading-progress-track">
+        <div id="loading-bar-fill" class="loading-progress-fill"></div>
+      </div>
+      <div id="loading-pct" class="loading-pct">0%</div>
+    </div>
+    <div class="loading-showcase-label">MOSTRUÁRIO DA LOJA EM DESTAQUE</div>
+    <div id="loading-showcase" class="loading-showcase"></div>
+    <div id="loading-tips" class="loading-tips-box">Dica tática: Use cobertura durante a recarga e mire na altura da cabeça.</div>
+  </div>
+
+  <!-- CDN Failure Fallback -->
+  <div id="engine-error-banner" class="modal-backdrop hidden">
+    <div class="buy-panel" style="max-width: 420px; text-align: center;">
+      <div class="buy-title" style="color: #ef4444;">FALHA AO CARREGAR THREE.JS</div>
+      <p id="engine-error-msg" style="color: #cbd5e1; font-size: 13px; line-height: 1.5;">
+        Verifique a conexão com a internet para carregar o motor Three.js da CDN oficial.
+      </p>
+      <button id="btn-retry-load" class="primary-action-btn" style="margin-top: 12px;">TENTAR NOVAMENTE</button>
+    </div>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
