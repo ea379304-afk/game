@@ -693,6 +693,25 @@ export class TacticalAudio {
     src.stop(now + 0.65);
   }
 
+  playSlide() {
+    if (!this._ready()) return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.setValueAtTime(1.15, now);
+    bp.frequency.setValueAtTime(920, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.50);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(this._volScale(0.36), now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+    src.connect(bp).connect(gain).connect(this._out());
+    src.start(now);
+    src.stop(now + 0.56);
+  }
+
   playMedkitHeal() {
     if (!this._ready()) return;
     const now = this.ctx.currentTime;

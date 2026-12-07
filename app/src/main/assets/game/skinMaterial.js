@@ -1596,6 +1596,519 @@ export function createProceduralWeaponMaterial(skinId, isStatTrack = false, stat
       ctx.shadowBlur = 0;
       break;
     }
+    case 'lightning_zeus': {
+      const zg = ctx.createRadialGradient(256, 220, 20, 256, 256, 340);
+      zg.addColorStop(0, '#59420a');
+      zg.addColorStop(0.55, '#1f1806');
+      zg.addColorStop(1, '#090702');
+      ctx.fillStyle = zg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Olympic golden clouds & sun-pillars
+      for (let i = 0; i < 6; i++) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+        ctx.fillRect(40 + i * 78, 0, 24, 512);
+      }
+      for (let b = 0; b < 8; b++) {
+        let bx = 40 + rand() * 432;
+        let by = rand() * 100;
+        ctx.shadowColor = '#fde047';
+        ctx.shadowBlur = 22;
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        for (let s = 0; s < 9; s++) {
+          bx += (rand() - 0.5) * 84;
+          by += 45 + rand() * 28;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#fffbeb';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(20, 20, 472, 472);
+      break;
+    }
+    case 'lightning_crimson': {
+      const cg = ctx.createLinearGradient(0, 0, 512, 512);
+      cg.addColorStop(0, '#140414');
+      cg.addColorStop(0.5, '#4c072e');
+      cg.addColorStop(1, '#120309');
+      ctx.fillStyle = cg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Heartbeat pulse line & crimson capacitor nodes
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(0, 260);
+      ctx.lineTo(135, 260); ctx.lineTo(165, 195); ctx.lineTo(195, 325); ctx.lineTo(225, 210); ctx.lineTo(255, 260);
+      ctx.lineTo(512, 260);
+      ctx.stroke();
+      for (let b = 0; b < 9; b++) {
+        let bx = rand() * 512;
+        let by = rand() * 140;
+        ctx.shadowColor = '#ff3d71';
+        ctx.shadowBlur = 20;
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        for (let s = 0; s < 9; s++) {
+          bx += (rand() - 0.5) * 90;
+          by += 40 + rand() * 32;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#ffe4e6';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'lightning_emerald': {
+      const eg = ctx.createLinearGradient(0, 0, 512, 512);
+      eg.addColorStop(0, '#031209');
+      eg.addColorStop(0.5, '#064e3b');
+      eg.addColorStop(1, '#021208');
+      ctx.fillStyle = eg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Bio-hex nodes + vivid emerald lightning
+      ctx.strokeStyle = 'rgba(74, 222, 128, 0.22)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 14; i++) {
+        const cx = rand() * 512;
+        const cy = rand() * 512;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const px = cx + Math.cos(a) * 26;
+          const py = cy + Math.sin(a) * 26;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+      for (let b = 0; b < 8; b++) {
+        let bx = rand() * 512;
+        let by = rand() * 110;
+        ctx.shadowColor = '#4ade80';
+        ctx.shadowBlur = 18;
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        for (let s = 0; s < 9; s++) {
+          bx += (rand() - 0.5) * 90;
+          by += 44 + rand() * 28;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#dcfce7';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'lightning_thor': {
+      const tg = ctx.createLinearGradient(0, 0, 512, 512);
+      tg.addColorStop(0, '#061126');
+      tg.addColorStop(0.5, '#13326e');
+      tg.addColorStop(1, '#081533');
+      ctx.fillStyle = tg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Norse Mjolnir diamond runes + orbital rings
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.36)';
+      ctx.lineWidth = 3.5;
+      for (let r = 80; r <= 200; r += 40) {
+        ctx.beginPath(); ctx.arc(256, 256, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      for (let x = 56; x < 480; x += 80) {
+        ctx.beginPath();
+        ctx.moveTo(x, 60); ctx.lineTo(x + 14, 88); ctx.lineTo(x, 116); ctx.lineTo(x - 14, 88); ctx.closePath();
+        ctx.stroke();
+      }
+      for (let b = 0; b < 9; b++) {
+        let bx = rand() * 512;
+        let by = rand() * 120;
+        ctx.shadowColor = '#60a5fa';
+        ctx.shadowBlur = 22;
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 5.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        for (let s = 0; s < 10; s++) {
+          bx += (rand() - 0.5) * 85;
+          by += 40 + rand() * 30;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#eff6ff';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'dark_storm_vortex': {
+      const vg = ctx.createRadialGradient(256, 256, 12, 256, 256, 330);
+      vg.addColorStop(0, '#6d28d9');
+      vg.addColorStop(0.35, '#1e1b4b');
+      vg.addColorStop(0.75, '#070a14');
+      vg.addColorStop(1, '#020308');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Swirling vortex spiral arms
+      for (let arm = 0; arm < 5; arm++) {
+        ctx.strokeStyle = arm % 2 === 0 ? '#a855f7' : '#6366f1';
+        ctx.lineWidth = 6;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        const baseA = (arm / 5) * Math.PI * 2;
+        for (let t = 0; t <= 42; t++) {
+          const rad = 14 + t * 5.8;
+          const ang = baseA + t * 0.22;
+          const px = 256 + Math.cos(ang) * rad;
+          const py = 256 + Math.sin(ang) * rad;
+          if (t === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      for (let b = 0; b < 6; b++) {
+        let bx = 256, by = 256;
+        ctx.shadowColor = '#c084fc';
+        ctx.shadowBlur = 16;
+        ctx.strokeStyle = '#e9d5ff';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        const a = (b / 6) * Math.PI * 2;
+        for (let s = 0; s < 6; s++) {
+          bx += Math.cos(a + (rand() - 0.5) * 0.7) * 40;
+          by += Math.sin(a + (rand() - 0.5) * 0.7) * 40;
+          ctx.lineTo(bx, by);
+        }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      break;
+    }
+    case 'dark_storm_abyss': {
+      const ag = ctx.createRadialGradient(256, 256, 28, 256, 256, 340);
+      ag.addColorStop(0, '#02040a');
+      ag.addColorStop(0.26, '#02040a');
+      ag.addColorStop(0.32, '#38bdf8');
+      ag.addColorStop(0.55, '#0f172a');
+      ag.addColorStop(1, '#02050b');
+      ctx.fillStyle = ag;
+      ctx.fillRect(0, 0, 512, 512);
+      // Abyssal cyan eclipse corona + jagged vertical rifts
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 22;
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(256, 256, 86, 0, Math.PI * 2); ctx.stroke();
+      for (let r = 0; r < 6; r++) {
+        let rx = 44 + r * 84;
+        let ry = 0;
+        ctx.strokeStyle = r % 2 === 0 ? '#38bdf8' : '#e0f2fe';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry);
+        for (let s = 0; s < 10; s++) {
+          rx += (rand() - 0.5) * 32;
+          ry += 52;
+          ctx.lineTo(rx, ry);
+        }
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      break;
+    }
+    case 'rgb_spectrum': {
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, 512, 512);
+      const specCols = ['#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#8b5cf6', '#ec4899'];
+      const r = 24;
+      const dx = r * 1.5;
+      const dy = r * Math.sqrt(3);
+      for (let col = 0; col < 15; col++) {
+        for (let row = 0; row < 13; row++) {
+          const cx = col * dx;
+          const cy = row * dy + (col % 2 === 0 ? 0 : dy * 0.5);
+          const c = specCols[(col + row) % specCols.length];
+          ctx.strokeStyle = c;
+          ctx.globalAlpha = 0.58;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            const px = cx + Math.cos(a) * (r - 3);
+            const py = cy + Math.sin(a) * (r - 3);
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+      break;
+    }
+    case 'rgb_omega': {
+      ctx.fillStyle = '#05070d';
+      ctx.fillRect(0, 0, 512, 512);
+      const og = ctx.createLinearGradient(0, 0, 512, 512);
+      og.addColorStop(0.0, '#ff1744');
+      og.addColorStop(0.25, '#facc15');
+      og.addColorStop(0.5, '#10b981');
+      og.addColorStop(0.75, '#06b6d4');
+      og.addColorStop(1.0, '#d946ef');
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = og;
+      ctx.lineWidth = 10;
+      for (let r = 46; r <= 230; r += 46) {
+        ctx.beginPath();
+        ctx.arc(256, 256, r, Math.PI * 0.72, Math.PI * 2.28);
+        ctx.stroke();
+      }
+      ctx.fillStyle = og;
+      ctx.fillRect(0, 44, 512, 16);
+      ctx.fillRect(0, 452, 512, 16);
+      ctx.shadowBlur = 0;
+      break;
+    }
+    case 'music_cosmic': {
+      const mcg = ctx.createRadialGradient(256, 256, 24, 256, 256, 350);
+      mcg.addColorStop(0, '#4c1d95');
+      mcg.addColorStop(0.45, '#1e1b4b');
+      mcg.addColorStop(1, '#04060e');
+      ctx.fillStyle = mcg;
+      ctx.fillRect(0, 0, 512, 512);
+      for (let s = 0; s < 90; s++) {
+        ctx.fillStyle = s % 3 === 0 ? '#38bdf8' : s % 2 === 0 ? '#f472b6' : '#ffffff';
+        ctx.beginPath(); ctx.arc(rand() * 512, rand() * 512, 1.4 + rand() * 2, 0, Math.PI * 2); ctx.fill();
+      }
+      const mCols = ['#22d3ee', '#e879f9', '#facc15', '#4ade80'];
+      for (let w = 0; w < 4; w++) {
+        ctx.strokeStyle = mCols[w];
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        for (let x = 0; x <= 512; x += 12) {
+          const y = 256 + Math.sin(x * 0.024 + w * 1.1) * (54 + w * 16);
+          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      for (let i = 0; i < 6; i++) {
+        const nx = 64 + i * 76;
+        const ny = 150 + Math.sin(i * 1.4) * 58;
+        ctx.fillStyle = mCols[i % 4];
+        ctx.beginPath(); ctx.ellipse(nx, ny, 14, 9, -0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(nx + 9, ny - 52, 5, 52);
+      }
+      break;
+    }
+    case 'dragon_cyber': {
+      ctx.fillStyle = '#070914';
+      ctx.fillRect(0, 0, 512, 512);
+      // Perspective cyber matrix grid
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.18)';
+      ctx.lineWidth = 2;
+      for (let g = 0; g < 512; g += 32) {
+        ctx.beginPath(); ctx.moveTo(g, 0); ctx.lineTo(g, 512); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, g); ctx.lineTo(512, g); ctx.stroke();
+      }
+      // Neon Cyber Dragon Body & Angular Mecha Head
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 24;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(32, 390);
+      ctx.bezierCurveTo(130, 140, 240, 410, 340, 210);
+      ctx.lineTo(420, 180);
+      ctx.stroke();
+      ctx.strokeStyle = '#e879f9';
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(36, 390);
+      ctx.bezierCurveTo(130, 145, 240, 410, 340, 210);
+      ctx.stroke();
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.moveTo(400, 162); ctx.lineTo(476, 142); ctx.lineTo(492, 174); ctx.lineTo(445, 198); ctx.lineTo(474, 218); ctx.lineTo(416, 216);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath(); ctx.ellipse(446, 170, 8, 4, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      break;
+    }
+    case 'pass_amber_carbon': {
+      ctx.fillStyle = '#14171f';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let d = -512; d < 1024; d += 14) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.075)';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d + 512, 512); ctx.stroke();
+      }
+      ctx.fillStyle = '#272017';
+      ctx.beginPath(); ctx.moveTo(0, 280); ctx.lineTo(512, 140); ctx.lineTo(512, 230); ctx.lineTo(0, 370); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(0, 280); ctx.lineTo(512, 140); ctx.moveTo(0, 370); ctx.lineTo(512, 230); ctx.stroke();
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.fillText('PASSE ELITE // AMBAR', 32, 430);
+      break;
+    }
+    case 'pass_sapphire_graffiti': {
+      const sg = ctx.createLinearGradient(0, 0, 512, 512);
+      sg.addColorStop(0, '#09142b');
+      sg.addColorStop(1, '#1e3a8a');
+      ctx.fillStyle = sg;
+      ctx.fillRect(0, 0, 512, 512);
+      // Street graffiti slashes & chevrons
+      const gCols = ['#38bdf8', '#f8fafc', '#60a5fa'];
+      for (let i = 0; i < 14; i++) {
+        ctx.strokeStyle = gCols[i % gCols.length];
+        ctx.lineWidth = 8 + (i % 3) * 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(rand() * 180, rand() * 512);
+        ctx.lineTo(280 + rand() * 220, rand() * 512);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('VANDAL // S01', 42, 265);
+      break;
+    }
+    case 'pass_dragon_ruby': {
+      ctx.fillStyle = '#1a050a';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let y = 0; y < 540; y += 34) {
+        const ox = (Math.floor(y / 34) % 2) * 18;
+        for (let x = -18; x < 540; x += 36) {
+          const rg = ctx.createRadialGradient(x + ox, y - 4, 2, x + ox, y, 20);
+          rg.addColorStop(0, '#fb7185');
+          rg.addColorStop(0.5, '#9f1239');
+          rg.addColorStop(1, '#2d060f');
+          ctx.fillStyle = rg;
+          ctx.beginPath(); ctx.arc(x + ox, y, 18, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#fda4af';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+      break;
+    }
+    case 'pass_cyber_chrome': {
+      const cg = ctx.createLinearGradient(0, 0, 512, 512);
+      cg.addColorStop(0, '#0b1021');
+      cg.addColorStop(0.5, '#334155');
+      cg.addColorStop(1, '#0b1021');
+      ctx.fillStyle = cg;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.shadowColor = '#22d3ee';
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 4.5;
+      for (let y = 36; y < 480; y += 44) {
+        ctx.beginPath();
+        ctx.moveTo(0, y); ctx.lineTo(180 + (y % 88), y); ctx.lineTo(220 + (y % 88), y + 20); ctx.lineTo(512, y + 20);
+        ctx.stroke();
+      }
+      ctx.shadowBlur = 0;
+      break;
+    }
+    case 'pass_imperial_relic': {
+      const ig = ctx.createLinearGradient(0, 0, 512, 512);
+      ig.addColorStop(0, '#181105');
+      ig.addColorStop(0.5, '#4d3209');
+      ig.addColorStop(1, '#120c02');
+      ctx.fillStyle = ig;
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 5;
+      for (let y = 44; y < 480; y += 88) {
+        for (let x = 44; x < 480; x += 88) {
+          ctx.beginPath(); ctx.arc(x, y, 26, 0, Math.PI * 1.6); ctx.stroke();
+        }
+      }
+      // Imperial Crown emblem
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(186, 286); ctx.lineTo(174, 210); ctx.lineTo(216, 246); ctx.lineTo(256, 186);
+      ctx.lineTo(296, 246); ctx.lineTo(338, 210); ctx.lineTo(326, 286); ctx.closePath();
+      ctx.fill();
+      ctx.strokeRect(18, 18, 476, 476);
+      break;
+    }
+    case 'pass_emerald_vortex': {
+      const vg = ctx.createRadialGradient(256, 256, 14, 256, 256, 330);
+      vg.addColorStop(0, '#34d399');
+      vg.addColorStop(0.4, '#065f46');
+      vg.addColorStop(1, '#02120b');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, 512, 512);
+      for (let arm = 0; arm < 6; arm++) {
+        ctx.strokeStyle = arm % 2 === 0 ? '#6ee7b7' : '#10b981';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        const baseA = (arm / 6) * Math.PI * 2;
+        for (let t = 0; t <= 40; t++) {
+          const rad = 16 + t * 5.8;
+          const ang = baseA + t * 0.24;
+          const px = 256 + Math.cos(ang) * rad;
+          const py = 256 + Math.sin(ang) * rad;
+          if (t === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'pass_apex_raven': {
+      const ag = ctx.createRadialGradient(256, 220, 18, 256, 256, 340);
+      ag.addColorStop(0, '#881337');
+      ag.addColorStop(0.45, '#1f0612');
+      ag.addColorStop(1, '#070912');
+      ctx.fillStyle = ag;
+      ctx.fillRect(0, 0, 512, 512);
+      // Golden Apex Halo behind Raven Crest
+      ctx.shadowColor = '#fbbf24';
+      ctx.shadowBlur = 20;
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 8;
+      ctx.beginPath(); ctx.arc(256, 224, 124, 0, Math.PI * 2); ctx.stroke();
+      ctx.shadowBlur = 0;
+      // Spread-Winged Golden-Trimmed Apex Raven
+      ctx.fillStyle = '#09090b';
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(256, 134); ctx.lineTo(294, 152); ctx.lineTo(276, 168); ctx.lineTo(448, 126);
+      ctx.lineTo(405, 198); ctx.lineTo(324, 246); ctx.lineTo(294, 360); ctx.lineTo(256, 336);
+      ctx.lineTo(218, 360); ctx.lineTo(188, 246); ctx.lineTo(107, 198); ctx.lineTo(64, 126);
+      ctx.lineTo(236, 168);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('APEX RAVEN XX', 256, 434);
+      ctx.textAlign = 'left';
+      break;
+    }
     case 'speckle':
     default: {
       const dg = ctx.createLinearGradient(0, 0, 512, 512);
@@ -1721,9 +2234,10 @@ export function createGloveTexture(paletteOrGlove) {
   const primary = paletteOrGlove?.primary || paletteOrGlove?.gloves || '#1e293b';
   const accent = paletteOrGlove?.accent || paletteOrGlove?.gloveAccent || paletteOrGlove?.visor || '#38bdf8';
   const knuckle = paletteOrGlove?.knuckle || '#0f172a';
+  const pattern = paletteOrGlove?.pattern || '';
   const isRgb = !!paletteOrGlove?.hasRgbEffect;
   const isStorm = !!paletteOrGlove?.hasDarkStormEffect;
-  const key = `${primary}_${accent}_${knuckle}_${isRgb ? 'rgb' : isStorm ? 'storm' : 'std'}`;
+  const key = `${primary}_${accent}_${knuckle}_${pattern}_${isRgb ? 'rgb' : isStorm ? 'storm' : 'std'}`;
   if (_gloveTexCache.has(key)) return _gloveTexCache.get(key);
 
   const c = document.createElement('canvas');
@@ -1733,34 +2247,74 @@ export function createGloveTexture(paletteOrGlove) {
   ctx.fillStyle = primary;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.fillStyle = 'rgba(255,255,255,0.07)';
-  for (let y = 0; y < 256; y += 12) {
-    for (let x = 0; x < 256; x += 12) {
-      if (((x + y) / 12) % 2 === 0) ctx.fillRect(x, y, 9, 9);
+  if (pattern === 'pass_carbon_amber') {
+    for (let d = -256; d < 512; d += 12) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(d, 0); ctx.lineTo(d + 256, 256); ctx.stroke();
     }
-  }
-
-  ctx.fillStyle = knuckle;
-  ctx.fillRect(0, 74, 256, 44);
-  if (isRgb) {
-    const spec = ctx.createLinearGradient(0, 0, 256, 0);
-    spec.addColorStop(0, '#ff1744');
-    spec.addColorStop(0.25, '#ffea00');
-    spec.addColorStop(0.5, '#00e676');
-    spec.addColorStop(0.75, '#00e5ff');
-    spec.addColorStop(1, '#d500f9');
-    ctx.fillStyle = spec;
-  } else {
-    ctx.fillStyle = accent;
-  }
-  ctx.fillRect(0, 118, 256, 16);
-
-  if (isStorm) {
-    ctx.strokeStyle = '#c084fc';
+    ctx.fillStyle = knuckle;
+    ctx.fillRect(0, 72, 256, 46);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(0, 114, 256, 12);
+    ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(20, 40); ctx.lineTo(90, 95); ctx.lineTo(65, 145); ctx.lineTo(140, 220);
-    ctx.stroke();
+    for (let x = 28; x < 240; x += 48) {
+      ctx.strokeRect(x, 80, 32, 26);
+    }
+  } else if (pattern === 'pass_cyber_katana') {
+    ctx.strokeStyle = 'rgba(34,211,238,0.28)';
+    ctx.lineWidth = 2;
+    for (let y = 24; y < 240; y += 28) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(140, y); ctx.lineTo(175, y + 18); ctx.lineTo(256, y + 18); ctx.stroke();
+    }
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath(); ctx.moveTo(0, 180); ctx.lineTo(256, 40); ctx.lineTo(256, 58); ctx.lineTo(0, 198); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillRect(0, 112, 256, 14);
+  } else if (pattern === 'pass_dragon_scale') {
+    for (let y = 0; y < 272; y += 22) {
+      const ox = (Math.floor(y / 22) % 2) * 14;
+      for (let x = -14; x < 272; x += 28) {
+        ctx.fillStyle = '#7f1d1d';
+        ctx.beginPath(); ctx.arc(x + ox, y, 13, 0, Math.PI); ctx.fill();
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(0, 116, 256, 12);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.07)';
+    for (let y = 0; y < 256; y += 12) {
+      for (let x = 0; x < 256; x += 12) {
+        if (((x + y) / 12) % 2 === 0) ctx.fillRect(x, y, 9, 9);
+      }
+    }
+
+    ctx.fillStyle = knuckle;
+    ctx.fillRect(0, 74, 256, 44);
+    if (isRgb) {
+      const spec = ctx.createLinearGradient(0, 0, 256, 0);
+      spec.addColorStop(0, '#ff1744');
+      spec.addColorStop(0.25, '#ffea00');
+      spec.addColorStop(0.5, '#00e676');
+      spec.addColorStop(0.75, '#00e5ff');
+      spec.addColorStop(1, '#d500f9');
+      ctx.fillStyle = spec;
+    } else {
+      ctx.fillStyle = accent;
+    }
+    ctx.fillRect(0, 118, 256, 16);
+
+    if (isStorm) {
+      ctx.strokeStyle = '#c084fc';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(20, 40); ctx.lineTo(90, 95); ctx.lineTo(65, 145); ctx.lineTo(140, 220);
+      ctx.stroke();
+    }
   }
 
   ctx.strokeStyle = accent;
@@ -2175,6 +2729,189 @@ export function createSuitTexture(archetype, palette) {
     ctx.moveTo(130, 32);
     ctx.lineTo(382, 430);
     ctx.stroke();
+  } else if (archetype === 'urban_swat') {
+    // Digital urban slate camo + tactical storm placket + angled chest pockets + swat stencil
+    const rand = seededRand(911);
+    const tones = ['#374151', '#1f2937', '#64748b', '#0f172a'];
+    for (let i = 0; i < 140; i++) {
+      ctx.fillStyle = tones[i % tones.length];
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(Math.floor(rand() * 32) * 16, Math.floor(rand() * 32) * 16, 16 * (1 + Math.floor(rand() * 3)), 16);
+    }
+    ctx.globalAlpha = 1;
+    // Ripstop micro-grid
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    for (let y = 0; y < 512; y += 6) ctx.fillRect(0, y, 512, 1.2);
+    // Center zippered storm placket
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(246, 56, 20, 420);
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 2;
+    for (let y = 78; y < 440; y += 22) {
+      ctx.beginPath(); ctx.moveTo(250, y); ctx.lineTo(262, y); ctx.stroke();
+    }
+    // Stitched breast pockets with flaps & silver snaps
+    for (const px of [146, 294]) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.fillRect(px, 148, 72, 90);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, 148, 72, 90);
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(px - 2, 146, 76, 26);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath(); ctx.arc(px + 36, 162, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    // Sleeve tactical patches
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(16, 108, 74, 88);
+    ctx.fillRect(422, 108, 74, 88);
+    ctx.fillStyle = '#60a5fa';
+    ctx.fillRect(24, 126, 58, 12);
+    ctx.fillRect(430, 126, 58, 12);
+  } else if (archetype === 'desert_nomad') {
+    // Desert Tiger-Stripe coat + stitched field pockets + weathered canvas weave
+    const rand = seededRand(409);
+    ctx.fillStyle = palette.suit || '#785c3a';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 48; i++) {
+      ctx.fillStyle = i % 3 === 0 ? '#a16207' : (i % 3 === 1 ? '#451a03' : '#d6b384');
+      ctx.globalAlpha = 0.38;
+      ctx.beginPath();
+      ctx.ellipse(rand() * 512, rand() * 512, 34 + rand() * 54, 8 + rand() * 14, -0.3 + rand() * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Heavy canvas weave
+    ctx.fillStyle = 'rgba(0,0,0,0.09)';
+    for (let y = 0; y < 512; y += 5) ctx.fillRect(0, y, 512, 1.2);
+    // Buttoned field jacket front & double lower utility pockets
+    ctx.fillStyle = '#57432a';
+    ctx.fillRect(248, 60, 16, 420);
+    for (let y = 90; y < 440; y += 64) {
+      ctx.fillStyle = '#292524';
+      ctx.beginPath(); ctx.arc(256, y, 5, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const px of [144, 294]) {
+      ctx.fillStyle = 'rgba(41, 37, 36, 0.36)';
+      ctx.fillRect(px, 286, 74, 96);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.25)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, 286, 74, 96);
+      ctx.fillStyle = '#451a03';
+      ctx.fillRect(px - 2, 284, 78, 28);
+    }
+  } else if (archetype === 'cobalt_breacher') {
+    // High-tech carbon-kevlar compression combat shirt + cobalt shoulder armor print + glowing seam piping
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#1e293b';
+    for (let y = 0; y < 512; y += 8) {
+      for (let x = ((y / 8) % 2) * 4; x < 512; x += 8) {
+        ctx.fillRect(x, y, 4, 4);
+      }
+    }
+    // Cobalt armored chest & shoulder paneling
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath();
+    ctx.moveTo(96, 48); ctx.lineTo(416, 48); ctx.lineTo(366, 250); ctx.lineTo(146, 250);
+    ctx.closePath(); ctx.fill();
+    // Cyan piping seams
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(140, 64); ctx.lineTo(192, 260); ctx.lineTo(192, 460);
+    ctx.moveTo(372, 64); ctx.lineTo(320, 260); ctx.lineTo(320, 460);
+    ctx.stroke();
+    // Stitched forearm/shoulder tactical pockets
+    ctx.fillStyle = '#0d47a1';
+    ctx.fillRect(18, 114, 72, 86);
+    ctx.fillRect(422, 114, 72, 86);
+    ctx.strokeStyle = '#80d8ff';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(18, 114, 72, 86);
+    ctx.strokeRect(422, 114, 72, 86);
+  } else if (archetype === 'rust_enforcer') {
+    // Industrial dark foundry leather jacket + burnt-crimson & hazard orange stripes + riveted pockets
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(0, 0, 512, 512);
+    const rand = seededRand(777);
+    for (let i = 0; i < 36; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(127, 29, 29, 0.28)' : 'rgba(180, 83, 9, 0.16)';
+      ctx.beginPath();
+      ctx.arc(rand() * 512, rand() * 512, 16 + rand() * 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Hazard stripes across upper sleeves & ribs
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 128, 108, 34);
+    ctx.fillRect(404, 128, 108, 34);
+    ctx.fillStyle = '#f97316';
+    for (let x = 8; x < 98; x += 24) {
+      ctx.fillRect(x, 134, 12, 22);
+      ctx.fillRect(400 + x, 134, 12, 22);
+    }
+    // Center brass zipper + stitched leather chest pockets
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(256, 56); ctx.lineTo(256, 480); ctx.stroke();
+    for (const px of [146, 296]) {
+      ctx.fillStyle = '#292524';
+      ctx.fillRect(px, 152, 70, 82);
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, 152, 70, 82);
+    }
+  } else if (archetype === 'valkyrie_prime') {
+    // White titanium aerodynamic flight suit + slate carbon sides + glowing cyan conduits
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 110, 512);
+    ctx.fillRect(402, 0, 110, 512);
+    ctx.fillRect(184, 280, 144, 232);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(148, 60); ctx.lineTo(256, 210); ctx.lineTo(364, 60);
+    ctx.moveTo(256, 210); ctx.lineTo(256, 460);
+    ctx.stroke();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(148, 92, 216, 152);
+  } else if (archetype === 'oni_samurai') {
+    // Crimson cyber-samurai lamellae plates + dark obsidian weave + golden mon filigree
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 512, 512);
+    for (let y = 60; y < 480; y += 34) {
+      ctx.fillStyle = (Math.floor(y / 34) % 2 === 0) ? '#991b1b' : '#7f1d1d';
+      ctx.fillRect(112, y, 288, 26);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(112, y, 288, 26);
+    }
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(112, 80); ctx.lineTo(112, 460);
+    ctx.moveTo(400, 80); ctx.lineTo(400, 460);
+    ctx.stroke();
+  } else if (archetype === 'phantom_specter') {
+    // Matte obsidian stealth jacket + 24k gold embroidered crest & diagonal trim
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let d = -512; d < 1024; d += 14) {
+      ctx.fillRect(d, 0, 2, 512);
+    }
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(142, 76, 228, 340);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(148, 60); ctx.lineTo(256, 260); ctx.lineTo(364, 60);
+    ctx.stroke();
+    ctx.strokeRect(156, 110, 200, 220);
   } else {
     // Rich Multi-Tone Tactical Camo Ripstop BDU Shirt (distinct per CT/TR palette, NEVER solid flat color)
     const rand = seededRand((palette.suit || '#334155').charCodeAt(1) * 23 + (palette.vest || '#1e293b').charCodeAt(1) * 7);
@@ -2193,11 +2930,23 @@ export function createSuitTexture(archetype, palette) {
     ctx.fillStyle = 'rgba(0,0,0,0.10)';
     for (let y = 0; y < 512; y += 8) ctx.fillRect(0, y, 512, 1.5);
     for (let x = 0; x < 512; x += 8) ctx.fillRect(x, 0, 1.5, 512);
+    // Front stitched shirt placket & dual buttoned chest pockets
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(247, 56, 18, 420);
+    for (const px of [148, 294]) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.30)';
+      ctx.fillRect(px, 148, 70, 84);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px, 148, 70, 84);
+      ctx.fillStyle = vestCol;
+      ctx.fillRect(px - 2, 146, 74, 24);
+    }
     // Sleeve velcro patches & collar seam
     ctx.fillStyle = vestCol;
     ctx.fillRect(18, 108, 72, 92);
     ctx.fillRect(422, 108, 72, 92);
-    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
     ctx.lineWidth = 3;
     ctx.strokeRect(18, 108, 72, 92);
     ctx.strokeRect(422, 108, 72, 92);
@@ -2282,21 +3031,68 @@ export function createPantsTexture(archetype, palette) {
     ctx.fillRect(0, 0, 256, 256);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
     ctx.fillRect(126, 0, 4, 256);
+  } else if (archetype === 'valkyrie_prime') {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#f1f5f9';
+    ctx.fillRect(46, 36, 62, 130);
+    ctx.fillRect(148, 36, 62, 130);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(124, 0, 8, 256);
+  } else if (archetype === 'oni_samurai') {
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#991b1b';
+    for (let y = 24; y < 220; y += 36) {
+      ctx.fillRect(24, y, 208, 18);
+    }
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(124, 0, 8, 256);
+  } else if (archetype === 'phantom_specter') {
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(26, 64, 54, 72);
+    ctx.strokeRect(176, 64, 54, 72);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(126, 0, 4, 256);
   } else {
-    // Tactical Multi-Tone Camo Ripstop Cargo Pants + Knee Seam Lines
-    const rand = seededRand((palette.pants || '#273447').charCodeAt(1) * 31 + 11);
+    // Tactical Multi-Tone Camo Ripstop Cargo Pants + Side Cargo Pockets + Knee Reinforcement Seams
+    const rand = seededRand((palette.pants || '#273447').charCodeAt(1) * 31 + archetype.length * 13);
     const patchCol = palette.vest || '#1e293b';
     const altCol = palette.suit || '#334155';
-    for (let i = 0; i < 32; i++) {
+    const isDigital = archetype === 'urban_swat';
+    const isCobalt = archetype === 'cobalt_breacher';
+    const isRust = archetype === 'rust_enforcer';
+    for (let i = 0; i < 36; i++) {
       ctx.fillStyle = i % 2 === 0 ? patchCol : altCol;
-      ctx.globalAlpha = 0.40;
-      ctx.beginPath();
-      ctx.ellipse(rand() * 256, rand() * 256, 16 + rand() * 26, 10 + rand() * 18, rand() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.globalAlpha = 0.42;
+      if (isDigital) {
+        ctx.fillRect(Math.floor(rand() * 16) * 16, Math.floor(rand() * 16) * 16, 24, 14);
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(rand() * 256, rand() * 256, 16 + rand() * 26, 10 + rand() * 18, rand() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(0,0,0,0.10)';
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
     for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 256, 1.5);
+    // Side cargo pockets on outer thigh wrap
+    for (const cx of [32, 176]) {
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.fillRect(cx, 72, 48, 64);
+      ctx.strokeStyle = isCobalt ? '#38bdf8' : (isRust ? '#ef4444' : 'rgba(255,255,255,0.16)');
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx, 72, 48, 64);
+      ctx.fillStyle = patchCol;
+      ctx.fillRect(cx - 2, 70, 52, 18);
+    }
+    if (isCobalt || isRust) {
+      ctx.fillStyle = isCobalt ? '#2563eb' : '#dc2626';
+      ctx.fillRect(124, 0, 6, 256);
+    }
     for (const fy of [68, 124, 184]) {
       ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.fillRect(0, fy, 256, 4);
@@ -2359,7 +3155,7 @@ export function createMarioBadgeTexture() {
 }
 
 export function createVestTexture(palette) {
-  const key = `vest_${palette.vest}_${palette.helmet}`;
+  const key = `vest_${palette.vest}_${palette.helmet}_${palette.visor || ''}`;
   if (_suitTexCache.has(key)) return _suitTexCache.get(key);
 
   const c = document.createElement('canvas');
@@ -2369,18 +3165,24 @@ export function createVestTexture(palette) {
   ctx.fillStyle = palette.vest || '#1e293b';
   ctx.fillRect(0, 0, 256, 256);
 
-  // Heavy Cordura ballistic nylon weave + MOLLE stitch texture
+  // Heavy Cordura ballistic nylon weave + MOLLE webbing + stitched chest velcro panel
   ctx.fillStyle = 'rgba(0,0,0,0.16)';
   for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 256, 2);
   for (let x = 0; x < 256; x += 6) ctx.fillRect(x, 0, 2, 256);
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-  ctx.lineWidth = 2;
-  for (let y = 24; y < 256; y += 32) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(256, y);
-    ctx.stroke();
+  for (let y = 26; y < 240; y += 30) {
+    ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    ctx.fillRect(0, y, 256, 10);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1.5;
+    for (let x = 16; x < 256; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 10); ctx.stroke();
+    }
   }
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillRect(72, 48, 112, 32);
+  ctx.strokeStyle = palette.visor || 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(72, 48, 112, 32);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

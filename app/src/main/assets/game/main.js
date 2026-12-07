@@ -20,12 +20,15 @@ import { LobbyUIController } from './lobbyUI.js';
 import {
   loadSaveData,
   persistSaveData,
+  flushCloudSync,
   getEquippedSkinForWeapon,
   getEquippedAgent,
   getEquippedGlove,
   hasDarkStormEquipped,
   incrementStatTrackKill,
   getSkinMeta,
+  addElitePassXp,
+  recordElitePassMissionEvent,
 } from './storage.js';
 import {
   pickNextLoadingPreset,
@@ -258,10 +261,23 @@ class StandoffEngine {
         cvs.height = img.height;
         const ctx = cvs.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = '#070a11';
+          ctx.fillStyle = '#06080e';
           ctx.fillRect(0, 0, cvs.width, cvs.height);
-          ctx.globalAlpha = 0.74; // Fundo do lobby levemente transparente
+          ctx.globalAlpha = 0.28; // Fundo bem mais transparente para destacar o operador central 3D
           ctx.drawImage(img, 0, 0);
+          ctx.globalAlpha = 1.0;
+          const vig = ctx.createRadialGradient(
+            cvs.width * 0.5,
+            cvs.height * 0.45,
+            cvs.height * 0.14,
+            cvs.width * 0.5,
+            cvs.height * 0.5,
+            Math.max(cvs.width, cvs.height) * 0.72
+          );
+          vig.addColorStop(0, 'rgba(10, 14, 24, 0.08)');
+          vig.addColorStop(1, 'rgba(4, 6, 12, 0.62)');
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, cvs.width, cvs.height);
           const compTex = new THREE.CanvasTexture(cvs);
           compTex.colorSpace = THREE.SRGBColorSpace;
           tex.dispose();
@@ -410,7 +426,9 @@ class StandoffEngine {
       } else if (cfg.mode === 'agent' && cfg.agentSkin) {
         const ag = cfg.agentSkin;
         const side = cfg.kitSide || ag.side || 'CT';
-        const wId = side === 'CT' ? 'm4a1' : 'akr';
+        const wId = side === 'CT'
+          ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+          : (this.save.equippedLobbyWeaponTR || 'akr');
         const op = mountSkinOnScene(
           this.lobbyScene,
           null,
@@ -421,7 +439,7 @@ class StandoffEngine {
             agentSkin: ag,
             gloveSkin: cfg.gloveSkin || null,
             weaponId: wId,
-            weaponSkinId: cfg.weaponItem?.skinId || 0,
+            weaponSkinId: cfg.weaponItem?.skinId || getEquippedSkinForWeapon(this.save, wId, side).skinId,
             isStatTrack: !!cfg.weaponItem?.statTrack,
             statCount: 0,
           }
@@ -468,8 +486,11 @@ class StandoffEngine {
     if (this.lobbyInspectTarget?.type === 'agent') {
       const ag = this.lobbyInspectTarget.agent;
       const team = ag.side === 'CT' ? 'CT' : 'T';
+      const sideKey = team === 'CT' ? 'CT' : 'TR';
       const glove = getEquippedGlove(this.save, team);
-      const wId = team === 'CT' ? 'm4a1' : 'akr';
+      const wId = sideKey === 'CT'
+        ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+        : (this.save.equippedLobbyWeaponTR || 'akr');
       this._applyLobbyWeather(hasDarkStormEquipped(this.save, team));
       const op = mountSkinOnScene(
         this.lobbyScene,
@@ -493,9 +514,12 @@ class StandoffEngine {
 
     if (this.lobbyInspectTarget?.type === 'glove') {
       const gl = this.lobbyInspectTarget.glove;
-      const team = this.save.matchPrefs.side === 'CT' ? 'CT' : 'T';
+      const sideKey = this.save.matchPrefs.side === 'CT' ? 'CT' : 'TR';
+      const team = sideKey === 'CT' ? 'CT' : 'T';
       this._applyLobbyWeather(hasDarkStormEquipped(this.save, team) || !!gl?.hasDarkStormEffect);
-      const wId = team === 'CT' ? 'm4a1' : 'akr';
+      const wId = sideKey === 'CT'
+        ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+        : (this.save.equippedLobbyWeaponTR || 'akr');
       const sk = getEquippedSkinForWeapon(this.save, wId, team);
       const agent = getEquippedAgent(this.save, team);
       const op = mountSkinOnScene(
@@ -520,10 +544,13 @@ class StandoffEngine {
       return;
     }
 
-    // Default Lobby Stage: Stationary Operator on construction site slab via mountSkinOnScene
-    const team = this.save.matchPrefs.side === 'CT' ? 'CT' : 'T';
+    // Default Lobby Stage: Stationary Operator with weapon chosen in Inventory
+    const sideKey = this.save.matchPrefs.side === 'CT' ? 'CT' : 'TR';
+    const team = sideKey === 'CT' ? 'CT' : 'T';
     this._applyLobbyWeather(hasDarkStormEquipped(this.save, team));
-    const wId = team === 'CT' ? 'm4a1' : 'akr';
+    const wId = sideKey === 'CT'
+      ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+      : (this.save.equippedLobbyWeaponTR || 'akr');
     const sk = getEquippedSkinForWeapon(this.save, wId, team);
     const agent = getEquippedAgent(this.save, team);
     const glove = getEquippedGlove(this.save, team);
@@ -600,6 +627,8 @@ class StandoffEngine {
     this.audio.setMuted(!!s.muted);
     this.audio.setVolumes(s.masterVolume, s.sfxVolume);
     this.hud.setMuteLabel(!!s.muted);
+    this.hud.applyHudButtonsVisibility(s.hudButtons);
+    window.AndroidBridge?.setTargetFps?.(Number(s.targetFps) || 60);
     this._syncLobbyMusic();
   }
 
@@ -767,8 +796,11 @@ class StandoffEngine {
     for (const b of this.roundBarriers) {
       this.scene.remove(b.group);
       if (this.map?.colliders) {
-        const idx = this.map.colliders.indexOf(b.collider);
-        if (idx !== -1) this.map.colliders.splice(idx, 1);
+        const list = Array.isArray(b.colliders) ? b.colliders : (b.collider ? [b.collider] : []);
+        for (const col of list) {
+          const idx = this.map.colliders.indexOf(col);
+          if (idx !== -1) this.map.colliders.splice(idx, 1);
+        }
       }
       b.dispose?.();
     }
@@ -828,7 +860,13 @@ class StandoffEngine {
     this.save.kills += kills;
     this.save.deaths += deaths;
     if (won) this.save.wins += 1;
-    persistSaveData(this.save);
+
+    const passXpEarned = Math.max(45, kills * 18 + (won ? 140 : 65));
+    addElitePassXp(this.save, passXpEarned);
+    recordElitePassMissionEvent(this.save, { matches: 1, wins: won ? 1 : 0 });
+
+    persistSaveData(this.save, { immediateCloud: true });
+    flushCloudSync(this.save);
     this._lastMatchRewards = {
       scoreEarned: xpEarned,
       coinsEarned: silverEarned + goldEarned,
@@ -908,8 +946,14 @@ class StandoffEngine {
       velY: 0,
       grounded: true,
       crouching: false,
+      prevCrouchHeld: false,
+      slideTimer: 0,
+      slideCooldown: 0,
+      slideDirX: 0,
+      slideDirZ: 0,
       sprinting: false,
       sprintLerp: 0,
+      medkitBoughtCount: 0,
       leanTarget: 0,
       leanLerp: 0,
       eyeY: gy + 1.62,
@@ -1042,6 +1086,10 @@ class StandoffEngine {
     this.player.pitch = 0;
     this.player.scoped = false;
     this.player.crouching = false;
+    this.player.prevCrouchHeld = false;
+    this.player.slideTimer = 0;
+    this.player.slideCooldown = 0;
+    this.player.medkitBoughtCount = 0;
     this.player.sprinting = false;
     this.player.sprintLerp = 0;
     this.player.leanTarget = 0;
@@ -1090,22 +1138,56 @@ class StandoffEngine {
 
     this._clearRoundBarriers();
     if (isFirstRound) {
-      // Barreira retangular + contagem de 10s para comprar apenas no início da partida
+      // Compact 4-wall rectangular perimeter hugging each team's spawn operators during the 10s buy phase
       this.roundPhase = 'BUY';
       this.roundTimer = BUY_DURATION;
       this._buyUnlockedByElimination = false;
       this._eliminatedInMatch = false;
 
+      const computeTeamBox = (teamKey, color) => {
+        const pts = [];
+        const spawns = this.map?.spawns?.[teamKey] || [];
+        for (const sp of spawns) pts.push({ x: sp.x, z: sp.z, y: getY(sp.x, sp.z, 0) });
+        if (this.player?.team === teamKey) {
+          pts.push({ x: this.player.pos.x, z: this.player.pos.z, y: this.player.pos.y });
+        }
+        for (const b of this.botManager.bots) {
+          if (b.alive && b.team === teamKey) pts.push({ x: b.pos.x, z: b.pos.z, y: b.pos.y });
+        }
+        if (!pts.length) return null;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, baseY = pts[0].y;
+        for (const p of pts) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.z < minZ) minZ = p.z;
+          if (p.z > maxZ) maxZ = p.z;
+          baseY = Math.min(baseY, p.y);
+        }
+        const pad = 2.2;
+        return {
+          minX: minX - pad,
+          maxX: maxX + pad,
+          minZ: minZ - pad,
+          maxZ: maxZ + pad,
+          y: baseY,
+          height: 2.35,
+          wallThickness: 0.28,
+          durationSeconds: BUY_DURATION,
+          color,
+        };
+      };
+
       const barrierSpecs = [
-        { x: 0, y: 0, z: 41.5, width: 114, height: 5.0, depth: 0.75, durationSeconds: BUY_DURATION, color: 0xf59e0b },
-        { x: 0, y: 0, z: -41.5, width: 114, height: 5.0, depth: 0.75, durationSeconds: BUY_DURATION, color: 0x00e5ff },
-      ];
+        computeTeamBox('T', 0xf59e0b),
+        computeTeamBox('CT', 0x00e5ff),
+      ].filter(Boolean);
+
       for (const spec of barrierSpecs) {
         const barrier = createPreMatchRectangularBarrier(spec);
         this.scene.add(barrier.group);
-        const col = barrier.getColliderIfActive();
-        if (col && this.map?.colliders) {
-          this.map.colliders.push(col);
+        const cols = barrier.getCollidersIfActive();
+        if (this.map?.colliders && cols.length) {
+          this.map.colliders.push(...cols);
         }
         this.roundBarriers.push(barrier);
       }
@@ -1324,14 +1406,15 @@ class StandoffEngine {
 
     this.audio.playShot(wId, 1.0, true);
 
-    // Physical Brass Shell Ejection into the 3D world
+    // Physical Caliber-Matched Shell Ejection from weapon ejection port
     const rightDir = new THREE.Vector3().crossVectors(this.player.lookDir, new THREE.Vector3(0, 1, 0)).normalize();
     const upDir = new THREE.Vector3().crossVectors(rightDir, this.player.lookDir).normalize();
+    const portDist = (wId === 'g22' || wId === 'usp' || wId === 'deagle') ? 0.34 : 0.44;
     const ejectWorld = this.camera.position.clone()
-      .addScaledVector(this.player.lookDir, 0.42)
-      .addScaledVector(rightDir, 0.19)
-      .addScaledVector(upDir, -0.09);
-    this.combat.spawnShellCasing(ejectWorld, rightDir, upDir);
+      .addScaledVector(this.player.lookDir, portDist)
+      .addScaledVector(rightDir, 0.20)
+      .addScaledVector(upDir, -0.085);
+    this.combat.spawnShellCasing(ejectWorld, rightDir, upDir, wId, this.player.lookDir);
 
     if (this.hud.touchInput.usedTouch) {
       this._applyMobileAimAssist(0.08, true);
@@ -1452,13 +1535,19 @@ class StandoffEngine {
   tryJump() {
     if (this.mode !== 'MATCH' || !this.player?.alive || this.externalPaused || this.buyMenuOpen) return;
     if (this.player.grounded) {
+      // Bloodstrike slide-jump cancel: jumping during slide launches cleanly out of the slide
+      if (this.player.slideTimer > 0) {
+        this.player.slideTimer = 0;
+        this.player.crouching = false;
+        this.hud.touchInput.crouch = false;
+      }
       this.player.velY = this.save.matchPrefs.lowGravity ? 9.8 : 8.1;
       this.player.grounded = false;
     }
   }
 
   // =========================================================================
-  // HIT & KILL HANDLERS (ARMS RACE, STATTRACK, SE FODEU)
+  // HIT & KILL HANDLERS (ARMS RACE, STATTRACK, GAME OVER)
   // =========================================================================
   _handleBotHit(bot, dmg, isHeadshot, shooter, weapon, attackerPos = null) {
     const killed = this.botManager.damageBot(bot, dmg, attackerPos || shooter?.pos);
@@ -1479,6 +1568,7 @@ class StandoffEngine {
     if (shooter.isPlayer) {
       this.player.money = Math.min(16000, this.player.money + (weapon.killReward || 300));
       incrementStatTrackKill(this.save, weapon.id, this._getCosmeticTeam());
+      recordElitePassMissionEvent(this.save, { kills: 1, headshots: isHeadshot ? 1 : 0 });
 
       if (mode === 'armsrace') {
         this.player.armsRaceStepKills++;
@@ -1589,6 +1679,10 @@ class StandoffEngine {
     this.player.deathTimer = 0;
     this.player.reloadTimer = 0;
     this.player.crouching = false;
+    this.player.prevCrouchHeld = false;
+    this.player.slideTimer = 0;
+    this.player.slideCooldown = 0;
+    this.player.medkitBoughtCount = 0;
     this.player.sprinting = false;
     this.player.sprintLerp = 0;
     this.player.leanTarget = 0;
@@ -1652,9 +1746,18 @@ class StandoffEngine {
           this.toggleBuyMenu(true);
         },
         (uId) => {
-          const costs = { kevlar: 650, helmet: 1000, defuse: 400, he: 300, smoke: 300, flash: 200 };
+          const costs = { medkit: 350, kevlar: 650, helmet: 1000, defuse: 400, he: 300, smoke: 300, flash: 200 };
           const price = costs[uId];
-          if (!canBuy || this.player.money < price) return;
+          if (!canBuy || price == null || this.player.money < price) return;
+          if (uId === 'medkit') {
+            if ((this.player.medkitBoughtCount || 0) >= 1 || this.player.hp >= 100) return;
+            this.player.money -= price;
+            this.player.hp = Math.min(100, this.player.hp + 65);
+            this.player.medkitBoughtCount = (this.player.medkitBoughtCount || 0) + 1;
+            this.audio.playMedkitHeal?.();
+            this.toggleBuyMenu(true);
+            return;
+          }
           this.player.money -= price;
           if (uId === 'kevlar') this.player.armor = 100;
           else if (uId === 'helmet') { this.player.armor = 100; this.player.helmet = true; }
@@ -1864,7 +1967,12 @@ class StandoffEngine {
   // =========================================================================
   _loop(now) {
     requestAnimationFrame((t) => this._loop(t));
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    const targetFps = Number(this.save?.settings?.targetFps) || 60;
+    const minFrameMs = targetFps >= 120 ? 0 : (1000 / targetFps) - 1.5;
+    const rawMs = now - this.lastTime;
+    if (minFrameMs > 0 && rawMs < minFrameMs) return;
+
+    const dt = Math.min(0.05, Math.max(0.001, rawMs / 1000));
     this.lastTime = now;
     this.elapsedTime += dt;
     updateAnimatedSkinMaterials(this.elapsedTime);
@@ -1949,14 +2057,18 @@ class StandoffEngine {
 
   _updateMatch(dt) {
     const mode = this.save.matchPrefs.gameMode;
+    this.map?.updateAmbient?.(dt);
 
     if (this.roundBarriers.length > 0) {
       for (const b of this.roundBarriers) {
         const res = b.update(dt);
         if (res.justExpired || !b.isActive()) {
           if (this.map?.colliders) {
-            const idx = this.map.colliders.indexOf(b.collider);
-            if (idx !== -1) this.map.colliders.splice(idx, 1);
+            const list = Array.isArray(b.colliders) ? b.colliders : (b.collider ? [b.collider] : []);
+            for (const col of list) {
+              const idx = this.map.colliders.indexOf(col);
+              if (idx !== -1) this.map.colliders.splice(idx, 1);
+            }
           }
           this.scene.remove(b.group);
         }
@@ -1987,7 +2099,7 @@ class StandoffEngine {
       }
     }
 
-    // 4-Second "SE FODEU" Death Screen
+    // 4-Second "GAME OVER" Death Screen
     if (!this.player.alive && this.roundPhase !== 'MATCH_END' && this.player.deathTimer > 0) {
       this.player.deathTimer -= dt;
       const isRespawnMode = mode === 'tdm' || mode === 'armsrace' || mode === 'sniper' || mode === 'pistols' || mode === 'training';
@@ -2107,6 +2219,8 @@ class StandoffEngine {
     if (this.player.scoped) {
       if (scopeMode === '6x') targetFov = activeWeapon.scopeFov || 14;
       else if (scopeMode === '2x') targetFov = Math.round(baseFov * 0.5);
+    } else if (this.player.slideTimer > 0) {
+      targetFov = baseFov + 7;
     } else if (this.player.sprinting && this.player.lastMoveSpeed > 5.0) {
       targetFov = baseFov + 5;
     }
@@ -2150,6 +2264,7 @@ class StandoffEngine {
     this.player.shakeIntensity = Math.max(0, this.player.shakeIntensity - dt * 0.35);
     this.player.recoilAccum = Math.max(0, this.player.recoilAccum - dt * 0.36);
     this.player.fireCooldown = Math.max(0, this.player.fireCooldown - dt);
+    this.player.slideCooldown = Math.max(0, (this.player.slideCooldown || 0) - dt);
 
     if (this.player.reloadTimer > 0) {
       const wId = this.player.slots[this.player.activeSlot];
@@ -2188,16 +2303,58 @@ class StandoffEngine {
     const forwardInput = (this.keys.KeyW ? 1 : 0) - (this.keys.KeyS ? 1 : 0) + this.hud.touchInput.moveY;
     const strafeInput = (this.keys.KeyD ? 1 : 0) - (this.keys.KeyA ? 1 : 0) + this.hud.touchInput.moveX;
     const crouchHeld = !!(this.keys.ControlLeft || this.keys.ControlRight || this.hud.touchInput.crouch);
-    if (crouchHeld && !this.player.crouching) {
-      this.hud.touchInput.sprint = false;
-    }
-    this.player.crouching = crouchHeld;
     const walking = !!(this.hud.touchInput.walkOnly || this.keys.AltLeft);
     const sprintKey = !!(this.keys.ShiftLeft || this.keys.ShiftRight);
-    const wantsSprint = !!(this.hud.touchInput.sprint || sprintKey) && !this.player.crouching && !this.player.scoped && this.roundPhase !== 'BUY';
+    const instantForwardSprint = forwardInput >= 0.45 && !walking && !this.player.scoped && this.roundPhase !== 'BUY';
+
+    const fwdX = -Math.sin(this.player.yaw);
+    const fwdZ = -Math.cos(this.player.yaw);
+    const rightX = Math.cos(this.player.yaw);
+    const rightZ = -Math.sin(this.player.yaw);
+    const mx = fwdX * forwardInput + rightX * strafeInput;
+    const mz = fwdZ * forwardInput + rightZ * strafeInput;
+    const mag = Math.hypot(mx, mz);
+
+    // Bloodstrike-style Tactical Slide: pressing Crouch while sprinting forward triggers a burst forward slide
+    const justCrouched = crouchHeld && !this.player.prevCrouchHeld;
+    this.player.prevCrouchHeld = crouchHeld;
+
+    const wasSprinting = !!(
+      (this.player.sprinting || this.hud.touchInput.sprint || sprintKey || instantForwardSprint) &&
+      !this.player.scoped &&
+      this.roundPhase !== 'BUY'
+    );
+
+    if (
+      justCrouched &&
+      this.player.grounded &&
+      wasSprinting &&
+      forwardInput > 0.25 &&
+      mag > 0.05 &&
+      (this.player.slideCooldown || 0) <= 0
+    ) {
+      this.player.slideTimer = 0.60;
+      this.player.slideCooldown = 0.90;
+      this.player.slideDirX = mx / mag;
+      this.player.slideDirZ = mz / mag;
+      this.audio.playSlide?.();
+    }
+
+    const isSliding = (this.player.slideTimer || 0) > 0;
+    if (isSliding) {
+      this.player.slideTimer = Math.max(0, this.player.slideTimer - dt);
+      if (this.player.slideTimer <= 0 && this.hud.touchInput.usedTouch && this.hud.touchInput.moveY >= 0.45 && !this.hud.touchInput.walkOnly) {
+        // After a touch slide ends while still pushing the analog forward, smoothly resume sprint
+        this.hud.touchInput.crouch = false;
+      }
+    }
+
+    this.player.crouching = crouchHeld || isSliding;
+    const wantsSprint = !isSliding && !this.player.crouching && !this.player.scoped && this.roundPhase !== 'BUY' &&
+      !!(this.hud.touchInput.sprint || sprintKey || instantForwardSprint);
     const movingForwardOrSide = forwardInput > -0.15 && (Math.abs(forwardInput) > 0.05 || Math.abs(strafeInput) > 0.05);
     const isSprinting = wantsSprint && movingForwardOrSide;
-    this.player.sprinting = wantsSprint;
+    this.player.sprinting = isSprinting;
     this._syncHudStance(this.player.leanTarget, this.player.sprinting, this.player.crouching);
 
     const wId = this.player.slots[this.player.activeSlot] || 'karambit';
@@ -2208,25 +2365,22 @@ class StandoffEngine {
     else if (walking) speed *= 0.58;
     if (this.player.scoped) speed *= 0.62;
 
-    const fwdX = -Math.sin(this.player.yaw);
-    const fwdZ = -Math.cos(this.player.yaw);
-    const rightX = Math.cos(this.player.yaw);
-    const rightZ = -Math.sin(this.player.yaw);
-
-    let mx = fwdX * forwardInput + rightX * strafeInput;
-    let mz = fwdZ * forwardInput + rightZ * strafeInput;
-    const mag = Math.hypot(mx, mz);
     let targetVX = 0;
     let targetVZ = 0;
-    if (mag > 0.001) {
+    if (isSliding) {
+      const progress = 1.0 - (this.player.slideTimer / 0.60);
+      const slideSpeed = 11.4 - 6.6 * (progress * progress);
+      targetVX = this.player.slideDirX * slideSpeed;
+      targetVZ = this.player.slideDirZ * slideSpeed;
+    } else if (mag > 0.001) {
       const norm = Math.max(1, mag);
       targetVX = (mx / norm) * speed;
       targetVZ = (mz / norm) * speed;
     }
 
-    const accelRate = mag > 0.001
-      ? (this.player.grounded ? 19.5 : 7.0)
-      : (this.player.grounded ? 16.0 : 2.6);
+    const accelRate = isSliding
+      ? 24.0
+      : (mag > 0.001 ? (this.player.grounded ? 19.5 : 7.0) : (this.player.grounded ? 16.0 : 2.6));
     const blend = 1 - Math.exp(-accelRate * dt);
     this.player.velX = (this.player.velX || 0) + (targetVX - (this.player.velX || 0)) * blend;
     this.player.velZ = (this.player.velZ || 0) + (targetVZ - (this.player.velZ || 0)) * blend;
@@ -2235,10 +2389,11 @@ class StandoffEngine {
     this.player.pos.z += this.player.velZ * dt;
     this.player.lastMoveSpeed = Math.hypot(this.player.velX, this.player.velZ);
 
-    resolveHorizontalCollision(this.player.pos, 0.42, this.map.colliders, this.player.pos.y, this.player.crouching ? 1.15 : 1.68);
+    const colHeight = isSliding ? 1.0 : (this.player.crouching ? 1.15 : 1.68);
+    resolveHorizontalCollision(this.player.pos, 0.42, this.map.colliders, this.player.pos.y, colHeight);
 
     // Solid cylinder collision between player and alive bots
-    const sepEntities = [{ pos: this.player.pos, radius: 0.42, weight: 1.2, height: this.player.crouching ? 1.15 : 1.68 }];
+    const sepEntities = [{ pos: this.player.pos, radius: 0.42, weight: 1.2, height: colHeight }];
     for (let i = 0; i < this.botManager.bots.length; i++) {
       const b = this.botManager.bots[i];
       if (b.alive) sepEntities.push({ pos: b.pos, radius: 0.42, weight: 1.0, height: 1.65 });
@@ -2264,7 +2419,7 @@ class StandoffEngine {
       this.player.grounded = false;
     }
 
-    if (this.player.grounded && this.player.lastMoveSpeed > 1.2) {
+    if (!isSliding && this.player.grounded && this.player.lastMoveSpeed > 1.2) {
       this.player.footstepTimer -= dt * (this.player.lastMoveSpeed / 5.5);
       if (this.player.footstepTimer <= 0) {
         this.player.footstepTimer = isSprinting ? 0.27 : 0.36;
@@ -2281,22 +2436,24 @@ class StandoffEngine {
       this.player.pos.z + rightZ * leanOffset
     );
     if (Math.abs(this.player.leanLerp) > 0.01) {
-      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, this.player.pos.y, this.player.crouching ? 1.15 : 1.68);
+      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, this.player.pos.y, colHeight);
     }
 
-    const targetEye = this.player.pos.y + (this.player.crouching ? 1.06 : 1.62);
+    const eyeOffset = isSliding ? 0.84 : (this.player.crouching ? 1.06 : 1.62);
+    const targetEye = this.player.pos.y + eyeOffset;
     this.player.eyeY += (targetEye - this.player.eyeY) * (1 - Math.exp(-18 * dt));
 
-    const bobY = this.player.grounded ? Math.sin(this.weaponAnim.bobPhase) * 0.024 * Math.min(1, this.player.lastMoveSpeed / 5) : 0;
+    const bobY = (!isSliding && this.player.grounded) ? Math.sin(this.weaponAnim.bobPhase) * 0.024 * Math.min(1, this.player.lastMoveSpeed / 5) : 0;
     const shakeX = (Math.random() - 0.5) * this.player.shakeIntensity;
     const shakeY = (Math.random() - 0.5) * this.player.shakeIntensity;
     const leanDip = Math.abs(this.player.leanLerp) * 0.055;
+    const slideRoll = isSliding ? -0.085 * Math.sin((this.player.slideTimer / 0.60) * Math.PI) : 0;
 
     this.camera.position.set(this._leanProbe.x + shakeX, this.player.eyeY - leanDip + bobY + shakeY, this._leanProbe.z);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.player.yaw;
     this.camera.rotation.x = this.player.pitch;
-    this.camera.rotation.z = -this.player.leanLerp * 0.165 - strafeInput * 0.015;
+    this.camera.rotation.z = -this.player.leanLerp * 0.165 - strafeInput * 0.015 + slideRoll;
     this.camera.getWorldDirection(this.player.lookDir);
   }
 

@@ -5,8 +5,8 @@ export const MAPS_META = [
   {
     id: 'sandstone',
     name: 'SANDSTONE',
-    subtitle: 'Deserto, Casas & Passarela',
-    desc: 'Mapa grande 116m estilo Dust/Mirage: 3 casas entráveis com telhados e rampas, carros táticos, ruínas e portas azuis.',
+    subtitle: 'Kasbah, Palácio A & Mercado',
+    desc: 'Cidade árabe ampla inspirada em Mirage/Dust2: palácio com varanda, arcos de tijolos, mercado com toldos, dunas, carros, lixeiras e cães.',
     accent: '#f59e0b',
     sky: '#dcc49e',
     ground: '#d7be8e',
@@ -14,8 +14,8 @@ export const MAPS_META = [
   {
     id: 'rust',
     name: 'RUST',
-    subtitle: 'Pátio Industrial & Silos',
-    desc: 'Complexo industrial 116m com galpões entráveis, contêineres empilhados, silos, carros e passarela elevada.',
+    subtitle: 'Refinaria, Silos & Pátio de Trens',
+    desc: 'Complexo industrial amplo estilo Nuke/Train: dois silos gêmeos com passarela, hangar curvo, vagões de carga, guindaste e caldeira de tijolos.',
     accent: '#ef4444',
     sky: '#9ab3cc',
     ground: '#5b626b',
@@ -23,8 +23,8 @@ export const MAPS_META = [
   {
     id: 'province',
     name: 'PROVINCE',
-    subtitle: 'Vila & Telhados de Terracota',
-    desc: 'Vila estilo Inferno 116m com casas de dois andares, telhas cerâmicas, fonte na praça, carros e muros em ruínas.',
+    subtitle: 'Vila Toscana, Fonte & Banana',
+    desc: 'Vilarejo italiano estilo Inferno/Italy: sobrados de tijolos terracota, fonte de pedra na praça, corredor de barris, colinas e folhas caindo.',
     accent: '#22c55e',
     sky: '#e8ba8c',
     ground: '#736d68',
@@ -32,8 +32,8 @@ export const MAPS_META = [
   {
     id: 'zone9',
     name: 'ZONE 9',
-    subtitle: 'Complexo Bio-Reator',
-    desc: 'Instalação tática 116m com casas blindadas entráveis, núcleo bio-reator, passarelas metálicas e carros militares.',
+    subtitle: 'Viaduto, Bunker & Reator',
+    desc: 'Arena tática estilo Overpass/Vertigo: viaduto de concreto em 2 níveis sobre canal, guindaste de obra, núcleo bio-reator e encostas de pinheiros.',
     accent: '#aeea00',
     sky: '#4b5a6b',
     ground: '#474f5c',
@@ -41,17 +41,17 @@ export const MAPS_META = [
   {
     id: 'breeze',
     name: 'BREEZE',
-    subtitle: 'Posto Ártico & Ruínas',
-    desc: 'Terreno ártico 116m com edificações subíveis, blocos glaciais, pilares de pedra, carros e linhas longas de sniper.',
+    subtitle: 'Forte Costeiro, Bastião & Cais',
+    desc: 'Fortaleza mediterrânea estilo Cobblestone/Coastal: muralhas de pedra chanfradas, bastião com canhão em A, dunas costeiras e barco no cais B.',
     accent: '#38bdf8',
-    sky: '#b5d6f2',
-    ground: '#cbd9e6',
+    sky: '#9cd0f5',
+    ground: '#d4c8a8',
   },
   {
     id: 'sakura',
     name: 'SAKURA',
-    subtitle: 'Vila Oriental & Portais Torii',
-    desc: 'Pátio oriental 116m com casas entráveis de telhado rubro, portais Torii, cerejeiras, carros e muros quebrados.',
+    subtitle: 'Santuário, Pagode & Ponte Koi',
+    desc: 'Templo oriental estilo Ancient/Zen: portais Torii vermelhos, ponte curva sobre lago Koi, pagode de telhados curvos e pétalas de sakura caindo.',
     accent: '#f472b6',
     sky: '#bfe6fc',
     ground: '#b8c7b0',
@@ -59,49 +59,59 @@ export const MAPS_META = [
   {
     id: 'training',
     name: 'TRAINING YARD',
-    subtitle: 'Campo Urbano & Alvos',
-    desc: 'Campo tático completo 116m com casas de invasão, rampas, passarela, carros de cobertura e alvos de precisão.',
+    subtitle: 'Killhouse CQB & Estande AWM',
+    desc: 'Centro tático de tijolos vermelhos: killhouse multi-salas com passarela elevada, pista de obstáculos, estande de alvos e carros de cobertura.',
     accent: '#eab308',
     sky: '#a6c8eb',
     ground: '#3f4348',
   },
 ];
 
+function seededRand(seed) {
+  let s = seed | 0 || 1337;
+  return () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 100000) / 100000;
+  };
+}
+
 /**
- * Gera texturas procedurais realistas (tijolos, estuque/pedra, asfalto rachado,
- * madeira de caixote, metal corrugado e telhas).
+ * Gera texturas procedurais detalhadas para superfícies naturais e arquitetônicas.
  */
 function makeMapTexture(kind, c1, c2, c3 = '#222222') {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
+  const rand = seededRand(c1.charCodeAt(1) * 97 + kind.length * 31);
 
   ctx.fillStyle = c1;
   ctx.fillRect(0, 0, 512, 512);
 
   if (kind === 'bricks' || kind === 'stone_wall') {
-    const rows = 12;
-    const cols = 6;
+    const rows = kind === 'bricks' ? 14 : 9;
+    const cols = kind === 'bricks' ? 7 : 5;
     const rh = 512 / rows;
     const cw = 512 / cols;
+    ctx.fillStyle = c3;
+    ctx.fillRect(0, 0, 512, 512);
     for (let r = 0; r < rows; r++) {
       const shift = (r % 2) * (cw * 0.5);
       for (let c = -1; c <= cols; c++) {
         const x = c * cw + shift;
         const y = r * rh;
-        ctx.fillStyle = (r * 3 + c) % 3 === 0 ? c2 : c1;
+        const shade = rand();
+        ctx.fillStyle = shade < 0.35 ? c2 : c1;
         ctx.fillRect(x + 3, y + 3, cw - 6, rh - 6);
-        ctx.strokeStyle = c3;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x + 1.5, y + 1.5, cw - 3, rh - 3);
+        ctx.fillStyle = shade > 0.68 ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.09)';
+        ctx.fillRect(x + 4, y + 4, cw - 8, 5);
       }
     }
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 24; i++) {
       ctx.fillStyle = c2;
-      ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = 0.22;
       ctx.beginPath();
-      ctx.arc(Math.random() * 512, Math.random() * 512, 14 + Math.random() * 28, 0, Math.PI * 2);
+      ctx.arc(rand() * 512, rand() * 512, 10 + rand() * 22, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -123,34 +133,56 @@ function makeMapTexture(kind, c1, c2, c3 = '#222222') {
         ctx.stroke();
       }
     }
-  } else if (kind === 'crate_wood') {
+  } else if (kind === 'crate_wood' || kind === 'wood_planks') {
+    for (let y = 0; y < 512; y += 64) {
+      ctx.fillStyle = (y / 64) % 2 === 0 ? c1 : c2;
+      ctx.globalAlpha = 0.24;
+      ctx.fillRect(0, y, 512, 62);
+    }
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = c2;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 5;
     for (let y = 0; y < 512; y += 64) {
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(512, y);
       ctx.stroke();
     }
-    ctx.lineWidth = 26;
-    ctx.strokeStyle = c2;
-    ctx.strokeRect(13, 13, 486, 486);
-    ctx.beginPath();
-    ctx.moveTo(20, 20);
-    ctx.lineTo(492, 492);
-    ctx.stroke();
+    if (kind === 'crate_wood') {
+      ctx.lineWidth = 24;
+      ctx.strokeRect(12, 12, 488, 488);
+      ctx.beginPath();
+      ctx.moveTo(20, 20);
+      ctx.lineTo(492, 492);
+      ctx.stroke();
+    }
   } else if (kind === 'corrugated') {
     for (let x = 0; x < 512; x += 24) {
-      ctx.fillStyle = (x / 24) % 2 === 0 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.22)';
+      ctx.fillStyle = (x / 24) % 2 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.24)';
       ctx.fillRect(x, 0, 12, 512);
     }
-  } else if (kind === 'road_asphalt' || kind === 'desert_ground') {
-    for (let i = 0; i < 3200; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
-      ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    for (let y = 120; y < 512; y += 180) {
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(0, y, 512, 4);
     }
-    if (kind === 'road_asphalt') {
-      ctx.fillStyle = 'rgba(240, 220, 140, 0.35)';
+  } else if (kind === 'road_asphalt' || kind === 'desert_ground' || kind === 'grass_ground') {
+    for (let i = 0; i < 3600; i++) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+      ctx.fillRect(rand() * 512, rand() * 512, 3, 3);
+    }
+    if (kind === 'desert_ground') {
+      ctx.strokeStyle = c2;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 4;
+      for (let y = 16; y < 512; y += 36) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.bezierCurveTo(170, y + 12, 340, y - 12, 512, y);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'road_asphalt') {
+      ctx.fillStyle = 'rgba(240, 220, 140, 0.26)';
       for (let y = 0; y < 512; y += 64) {
         ctx.fillRect(250, y + 10, 12, 34);
       }
@@ -172,14 +204,13 @@ function makeTargetTex() {
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 256, 256);
-  const rings = [
+  for (const [r, col] of [
     [114, '#1e293b'],
     [88, '#f8fafc'],
     [62, '#dc2626'],
     [34, '#f8fafc'],
     [14, '#dc2626'],
-  ];
-  for (const [r, col] of rings) {
+  ]) {
     ctx.fillStyle = col;
     ctx.beginPath();
     ctx.arc(128, 128, r, 0, Math.PI * 2);
@@ -214,9 +245,6 @@ function makeSiteBadgeTex(letter, color) {
   return tex;
 }
 
-/**
- * Converte qualquer ID do seletor de modos/mapas da UI para o mapa CS correspondente.
- */
 export function resolveCSMapId(rawId = 'sandstone') {
   const k = String(rawId || 'sandstone')
     .toLowerCase()
@@ -229,11 +257,11 @@ export function resolveCSMapId(rawId = 'sandstone') {
   if (k.includes('rust') || k.includes('nuke') || k.includes('fabrica') || k.includes('industrial') || k.includes('train') || k.includes('porto')) {
     return 'nuke_yard';
   }
-  if (k.includes('zone9') || k.includes('reactor') || k.includes('reator') || k.includes('bunker')) {
+  if (k.includes('zone9') || k.includes('reactor') || k.includes('reator') || k.includes('bunker') || k.includes('overpass') || k.includes('urbano') || k.includes('obra')) {
     return 'zone9_lab';
   }
-  if (k.includes('breeze') || k.includes('arctic') || k.includes('neve') || k.includes('gelo')) {
-    return 'breeze_arctic';
+  if (k.includes('breeze') || k.includes('coastal') || k.includes('cobble') || k.includes('praia') || k.includes('forte')) {
+    return 'breeze_coastal';
   }
   if (k.includes('sakura') || k.includes('templo') || k.includes('temple') || k.includes('torii')) {
     return 'sakura_village';
@@ -241,35 +269,44 @@ export function resolveCSMapId(rawId = 'sandstone') {
   if (k.includes('training') || k.includes('treino') || k.includes('yard') || k.includes('tiro')) {
     return 'training_yard';
   }
-  if (k.includes('overpass') || k.includes('urbano') || k.includes('cidade') || k.includes('favela') || k.includes('obra')) {
-    return 'overpass_city';
-  }
   return 'dust_mirage';
 }
 
-/**
- * Constrói mapas grandes estilo CS:GO / Standoff 2 (116m x 116m):
- * - Casas entráveis com portas abertas, janelas táticas, escadas/rampas e telhados subíveis
- * - Passarela elevada ligando o telhado central ao lado B com acesso por rampa
- * - Carros e vans 3D detalhados com rodas, vidros e para-choques (subíveis e com OBB real)
- * - Paredes quebradas / ruínas com escombros no chão e caixotes empilhados subíveis
- */
 export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   const mapId = resolveCSMapId(rawMapId);
   const group = new THREE.Group();
   group.name = `cs_world_${mapId}`;
 
-  const colliders = []; // { minX, maxX, minY, maxY, minZ, maxZ, cx, cz, halfW, halfD, rotY, cos, sin, tag }
+  const halfExtent = 64;
+  const colliders = [];
   const meshObstacles = [];
-  const walkableSurfaces = []; // { minX, maxX, minZ, maxZ, topY }
-  const ramps = []; // { minX, maxX, minZ, maxZ, direction, yStart, yEnd }
+  const walkableSurfaces = [];
+  const ramps = [];
+  const hills = [];
   const coverSpots = [];
   const targets = [];
   const disposables = [];
+  const animatedDogs = [];
+  const particleSystems = [];
 
   const track = (obj) => {
     disposables.push(obj);
     return obj;
+  };
+
+  const sharedGeo = new Map();
+  const getBoxGeo = (w, h, d) => {
+    const key = `box_${w.toFixed(2)}_${h.toFixed(2)}_${d.toFixed(2)}`;
+    if (!sharedGeo.has(key)) sharedGeo.set(key, track(new THREE.BoxGeometry(w, h, d)));
+    return sharedGeo.get(key);
+  };
+  const sharedMat = new Map();
+  const getStdMat = (colorHex, roughness = 0.72, metalness = 0.12) => {
+    const key = `std_${colorHex}_${roughness}_${metalness}`;
+    if (!sharedMat.has(key)) {
+      sharedMat.set(key, track(new THREE.MeshStandardMaterial({ color: colorHex, roughness, metalness })));
+    }
+    return sharedMat.get(key);
   };
 
   const registerCoverAround = (x, z, offX, offZ, obsX = x, obsZ = z) => {
@@ -281,9 +318,37 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     );
   };
 
+  function evalHillHeight(x, z) {
+    let hBest = 0;
+    for (let i = 0; i < hills.length; i++) {
+      const h = hills[i];
+      const dx = (x - h.x) / h.rx;
+      const dz = (z - h.z) / h.rz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= 1) continue;
+      const t = 1 - d2;
+      const y = h.height * t * t;
+      if (y > hBest) hBest = y;
+    }
+    return hBest;
+  }
+
+  function overlapsAnyRamp(minX, maxX, minZ, maxZ, minY, maxY, pad = 0.35) {
+    for (let i = 0; i < ramps.length; i++) {
+      const r = ramps[i];
+      const rMinY = Math.min(r.yStart, r.yEnd);
+      const rMaxY = Math.max(r.yStart, r.yEnd) + 1.8;
+      if (maxY <= rMinY + 0.1 || minY >= rMaxY) continue;
+      if (maxX > r.minX - pad && minX < r.maxX + pad && maxZ > r.minZ - pad && minZ < r.maxZ + pad) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function addBox({
     x,
-    y,
+    y = 0,
     z,
     w,
     h,
@@ -297,9 +362,12 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     rx = 0,
     ry = 0,
     rz = 0,
+    checkRampClearance = false,
   }) {
-    const geo = track(new THREE.BoxGeometry(w, h, d));
-    const mesh = new THREE.Mesh(geo, mat);
+    if (checkRampClearance && overlapsAnyRamp(x - w / 2, x + w / 2, z - d / 2, z + d / 2, y, y + h, 0.4)) {
+      return null;
+    }
+    const mesh = new THREE.Mesh(getBoxGeo(w, h, d), mat);
     mesh.position.set(x, y + h / 2, z);
     mesh.rotation.set(rx, ry, rz);
     mesh.castShadow = true;
@@ -333,17 +401,14 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
           topY: y + h,
         });
       }
-      if (addCover && y < 0.4 && h >= 0.9) {
+      if (addCover && y < 0.45 && h >= 0.85) {
         registerCoverAround(x, z, w / 2 + 1.25, d / 2 + 1.25, x, z);
       }
     }
     return mesh;
   }
 
-  /**
-   * Rampa / escada real subível (interpola Y contínuo em getGroundHeightAt e registra degraus sólidos às balas).
-   */
-  function addRamp({ x, z, width, length, yStart, yEnd, direction = '+z', mat, stepCount = 12 }) {
+  function addRamp({ x, z, width, length, yStart, yEnd, direction = '+z', mat, railMat = null, stepCount = 14 }) {
     const dy = yEnd - yStart;
     const isZ = direction === '+z' || direction === '-z';
     const minX = x - (isZ ? width / 2 : length / 2);
@@ -351,21 +416,14 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const minZ = z - (isZ ? length / 2 : width / 2);
     const maxZ = z + (isZ ? length / 2 : width / 2);
 
-    ramps.push({
-      minX,
-      maxX,
-      minZ,
-      maxZ,
-      direction,
-      yStart,
-      yEnd,
-    });
+    ramps.push({ minX, maxX, minZ, maxZ, direction, yStart, yEnd });
 
     for (let i = 0; i < stepCount; i++) {
       const t0 = i / stepCount;
       const t1 = (i + 1) / stepCount;
       const stepTop = yStart + dy * t1;
-      const stepH = Math.max(0.15, stepTop);
+      const stepBase = Math.max(0, yStart + dy * t0 - 0.12);
+      const stepH = Math.max(0.16, stepTop - stepBase);
       const frac = (t0 + t1) / 2 - 0.5;
 
       let sx = x;
@@ -373,11 +431,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       let sw = width;
       let sd = length / stepCount;
 
-      if (direction === '+z') {
-        sz = z + frac * length;
-      } else if (direction === '-z') {
-        sz = z - frac * length;
-      } else if (direction === '+x') {
+      if (direction === '+z') sz = z + frac * length;
+      else if (direction === '-z') sz = z - frac * length;
+      else if (direction === '+x') {
         sx = x + frac * length;
         sw = length / stepCount;
         sd = width;
@@ -387,283 +443,903 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         sd = width;
       }
 
-      const stepMesh = new THREE.Mesh(track(new THREE.BoxGeometry(sw, stepH, sd)), mat);
-      stepMesh.position.set(sx, stepH / 2, sz);
+      const stepMesh = new THREE.Mesh(getBoxGeo(sw, stepH, sd), mat);
+      stepMesh.position.set(sx, stepBase + stepH / 2, sz);
       stepMesh.castShadow = true;
       stepMesh.receiveShadow = true;
       group.add(stepMesh);
       meshObstacles.push(stepMesh);
     }
-  }
 
-  /**
-   * Parede quebrada / ruína com degraus irregulares e escombros no chão.
-   */
-  function addBrokenWall({ x, z, length = 7, maxHeight = 3.4, thickness = 0.75, alongX = true, wallMat, rubbleMat }) {
-    const segments = 6;
-    const segLen = length / segments;
-    const heights = [maxHeight, maxHeight * 0.85, maxHeight * 0.45, maxHeight * 0.35, maxHeight * 0.75, maxHeight * 0.95];
-
-    for (let i = 0; i < segments; i++) {
-      const offset = (i - (segments - 1) / 2) * segLen;
-      const sx = alongX ? x + offset : x;
-      const sz = alongX ? z : z + offset;
-      const w = alongX ? segLen : thickness;
-      const d = alongX ? thickness : segLen;
-      addBox({ x: sx, y: 0, z: sz, w, h: heights[i], d, mat: wallMat, addCover: i === 0 || i === segments - 1, tag: 'broken_wall' });
-    }
-
-    for (let j = 0; j < 5; j++) {
-      const rx = x + (Math.random() - 0.5) * (alongX ? length * 0.7 : 2.2);
-      const rz = z + (Math.random() - 0.5) * (alongX ? 2.2 : length * 0.7);
-      const block = new THREE.Mesh(
-        track(new THREE.DodecahedronGeometry(0.28 + Math.random() * 0.25, 0)),
-        rubbleMat || wallMat
-      );
-      block.position.set(rx, 0.22, rz);
-      block.rotation.set(Math.random(), Math.random(), Math.random());
-      block.castShadow = true;
-      block.receiveShadow = true;
-      group.add(block);
+    if (railMat) {
+      const slopeAng = Math.atan2(dy, length);
+      const railLen = Math.hypot(length, dy);
+      const midY = (yStart + yEnd) / 2 + 0.72;
+      for (const side of [-1, 1]) {
+        const rail = new THREE.Mesh(
+          getBoxGeo(isZ ? 0.08 : railLen, 0.08, isZ ? railLen : 0.08),
+          railMat
+        );
+        if (isZ) {
+          rail.position.set(x + side * (width / 2 - 0.08), midY, z);
+          rail.rotation.x = direction === '+z' ? -slopeAng : slopeAng;
+        } else {
+          rail.position.set(x, midY, z + side * (width / 2 - 0.08));
+          rail.rotation.z = direction === '+x' ? slopeAng : -slopeAng;
+        }
+        group.add(rail);
+      }
     }
   }
 
   /**
-   * Carro / Sedan tático 3D completo com rodas, cabines, vidros, faróis e OBB real (subível).
+   * Tijolos e escombros espalhados no chão via 1 única InstancedMesh GPU (super leve em celular!).
    */
-  function addTacticalCar({ x, z, bodyColor = 0xb71c1c, rotateY = 0 }) {
+  function addLooseBricksCluster({ centers = [], countPerCenter = 12, color = 0xa8553a, radius = 5.5, seed = 77 }) {
+    const total = centers.length * countPerCenter;
+    if (!total) return;
+    if (!sharedGeo.has('loose_brick_unit')) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-0.14, -0.045);
+      shape.lineTo(0.14, -0.045);
+      shape.lineTo(0.14, 0.045);
+      shape.lineTo(-0.14, 0.045);
+      shape.closePath();
+      const g = track(new THREE.ExtrudeGeometry(shape, { depth: 0.11, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 1 }));
+      g.center();
+      sharedGeo.set('loose_brick_unit', g);
+    }
+    const mat = getStdMat(color, 0.88, 0.03);
+    const inst = new THREE.InstancedMesh(sharedGeo.get('loose_brick_unit'), mat, total);
+    inst.castShadow = false;
+    inst.receiveShadow = true;
+
+    const rand = seededRand(seed);
+    const dummy = new THREE.Object3D();
+    let idx = 0;
+    for (const [cx, cz] of centers) {
+      for (let i = 0; i < countPerCenter; i++) {
+        const a = rand() * Math.PI * 2;
+        const r = (0.2 + rand() * 0.8) * radius;
+        const bx = cx + Math.cos(a) * r;
+        const bz = cz + Math.sin(a) * r;
+        const gy = evalHillHeight(bx, bz);
+        dummy.position.set(bx, gy + 0.055, bz);
+        dummy.rotation.set((rand() - 0.5) * 0.25, rand() * Math.PI * 2, (rand() - 0.5) * 0.25);
+        const s = 0.85 + rand() * 0.65;
+        dummy.scale.set(s, 0.85 + rand() * 0.4, s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx++, dummy.matrix);
+      }
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst);
+  }
+
+  /**
+   * Arco arquitetônico curvo em alvenaria / tijolo (CS:GO Mirage / Inferno / Breeze).
+   */
+  function addBrickArchway({ x, z, spanW = 5.4, height = 4.6, thickness = 1.1, alongX = true, wallMat, trimMat }) {
+    const key = `arch_${spanW.toFixed(1)}_${height.toFixed(1)}_${thickness.toFixed(1)}`;
+    if (!sharedGeo.has(key)) {
+      const half = spanW * 0.5 + 1.05;
+      const archR = spanW * 0.5;
+      const springY = height - archR - 0.65;
+      const shape = new THREE.Shape();
+      shape.moveTo(-half, 0);
+      shape.lineTo(-archR, 0);
+      shape.lineTo(-archR, springY);
+      shape.absarc(0, springY, archR, Math.PI, 0, true);
+      shape.lineTo(archR, 0);
+      shape.lineTo(half, 0);
+      shape.lineTo(half, height);
+      shape.lineTo(-half, height);
+      shape.closePath();
+
+      const geo = track(new THREE.ExtrudeGeometry(shape, {
+        depth: thickness,
+        bevelEnabled: true,
+        bevelThickness: 0.04,
+        bevelSize: 0.04,
+        bevelSegments: 2,
+        curveSegments: 14,
+      }));
+      geo.translate(0, 0, -thickness / 2);
+      geo.computeVertexNormals();
+      sharedGeo.set(key, geo);
+    }
+    const mesh = new THREE.Mesh(sharedGeo.get(key), wallMat);
+    mesh.position.set(x, 0, z);
+    if (!alongX) mesh.rotation.y = Math.PI / 2;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    meshObstacles.push(mesh);
+
+    // Colisores somente nos 2 pilares laterais (vão central livre!)
+    const pillarOff = spanW * 0.5 + 0.52;
+    for (const side of [-1, 1]) {
+      const px = alongX ? x + side * pillarOff : x;
+      const pz = alongX ? z : z + side * pillarOff;
+      const pw = alongX ? 1.08 : thickness;
+      const pd = alongX ? thickness : 1.08;
+      colliders.push({
+        minX: px - pw / 2, maxX: px + pw / 2, minY: 0, maxY: height,
+        minZ: pz - pd / 2, maxZ: pz + pd / 2, cx: px, cz: pz,
+        halfW: pw / 2, halfD: pd / 2, rotY: 0, cos: 1, sin: 0, tag: 'arch_pillar',
+      });
+      registerCoverAround(px, pz, pw / 2 + 1.1, pd / 2 + 1.1, px, pz);
+    }
+    if (trimMat) {
+      addBox({
+        x, y: height, z,
+        w: alongX ? spanW + 2.3 : thickness + 0.25,
+        h: 0.22,
+        d: alongX ? thickness + 0.25 : spanW + 2.3,
+        mat: trimMat, walkable: false, solid: false, tag: 'arch_crown',
+      });
+    }
+  }
+
+  function addSculptedHill({ x, z, rx = 8, rz = 8, height = 1.7, mat, walkableHill = true, addRocks = false, rockMat = null }) {
+    const segsR = 18;
+    const segsRing = 7;
+    const geo = track(new THREE.PlaneGeometry(rx * 2, rz * 2, segsR, segsRing * 2));
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i) / rx;
+      const vz = pos.getZ(i) / rz;
+      const d2 = vx * vx + vz * vz;
+      const t = Math.max(0, 1 - d2);
+      pos.setY(i, height * t * t - 0.04);
+    }
+    geo.computeVertexNormals();
+
+    const hillMesh = new THREE.Mesh(geo, mat);
+    hillMesh.position.set(x, 0, z);
+    hillMesh.receiveShadow = true;
+    hillMesh.castShadow = false;
+    group.add(hillMesh);
+    meshObstacles.push(hillMesh);
+
+    if (walkableHill) {
+      hills.push({ x, z, rx, rz, height });
+    } else {
+      colliders.push({
+        minX: x - rx * 0.72, maxX: x + rx * 0.72, minY: 0, maxY: height + 2.5,
+        minZ: z - rz * 0.72, maxZ: z + rz * 0.72, cx: x, cz: z,
+        halfW: rx * 0.72, halfD: rz * 0.72, rotY: 0, cos: 1, sin: 0, tag: 'hill_border',
+      });
+    }
+
+    if (addRocks && rockMat) {
+      addScatteredStones({ x, z, count: 5, radius: Math.min(rx, rz) * 0.65, mat: rockMat, seed: Math.round(x * 7 + z * 13) });
+    }
+  }
+
+  function addScatteredStones({ x, z, count = 6, radius = 4.5, mat, largeCover = false, seed = 42 }) {
+    const rand = seededRand(seed);
+    if (!sharedGeo.has('stone_unit')) {
+      sharedGeo.set('stone_unit', track(new THREE.IcosahedronGeometry(1, 1)));
+    }
+    const stoneGeo = sharedGeo.get('stone_unit');
+
+    for (let i = 0; i < count; i++) {
+      const ang = rand() * Math.PI * 2;
+      const dist = (largeCover ? 0.25 : 0.35 + rand() * 0.65) * radius;
+      const sx = x + Math.cos(ang) * dist;
+      const sz = z + Math.sin(ang) * dist;
+      const groundY = evalHillHeight(sx, sz);
+
+      const scaleX = largeCover ? 0.85 + rand() * 0.6 : 0.24 + rand() * 0.28;
+      const scaleY = largeCover ? 0.75 + rand() * 0.45 : 0.12 + rand() * 0.14;
+      const scaleZ = largeCover ? 0.80 + rand() * 0.55 : 0.22 + rand() * 0.26;
+
+      const stone = new THREE.Mesh(stoneGeo, mat);
+      stone.scale.set(scaleX, scaleY, scaleZ);
+      stone.position.set(sx, groundY + scaleY * 0.42, sz);
+      stone.rotation.set((rand() - 0.5) * 0.4, rand() * Math.PI * 2, (rand() - 0.5) * 0.4);
+      stone.castShadow = largeCover;
+      stone.receiveShadow = true;
+      group.add(stone);
+
+      if (largeCover) {
+        meshObstacles.push(stone);
+        colliders.push({
+          minX: sx - scaleX * 0.82, maxX: sx + scaleX * 0.82, minY: groundY, maxY: groundY + scaleY * 1.35,
+          minZ: sz - scaleZ * 0.82, maxZ: sz + scaleZ * 0.82, cx: sx, cz: sz,
+          halfW: scaleX * 0.82, halfD: scaleZ * 0.82, rotY: 0, cos: 1, sin: 0, tag: 'boulder',
+        });
+        registerCoverAround(sx, sz, scaleX + 1.0, scaleZ + 1.0, sx, sz);
+      }
+    }
+  }
+
+  function addBrickMasonryWall({ x, z, length = 8, height = 2.6, thickness = 0.68, alongX = true, wallMat, capMat, broken = false }) {
+    if (broken) {
+      const segments = 5;
+      const segLen = length / segments;
+      const heights = [height, height * 0.82, height * 0.42, height * 0.72, height * 0.96];
+      for (let i = 0; i < segments; i++) {
+        const offset = (i - (segments - 1) / 2) * segLen;
+        const sx = alongX ? x + offset : x;
+        const sz = alongX ? z : z + offset;
+        const w = alongX ? segLen : thickness;
+        const d = alongX ? thickness : segLen;
+        addBox({ x: sx, y: 0, z: sz, w, h: heights[i], d, mat: wallMat, addCover: i === 0 || i === segments - 1, tag: 'brick_wall', checkRampClearance: true });
+        if (i === 0 || i === segments - 1) {
+          addBox({ x: sx, y: heights[i], z: sz, w: w + 0.14, h: 0.16, d: d + 0.14, mat: capMat, walkable: false, tag: 'wall_cap', checkRampClearance: true });
+        }
+      }
+    } else {
+      const w = alongX ? length : thickness;
+      const d = alongX ? thickness : length;
+      addBox({ x, y: 0, z, w, h: height, d, mat: wallMat, addCover: true, tag: 'brick_wall', checkRampClearance: true });
+      addBox({ x, y: height, z, w: w + 0.16, h: 0.18, d: d + 0.16, mat: capMat, walkable: false, tag: 'wall_cap', checkRampClearance: true });
+      for (const end of [-1, 1]) {
+        const px = alongX ? x + end * (length / 2) : x;
+        const pz = alongX ? z : z + end * (length / 2);
+        addBox({ x: px, y: 0, z: pz, w: thickness + 0.24, h: height + 0.28, d: thickness + 0.24, mat: capMat, walkable: false, tag: 'wall_pilaster', checkRampClearance: true });
+      }
+    }
+  }
+
+  function addBarrel({ x, z, color = 0x7c4a26, trimColor = 0x1e293b }) {
+    if (!sharedGeo.has('barrel_body')) {
+      const pts = [
+        new THREE.Vector2(0.01, 0.0),
+        new THREE.Vector2(0.38, 0.0),
+        new THREE.Vector2(0.46, 0.35),
+        new THREE.Vector2(0.47, 0.56),
+        new THREE.Vector2(0.44, 0.85),
+        new THREE.Vector2(0.38, 1.12),
+        new THREE.Vector2(0.01, 1.12),
+      ];
+      sharedGeo.set('barrel_body', track(new THREE.LatheGeometry(pts, 16)));
+      sharedGeo.set('barrel_band', track(new THREE.TorusGeometry(0.455, 0.025, 6, 16)));
+    }
+    const gy = evalHillHeight(x, z);
+    const grp = new THREE.Group();
+    grp.position.set(x, gy, z);
+    const body = new THREE.Mesh(sharedGeo.get('barrel_body'), getStdMat(color, 0.72, 0.12));
+    body.castShadow = true;
+    body.receiveShadow = true;
+    grp.add(body);
+    const bandMat = getStdMat(trimColor, 0.45, 0.75);
+    for (const by of [0.24, 0.86]) {
+      const band = new THREE.Mesh(sharedGeo.get('barrel_band'), bandMat);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = by;
+      grp.add(band);
+    }
+    group.add(grp);
+    meshObstacles.push(body);
+    colliders.push({
+      minX: x - 0.52, maxX: x + 0.52, minY: gy, maxY: gy + 1.15,
+      minZ: z - 0.52, maxZ: z + 0.52, cx: x, cz: z,
+      halfW: 0.52, halfD: 0.52, rotY: 0, cos: 1, sin: 0, tag: 'barrel',
+    });
+    walkableSurfaces.push({ minX: x - 0.45, maxX: x + 0.45, minZ: z - 0.45, maxZ: z + 0.45, topY: gy + 1.12 });
+    registerCoverAround(x, z, 1.15, 1.15, x, z);
+  }
+
+  function addRoundedCar({ x, z, bodyColor = 0xb71c1c, variant = 'sedan', rotateY = 0 }) {
     const carGroup = new THREE.Group();
     carGroup.position.set(x, 0, z);
     carGroup.rotation.y = rotateY;
     group.add(carGroup);
 
-    const paintMat = track(new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.45, roughness: 0.35 }));
-    const glassMat = track(new THREE.MeshStandardMaterial({ color: 0x1a2634, metalness: 0.85, roughness: 0.15 }));
-    const tireMat = track(new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.85 }));
-    const rimMat = track(new THREE.MeshStandardMaterial({ color: 0xcfd8dc, metalness: 0.8, roughness: 0.25 }));
-    const bumperMat = track(new THREE.MeshStandardMaterial({ color: 0x262a30, roughness: 0.65 }));
-    const headlightMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    const paintMat = getStdMat(bodyColor, 0.34, 0.48);
+    const glassMat = getStdMat(0x16222f, 0.14, 0.85);
+    const tireMat = getStdMat(0x141619, 0.88, 0.05);
+    const rimMat = getStdMat(0xcfd8dc, 0.26, 0.82);
+    const bumperMat = getStdMat(0x23272e, 0.65, 0.15);
+    const headMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    const tailMat = track(new THREE.MeshBasicMaterial({ color: 0xef4444 }));
 
-    const chassis = new THREE.Mesh(track(new THREE.BoxGeometry(2.05, 0.65, 4.4)), paintMat);
-    chassis.position.set(0, 0.62, 0);
-    chassis.castShadow = true;
-    chassis.receiveShadow = true;
-    carGroup.add(chassis);
-    meshObstacles.push(chassis);
-
-    const cabin = new THREE.Mesh(track(new THREE.BoxGeometry(1.78, 0.62, 2.3)), paintMat);
-    cabin.position.set(0, 1.22, -0.15);
-    cabin.castShadow = true;
-    cabin.receiveShadow = true;
-    carGroup.add(cabin);
-    meshObstacles.push(cabin);
-
-    const windshield = new THREE.Mesh(track(new THREE.BoxGeometry(1.66, 0.48, 2.36)), glassMat);
-    windshield.position.set(0, 1.22, -0.15);
-    carGroup.add(windshield);
-
-    const fBumper = new THREE.Mesh(track(new THREE.BoxGeometry(2.12, 0.26, 0.32)), bumperMat);
-    fBumper.position.set(0, 0.44, 2.24);
-    carGroup.add(fBumper);
-
-    const rBumper = new THREE.Mesh(track(new THREE.BoxGeometry(2.12, 0.26, 0.32)), bumperMat);
-    rBumper.position.set(0, 0.44, -2.24);
-    carGroup.add(rBumper);
-
-    for (const hx of [-0.72, 0.72]) {
-      const hl = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.14, 0.08)), headlightMat);
-      hl.position.set(hx, 0.66, 2.21);
-      carGroup.add(hl);
+    const profileKey = `car_profile_${variant}`;
+    if (!sharedGeo.has(profileKey)) {
+      const s = new THREE.Shape();
+      if (variant === 'suv') {
+        s.moveTo(-2.15, 0.34);
+        s.lineTo(2.15, 0.34);
+        s.quadraticCurveTo(2.26, 0.56, 2.10, 0.84);
+        s.lineTo(1.28, 0.96);
+        s.quadraticCurveTo(0.92, 1.48, 0.56, 1.54);
+        s.lineTo(-1.48, 1.54);
+        s.quadraticCurveTo(-1.95, 1.50, -2.08, 0.96);
+        s.quadraticCurveTo(-2.22, 0.64, -2.15, 0.34);
+      } else if (variant === 'pickup') {
+        s.moveTo(-2.22, 0.34);
+        s.lineTo(2.20, 0.34);
+        s.quadraticCurveTo(2.30, 0.56, 2.12, 0.86);
+        s.lineTo(1.22, 0.96);
+        s.quadraticCurveTo(0.86, 1.46, 0.52, 1.52);
+        s.lineTo(-0.36, 1.52);
+        s.lineTo(-0.48, 0.96);
+        s.lineTo(-2.14, 0.96);
+        s.quadraticCurveTo(-2.26, 0.66, -2.22, 0.34);
+      } else if (variant === 'van') {
+        s.moveTo(-2.35, 0.34);
+        s.lineTo(2.35, 0.34);
+        s.quadraticCurveTo(2.44, 0.62, 2.26, 1.15);
+        s.quadraticCurveTo(2.05, 1.85, 1.55, 1.92);
+        s.lineTo(-2.15, 1.92);
+        s.quadraticCurveTo(-2.42, 1.80, -2.35, 0.34);
+      } else {
+        s.moveTo(-2.16, 0.30);
+        s.lineTo(2.16, 0.30);
+        s.quadraticCurveTo(2.28, 0.52, 2.12, 0.78);
+        s.lineTo(1.18, 0.88);
+        s.quadraticCurveTo(0.76, 1.38, 0.36, 1.42);
+        s.lineTo(-0.74, 1.42);
+        s.quadraticCurveTo(-1.26, 1.32, -1.62, 0.90);
+        s.lineTo(-2.10, 0.82);
+        s.quadraticCurveTo(-2.24, 0.56, -2.16, 0.30);
+      }
+      const g = track(new THREE.ExtrudeGeometry(s, {
+        depth: 1.82,
+        bevelEnabled: true,
+        bevelSegments: 3,
+        steps: 1,
+        bevelSize: 0.08,
+        bevelThickness: 0.08,
+        curveSegments: 8,
+      }));
+      g.translate(0, 0, -0.91);
+      g.rotateY(-Math.PI / 2);
+      g.computeVertexNormals();
+      sharedGeo.set(profileKey, g);
     }
 
-    const tireGeo = track(new THREE.CylinderGeometry(0.38, 0.38, 0.26, 18));
-    const rimGeo = track(new THREE.CylinderGeometry(0.22, 0.22, 0.28, 12));
-    for (const wx of [-0.98, 0.98]) {
-      for (const wz of [-1.42, 1.42]) {
-        const tire = new THREE.Mesh(tireGeo, tireMat);
-        tire.rotation.z = Math.PI / 2;
-        tire.position.set(wx, 0.38, wz);
-        carGroup.add(tire);
+    const body = new THREE.Mesh(sharedGeo.get(profileKey), paintMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    carGroup.add(body);
+    meshObstacles.push(body);
 
+    const glassW = 1.66;
+    const glassLen = variant === 'suv' || variant === 'van' ? 2.55 : (variant === 'pickup' ? 1.32 : 1.98);
+    const glassZ = variant === 'suv' ? -0.35 : (variant === 'pickup' ? 0.25 : (variant === 'van' ? 0.1 : -0.22));
+    const glassMesh = new THREE.Mesh(getBoxGeo(glassW, 0.42, glassLen), glassMat);
+    glassMesh.position.set(0, variant === 'van' ? 1.44 : 1.18, glassZ);
+    carGroup.add(glassMesh);
+
+    const bGeo = getBoxGeo(1.94, 0.20, 0.26);
+    const fb = new THREE.Mesh(bGeo, bumperMat);
+    fb.position.set(0, 0.36, 2.22);
+    carGroup.add(fb);
+    const rb = new THREE.Mesh(bGeo, bumperMat);
+    rb.position.set(0, 0.36, -2.20);
+    carGroup.add(rb);
+
+    const lGeo = getBoxGeo(0.30, 0.13, 0.08);
+    for (const lx of [-0.66, 0.66]) {
+      const hl = new THREE.Mesh(lGeo, headMat);
+      hl.position.set(lx, 0.66, 2.21);
+      carGroup.add(hl);
+      const tl = new THREE.Mesh(lGeo, tailMat);
+      tl.position.set(lx, 0.68, -2.18);
+      carGroup.add(tl);
+    }
+
+    if (!sharedGeo.has('car_tire')) {
+      const tg = track(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 16));
+      tg.rotateZ(Math.PI / 2);
+      sharedGeo.set('car_tire', tg);
+      const rg = track(new THREE.CylinderGeometry(0.21, 0.21, 0.26, 10));
+      rg.rotateZ(Math.PI / 2);
+      sharedGeo.set('car_rim', rg);
+    }
+    const tireGeo = sharedGeo.get('car_tire');
+    const rimGeo = sharedGeo.get('car_rim');
+    for (const wx of [-0.94, 0.94]) {
+      for (const wz of [-1.36, 1.36]) {
+        const tire = new THREE.Mesh(tireGeo, tireMat);
+        tire.position.set(wx, 0.36, wz);
+        carGroup.add(tire);
         const rim = new THREE.Mesh(rimGeo, rimMat);
-        rim.rotation.z = Math.PI / 2;
-        rim.position.set(wx, 0.38, wz);
+        rim.position.set(wx, 0.36, wz);
         carGroup.add(rim);
       }
     }
 
-    // Colisão OBB exata para jogador, bots e tiros + superfície subível rotacionada
     const cos = Math.cos(-rotateY);
     const sin = Math.sin(-rotateY);
     const absCos = Math.abs(Math.cos(rotateY));
     const absSin = Math.abs(Math.sin(rotateY));
-    const halfW = 1.08;
-    const halfD = 2.28;
+    const halfW = 1.04;
+    const halfD = variant === 'van' ? 2.44 : 2.26;
     const aabbW = halfW * absCos + halfD * absSin;
     const aabbD = halfW * absSin + halfD * absCos;
 
     colliders.push({
-      minX: x - aabbW,
-      maxX: x + aabbW,
-      minY: 0,
-      maxY: 1.54,
-      minZ: z - aabbD,
-      maxZ: z + aabbD,
-      cx: x,
-      cz: z,
-      halfW,
-      halfD,
-      rotY: rotateY,
-      cos,
-      sin,
-      tag: 'car',
+      minX: x - aabbW, maxX: x + aabbW, minY: 0, maxY: variant === 'van' ? 1.92 : 1.54,
+      minZ: z - aabbD, maxZ: z + aabbD, cx: x, cz: z,
+      halfW, halfD, rotY: rotateY, cos, sin, tag: 'car',
     });
     walkableSurfaces.push({
-      minX: x - aabbW,
-      maxX: x + aabbW,
-      minZ: z - aabbD,
-      maxZ: z + aabbD,
-      cx: x,
-      cz: z,
-      halfW,
-      halfD,
-      cos,
-      sin,
-      rotY: rotateY,
-      topY: 1.52,
+      minX: x - aabbW, maxX: x + aabbW, minZ: z - aabbD, maxZ: z + aabbD,
+      cx: x, cz: z, halfW, halfD, cos, sin, rotY: rotateY,
+      topY: variant === 'van' ? 1.92 : (variant === 'sedan' ? 1.44 : 1.54),
     });
     registerCoverAround(x, z, aabbW + 1.15, aabbD + 1.15, x, z);
   }
 
+  function addDumpster({ x, z, rotateY = 0, color = 0x1e4620 }) {
+    const dGroup = new THREE.Group();
+    dGroup.position.set(x, 0, z);
+    dGroup.rotation.y = rotateY;
+    group.add(dGroup);
+
+    const bodyMat = getStdMat(color, 0.62, 0.32);
+    const lidMat = getStdMat(0x18181b, 0.72, 0.14);
+    const bagMat = getStdMat(0x0f172a, 0.42, 0.08);
+
+    if (!sharedGeo.has('dumpster_tub')) {
+      const s = new THREE.Shape();
+      s.moveTo(-0.62, 0.14);
+      s.lineTo(0.62, 0.14);
+      s.lineTo(0.72, 1.12);
+      s.lineTo(-0.72, 1.12);
+      s.closePath();
+      const g = track(new THREE.ExtrudeGeometry(s, {
+        depth: 1.90,
+        bevelEnabled: true,
+        bevelSegments: 2,
+        bevelSize: 0.04,
+        bevelThickness: 0.04,
+      }));
+      g.translate(0, 0, -0.95);
+      g.computeVertexNormals();
+      sharedGeo.set('dumpster_tub', g);
+      sharedGeo.set('dumpster_lid', track(new THREE.CylinderGeometry(0.72, 0.72, 0.94, 12, 1, false, 0, Math.PI)));
+      sharedGeo.set('dumpster_wheel', track(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10)));
+      sharedGeo.set('trash_bag', track(new THREE.DodecahedronGeometry(0.28, 1)));
+    }
+
+    const tub = new THREE.Mesh(sharedGeo.get('dumpster_tub'), bodyMat);
+    tub.castShadow = true;
+    tub.receiveShadow = true;
+    dGroup.add(tub);
+    meshObstacles.push(tub);
+
+    for (const lz of [-0.49, 0.49]) {
+      const lid = new THREE.Mesh(sharedGeo.get('dumpster_lid'), lidMat);
+      lid.rotation.x = Math.PI / 2;
+      lid.rotation.z = Math.PI / 2;
+      lid.scale.set(0.32, 1, 1);
+      lid.position.set(0, 1.14, lz);
+      dGroup.add(lid);
+    }
+
+    const wGeo = sharedGeo.get('dumpster_wheel');
+    for (const wx of [-0.52, 0.52]) {
+      for (const wz of [-0.82, 0.82]) {
+        const wheel = new THREE.Mesh(wGeo, lidMat);
+        wheel.rotation.z = Math.PI / 2;
+        wheel.position.set(wx, 0.11, wz);
+        dGroup.add(wheel);
+      }
+    }
+
+    const bag = new THREE.Mesh(sharedGeo.get('trash_bag'), bagMat);
+    bag.scale.set(1.1, 0.82, 0.95);
+    bag.position.set(0.92, 0.22, 0.35);
+    dGroup.add(bag);
+
+    const cos = Math.cos(-rotateY);
+    const sin = Math.sin(-rotateY);
+    const absCos = Math.abs(Math.cos(rotateY));
+    const absSin = Math.abs(Math.sin(rotateY));
+    const halfW = 0.78;
+    const halfD = 1.02;
+    const aabbW = halfW * absCos + halfD * absSin;
+    const aabbD = halfW * absSin + halfD * absCos;
+
+    colliders.push({
+      minX: x - aabbW, maxX: x + aabbW, minY: 0, maxY: 1.32,
+      minZ: z - aabbD, maxZ: z + aabbD, cx: x, cz: z,
+      halfW, halfD, rotY: rotateY, cos, sin, tag: 'dumpster',
+    });
+    walkableSurfaces.push({
+      minX: x - aabbW, maxX: x + aabbW, minZ: z - aabbD, maxZ: z + aabbD,
+      cx: x, cz: z, halfW, halfD, cos, sin, rotY: rotateY, topY: 1.28,
+    });
+    registerCoverAround(x, z, aabbW + 1.0, aabbD + 1.0, x, z);
+  }
+
+  function addMapDog({ x, z, rotateY = 0, coatColor = 0xb45309, collarColor = 0xdc2626 }) {
+    const dog = new THREE.Group();
+    const gy = evalHillHeight(x, z);
+    dog.position.set(x, gy, z);
+    dog.rotation.y = rotateY;
+    group.add(dog);
+
+    const furMat = getStdMat(coatColor, 0.82, 0.04);
+    const darkFurMat = getStdMat(0x1c1917, 0.78, 0.05);
+    const collarMat = getStdMat(collarColor, 0.55, 0.15);
+
+    if (!sharedGeo.has('dog_torso')) {
+      const torsoGeo = track(new THREE.CapsuleGeometry(0.16, 0.42, 8, 12));
+      torsoGeo.rotateX(Math.PI / 2);
+      sharedGeo.set('dog_torso', torsoGeo);
+      sharedGeo.set('dog_head', track(new THREE.SphereGeometry(0.135, 12, 10)));
+      const snoutGeo = track(new THREE.CapsuleGeometry(0.062, 0.10, 6, 10));
+      snoutGeo.rotateX(Math.PI / 2);
+      sharedGeo.set('dog_snout', snoutGeo);
+      sharedGeo.set('dog_ear', track(new THREE.CapsuleGeometry(0.036, 0.09, 5, 8)));
+      sharedGeo.set('dog_leg', track(new THREE.CapsuleGeometry(0.042, 0.22, 6, 8)));
+      sharedGeo.set('dog_tail', track(new THREE.CapsuleGeometry(0.024, 0.22, 6, 8)));
+      sharedGeo.set('dog_collar', track(new THREE.TorusGeometry(0.115, 0.022, 8, 14)));
+    }
+
+    const body = new THREE.Mesh(sharedGeo.get('dog_torso'), furMat);
+    body.scale.set(0.95, 1.06, 1.0);
+    body.position.set(0, 0.38, 0);
+    body.castShadow = true;
+    dog.add(body);
+
+    const neck = new THREE.Mesh(sharedGeo.get('dog_collar'), collarMat);
+    neck.rotation.x = Math.PI / 2 - 0.55;
+    neck.position.set(0, 0.49, 0.23);
+    dog.add(neck);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.56, 0.30);
+    dog.add(headGroup);
+
+    const skull = new THREE.Mesh(sharedGeo.get('dog_head'), furMat);
+    skull.scale.set(0.95, 0.92, 1.05);
+    skull.castShadow = true;
+    headGroup.add(skull);
+
+    const snout = new THREE.Mesh(sharedGeo.get('dog_snout'), furMat);
+    snout.position.set(0, -0.025, 0.13);
+    headGroup.add(snout);
+
+    const nose = new THREE.Mesh(sharedGeo.get('dog_ear'), darkFurMat);
+    nose.scale.set(0.65, 0.28, 0.65);
+    nose.position.set(0, -0.01, 0.21);
+    headGroup.add(nose);
+
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(sharedGeo.get('dog_ear'), darkFurMat);
+      ear.position.set(side * 0.105, 0.08, -0.02);
+      ear.rotation.z = side * 0.38;
+      ear.rotation.x = 0.22;
+      headGroup.add(ear);
+
+      const eye = new THREE.Mesh(sharedGeo.get('dog_ear'), darkFurMat);
+      eye.scale.set(0.45, 0.25, 0.45);
+      eye.position.set(side * 0.068, 0.045, 0.11);
+      headGroup.add(eye);
+    }
+
+    for (const lx of [-0.095, 0.095]) {
+      for (const lz of [-0.20, 0.19]) {
+        const leg = new THREE.Mesh(sharedGeo.get('dog_leg'), furMat);
+        leg.position.set(lx, 0.17, lz);
+        leg.castShadow = true;
+        dog.add(leg);
+      }
+    }
+
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0.44, -0.26);
+    const tail = new THREE.Mesh(sharedGeo.get('dog_tail'), furMat);
+    tail.position.set(0, 0.09, -0.08);
+    tail.rotation.x = -0.68;
+    tailPivot.add(tail);
+    dog.add(tailPivot);
+
+    animatedDogs.push({ tailPivot, headGroup, phase: x * 0.37 + z * 0.19 });
+  }
+
+  function addDetailedTree({ x, z, style = 'oak', scale = 1.0 }) {
+    const gy = evalHillHeight(x, z);
+    const tGroup = new THREE.Group();
+    tGroup.position.set(x, gy, z);
+    tGroup.scale.setScalar(scale);
+    group.add(tGroup);
+
+    const trunkColor = style === 'sakura' ? 0x4a2c20 : (style === 'palm' ? 0x7c5836 : 0x543822);
+    const trunkMat = getStdMat(trunkColor, 0.92, 0.02);
+
+    if (style === 'palm') {
+      const palmCurveKey = 'tree_palm_trunk';
+      if (!sharedGeo.has(palmCurveKey)) {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0.24, 1.8, 0.12),
+          new THREE.Vector3(0.45, 3.8, -0.08),
+          new THREE.Vector3(0.32, 5.4, -0.22),
+        ]);
+        sharedGeo.set(palmCurveKey, track(new THREE.TubeGeometry(curve, 12, 0.24, 8, false)));
+        sharedGeo.set('palm_frond', track(new THREE.SphereGeometry(1.0, 8, 6)));
+      }
+      const trunk = new THREE.Mesh(sharedGeo.get(palmCurveKey), trunkMat);
+      trunk.castShadow = true;
+      tGroup.add(trunk);
+      meshObstacles.push(trunk);
+
+      const frondMat = getStdMat(0x4d7c0f, 0.78, 0.04);
+      for (let i = 0; i < 7; i++) {
+        const ang = (i / 7) * Math.PI * 2;
+        const frond = new THREE.Mesh(sharedGeo.get('palm_frond'), frondMat);
+        frond.scale.set(0.36, 0.10, 1.95);
+        frond.position.set(0.32 + Math.sin(ang) * 1.35, 5.35, -0.22 + Math.cos(ang) * 1.35);
+        frond.rotation.y = ang;
+        frond.rotation.x = 0.28;
+        frond.castShadow = true;
+        tGroup.add(frond);
+      }
+    } else if (style === 'pine' || style === 'arctic_pine') {
+      const leafCol = style === 'arctic_pine' ? 0x1e463b : 0x1e4d2b;
+      const leafMat = getStdMat(leafCol, 0.86, 0.02);
+      const snowMat = style === 'arctic_pine' ? getStdMat(0xe2edf5, 0.72, 0.04) : null;
+      if (!sharedGeo.has('pine_trunk')) {
+        sharedGeo.set('pine_trunk', track(new THREE.CylinderGeometry(0.22, 0.38, 3.2, 10)));
+        sharedGeo.set('pine_tier', track(new THREE.IcosahedronGeometry(1.0, 1)));
+      }
+      const trunk = new THREE.Mesh(sharedGeo.get('pine_trunk'), trunkMat);
+      trunk.position.y = 1.6;
+      trunk.castShadow = true;
+      tGroup.add(trunk);
+      meshObstacles.push(trunk);
+
+      for (let tier = 0; tier < 3; tier++) {
+        const r = 1.95 - tier * 0.42;
+        const y = 3.1 + tier * 1.25;
+        const foliage = new THREE.Mesh(sharedGeo.get('pine_tier'), leafMat);
+        foliage.scale.set(r, 0.85, r);
+        foliage.position.y = y;
+        foliage.castShadow = true;
+        tGroup.add(foliage);
+        if (snowMat) {
+          const cap = new THREE.Mesh(sharedGeo.get('pine_tier'), snowMat);
+          cap.scale.set(r * 0.86, 0.36, r * 0.86);
+          cap.position.y = y + 0.42;
+          tGroup.add(cap);
+        }
+      }
+    } else if (style === 'cypress') {
+      const leafMat = getStdMat(0x285430, 0.85, 0.02);
+      if (!sharedGeo.has('cypress_body')) {
+        sharedGeo.set('cypress_trunk', track(new THREE.CylinderGeometry(0.18, 0.28, 1.8, 10)));
+        sharedGeo.set('cypress_body', track(new THREE.CapsuleGeometry(0.78, 3.6, 8, 12)));
+      }
+      const trunk = new THREE.Mesh(sharedGeo.get('cypress_trunk'), trunkMat);
+      trunk.position.y = 0.9;
+      tGroup.add(trunk);
+      const body = new THREE.Mesh(sharedGeo.get('cypress_body'), leafMat);
+      body.position.y = 3.6;
+      body.castShadow = true;
+      tGroup.add(body);
+      meshObstacles.push(body);
+    } else {
+      if (!sharedGeo.has('organic_trunk')) {
+        const mainCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(-0.08, 1.5, 0.06),
+          new THREE.Vector3(0.08, 3.2, -0.05),
+        ]);
+        sharedGeo.set('organic_trunk', track(new THREE.TubeGeometry(mainCurve, 10, 0.32, 8, false)));
+        sharedGeo.set('leaf_blob', track(new THREE.IcosahedronGeometry(1.0, 1)));
+      }
+      const trunk = new THREE.Mesh(sharedGeo.get('organic_trunk'), trunkMat);
+      trunk.castShadow = true;
+      tGroup.add(trunk);
+      meshObstacles.push(trunk);
+
+      const cMain = style === 'sakura' ? 0xf472b6 : (style === 'olive' ? 0x5c7544 : 0x2f6b34);
+      const cAlt = style === 'sakura' ? 0xfbcfe8 : (style === 'olive' ? 0x728c55 : 0x3f8242);
+      const m1 = getStdMat(cMain, 0.82, 0.02);
+      const m2 = getStdMat(cAlt, 0.80, 0.02);
+
+      const blobs = [
+        [0, 4.3, 0, 1.75, 1.15, 1.75, m1],
+        [1.15, 3.9, 0.55, 1.25, 0.92, 1.25, m2],
+        [-1.12, 3.85, -0.45, 1.30, 0.95, 1.25, m1],
+        [0.45, 4.15, -1.10, 1.20, 0.88, 1.20, m2],
+        [-0.35, 4.75, 0.65, 1.15, 0.82, 1.15, m2],
+      ];
+      for (const [bx, by, bz, sx, sy, sz, mat] of blobs) {
+        const crown = new THREE.Mesh(sharedGeo.get('leaf_blob'), mat);
+        crown.position.set(bx, by, bz);
+        crown.scale.set(sx, sy, sz);
+        crown.castShadow = true;
+        tGroup.add(crown);
+      }
+    }
+
+    const rCol = 0.52 * scale;
+    colliders.push({
+      minX: x - rCol, maxX: x + rCol, minY: gy, maxY: gy + 4.8 * scale,
+      minZ: z - rCol, maxZ: z + rCol, cx: x, cz: z,
+      halfW: rCol, halfD: rCol, rotY: 0, cos: 1, sin: 0, tag: 'tree_trunk',
+    });
+    registerCoverAround(x, z, rCol + 1.0, rCol + 1.0, x, z);
+  }
+
+  function addAmbientParticles({ color = 0xfbcfe8, size = 0.24, count = 95, fallSpeed = 1.6, windX = 0.9, windZ = 0.45 }) {
+    const positions = new Float32Array(count * 3);
+    const phases = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 116;
+      positions[i * 3 + 1] = 1.2 + Math.random() * 14.5;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 116;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+    const geo = track(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = track(new THREE.PointsMaterial({
+      color,
+      size,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    }));
+    const pts = new THREE.Points(geo, mat);
+    group.add(pts);
+    particleSystems.push({ pts, geo, phases, count, fallSpeed, windX, windZ, time: 0 });
+  }
+
   /**
-   * Casa / Edificação tática de 2 níveis com:
-   * - Portas abertas (frente e fundos) para atravessar por dentro
-   * - Janelas recortadas para atirar
-   * - Laje / Telhado plano acessível com parapeito/varanda e rampa sem bloquear portas/janelas
+   * Edificação explorável sem nenhum bug de parede atravessada em escada.
+   * `stairMode`: 'external_back' | 'external_left' | 'external_right' | 'internal_side' | 'none'
    */
-  function addEnterableHouse({
+  function addComplexBuilding({
     x,
     z,
-    w = 11,
-    d = 10,
-    wallH = 3.8,
+    w = 13,
+    d = 11,
+    wallH = 3.9,
     wallMat,
+    interiorMat = null,
     roofMat,
     trimMat,
-    rampSide = 'back', // 'back' | 'left' | 'right' | 'none'
-    catwalkRight = false,
+    crateMatRef = null,
+    stairMode = 'external_back',
+    catwalkSide = 'none',
+    interiorCorridor = true,
+    upperDeck = true,
   }) {
-    const t = 0.55;
-    const doorW = 2.7;
-    const doorH = 2.6;
+    const t = 0.54;
+    const doorW = 3.1;
+    const doorH = 2.75;
     const sideSegW = (w - doorW) / 2;
+    const intM = interiorMat || wallMat;
 
-    // Parede frontal com porta larga no centro
-    addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'house_wall' });
+    // Paredes frontal & traseira com entradas amplas e batentes
+    addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
+    addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
     addBox({ x, y: doorH, z: z + d / 2 - t / 2, w: doorW, h: wallH - doorH, d: t, mat: trimMat, solid: false, tag: 'door_lintel' });
 
-    // Parede traseira com saída aberta
-    addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: z - d / 2 + t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z - d / 2 + t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'house_wall' });
+    addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: z - d / 2 + t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
+    addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z - d / 2 + t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
     addBox({ x, y: doorH, z: z - d / 2 + t / 2, w: doorW, h: wallH - doorH, d: t, mat: trimMat, solid: false, tag: 'door_lintel' });
 
-    // Parede esquerda com janela tática (peitoril 1.15m, abertura até 2.65m)
+    // Paredes laterais com janelas táticas
     const winW = 2.8;
     const sideWallD = (d - winW) / 2;
-    addBox({ x: x - w / 2 + t / 2, y: 0, z: z - (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x - w / 2 + t / 2, y: 0, z: z + (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x - w / 2 + t / 2, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
-    addBox({ x: x - w / 2 + t / 2, y: 2.65, z, w: t, h: wallH - 2.65, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
+    for (const side of [-1, 1]) {
+      const wx = x + side * (w / 2 - t / 2);
+      addBox({ x: wx, y: 0, z: z - (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'building_wall' });
+      addBox({ x: wx, y: 0, z: z + (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'building_wall' });
+      addBox({ x: wx, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
+      addBox({ x: wx, y: 2.65, z, w: t, h: wallH - 2.65, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
+    }
 
-    // Parede direita com janela tática
-    addBox({ x: x + w / 2 - t / 2, y: 0, z: z - (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x + w / 2 - t / 2, y: 0, z: z + (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'house_wall' });
-    addBox({ x: x + w / 2 - t / 2, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
-    addBox({ x: x + w / 2 - t / 2, y: 2.65, z, w: t, h: wallH - 2.65, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
-
-    // Laje / Telhado plano subível
     const roofY = wallH;
     const slabH = 0.35;
-    addBox({ x, y: roofY, z, w: w + 0.6, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
-
-    // Parapeitos com aberturas exatas para a rampa e passarela
+    const topTarget = roofY + slabH;
     const railH = 0.95;
-    const railY = roofY + slabH;
+    const railY = topTarget;
     const rampW = 2.6;
 
-    // Parapeito frontal
-    addBox({ x, y: railY, z: z + d / 2 + 0.1, w: w + 0.6, h: railH, d: 0.3, mat: trimMat, walkable: false, tag: 'roof_rail' });
+    // Cria a escada ANTES das divisórias internas para garantir ZERO interseção com paredes!
+    let stairClearRightX = -Infinity;
+    if (upperDeck && stairMode === 'internal_side') {
+      const holeW = 3.1;
+      const holeLen = Math.min(6.2, d - 3.6);
+      const holeCx = x - w / 2 + t + holeW / 2;
+      stairClearRightX = holeCx + holeW / 2 + 0.75;
 
-    // Parapeito traseiro (se rampSide === 'back', deixa abertura à esquerda da porta)
-    if (rampSide === 'back') {
-      const rampCx = x - w * 0.28;
+      const rightSlabW = w + 0.6 - (holeW + t);
+      addBox({ x: x + (holeW + t) / 2, y: roofY, z, w: rightSlabW, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
+      const remFrontD = (d + 0.6 - holeLen) / 2;
+      if (remFrontD > 0.4) {
+        addBox({ x: holeCx, y: roofY, z: z + holeLen / 2 + remFrontD / 2, w: holeW + 0.3, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+        addBox({ x: holeCx, y: roofY, z: z - holeLen / 2 - remFrontD / 2, w: holeW + 0.3, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+      }
+      addRamp({ x: holeCx, z, width: holeW - 0.35, length: holeLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
+    } else if (upperDeck) {
+      addBox({ x, y: roofY, z, w: w + 0.6, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
+    }
+
+    // Divisórias internas seguras (nunca cruzam a escada interna!)
+    if (interiorCorridor && w >= 11) {
+      const divGap = 3.2;
+      const wingW = (w - 2 * t - divGap) / 2;
+      if (wingW > 1.0) {
+        if (stairMode !== 'internal_side') {
+          addBox({ x: x - divGap / 2 - wingW / 2, y: 0, z: z - 0.8, w: wingW, h: wallH, d: 0.42, mat: intM, tag: 'interior_partition', checkRampClearance: true });
+        } else {
+          // Somente trecho livre fora do vão da escada
+          const remLeftX0 = stairClearRightX;
+          const remLeftX1 = x - divGap / 2;
+          if (remLeftX1 - remLeftX0 > 0.9) {
+            addBox({ x: (remLeftX0 + remLeftX1) / 2, y: 0, z: z - 0.8, w: remLeftX1 - remLeftX0, h: wallH, d: 0.42, mat: intM, tag: 'interior_partition', checkRampClearance: true });
+          }
+        }
+        addBox({ x: x + divGap / 2 + wingW / 2, y: 0, z: z + 0.8, w: wingW, h: wallH, d: 0.42, mat: intM, tag: 'interior_partition', checkRampClearance: true });
+      }
+      if (crateMatRef && stairMode !== 'internal_side') {
+        addBox({ x: x - w / 2 + 1.5, y: 0, z: z - d / 2 + 1.6, w: 1.2, h: 1.05, d: 1.2, mat: crateMatRef, tag: 'interior_crate', checkRampClearance: true });
+      } else if (crateMatRef) {
+        addBox({ x: x + w / 2 - 1.5, y: 0, z: z - d / 2 + 1.6, w: 1.2, h: 1.05, d: 1.2, mat: crateMatRef, tag: 'interior_crate', checkRampClearance: true });
+      }
+    }
+
+    if (!upperDeck) return;
+
+    // Parapeitos com aberturas exatas para escada e passarela
+    addBox({ x, y: railY, z: z + d / 2 + 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+
+    if (stairMode === 'external_back') {
+      const rampCx = x - w * 0.26;
       const minRx = x - (w + 0.6) / 2;
       const maxRx = x + (w + 0.6) / 2;
       const gapL = rampCx - rampW / 2 - 0.1;
       const gapR = rampCx + rampW / 2 + 0.1;
-      if (gapL - minRx > 0.4) {
-        addBox({ x: (minRx + gapL) / 2, y: railY, z: z - d / 2 - 0.1, w: gapL - minRx, h: railH, d: 0.3, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      }
-      if (maxRx - gapR > 0.4) {
-        addBox({ x: (gapR + maxRx) / 2, y: railY, z: z - d / 2 - 0.1, w: maxRx - gapR, h: railH, d: 0.3, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      }
+      if (gapL - minRx > 0.4) addBox({ x: (minRx + gapL) / 2, y: railY, z: z - d / 2 - 0.1, w: gapL - minRx, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (maxRx - gapR > 0.4) addBox({ x: (gapR + maxRx) / 2, y: railY, z: z - d / 2 - 0.1, w: maxRx - gapR, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addRamp({ x: rampCx, z: z - d / 2 - 3.35, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
     } else {
-      addBox({ x, y: railY, z: z - d / 2 - 0.1, w: w + 0.6, h: railH, d: 0.3, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x, y: railY, z: z - d / 2 - 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
     }
 
-    // Parapeito esquerdo
-    if (rampSide === 'left') {
-      const rampCz = z - d * 0.28;
-      const minRz = z - (d + 0.6) / 2;
-      const maxRz = z + (d + 0.6) / 2;
-      const gapF = rampCz - rampW / 2 - 0.1;
-      const gapB = rampCz + rampW / 2 + 0.1;
-      if (gapF - minRz > 0.4) {
-        addBox({ x: x - w / 2 - 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.3, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      }
-      if (maxRz - gapB > 0.4) {
-        addBox({ x: x - w / 2 - 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.3, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      }
-    } else {
-      addBox({ x: x - w / 2 - 0.1, y: railY, z, w: 0.3, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
-    }
-
-    // Parapeito direito (respeita rampa à direita OU passagem da passarela na Casa Central)
-    if (rampSide === 'right' || catwalkRight) {
-      const openCz = catwalkRight ? z : z + d * 0.28;
-      const openW = catwalkRight ? 3.2 : rampW + 0.2;
+    if (stairMode === 'external_left' || catwalkSide === 'left') {
+      const openCz = catwalkSide === 'left' ? z : z - d * 0.24;
+      const openW = catwalkSide === 'left' ? 3.2 : rampW + 0.2;
       const minRz = z - (d + 0.6) / 2;
       const maxRz = z + (d + 0.6) / 2;
       const gapF = openCz - openW / 2;
       const gapB = openCz + openW / 2;
-      if (gapF - minRz > 0.4) {
-        addBox({ x: x + w / 2 + 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.3, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      }
-      if (maxRz - gapB > 0.4) {
-        addBox({ x: x + w / 2 + 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.3, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (gapF - minRz > 0.4) addBox({ x: x - w / 2 - 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (maxRz - gapB > 0.4) addBox({ x: x - w / 2 - 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.28, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (stairMode === 'external_left') {
+        addRamp({ x: x - w / 2 - 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 15 });
       }
     } else {
-      addBox({ x: x + w / 2 + 0.1, y: railY, z, w: 0.3, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x: x - w / 2 - 0.1, y: railY, z, w: 0.28, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
     }
 
-    // Rampa externa alinhada à lateral da parede (deixando portas e janelas 100% livres)
-    const topTarget = roofY + slabH;
-    const rampLen = 7.2;
-    if (rampSide === 'back') {
-      addRamp({ x: x - w * 0.28, z: z - d / 2 - rampLen * 0.5 + 0.25, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, stepCount: 15 });
-    } else if (rampSide === 'left') {
-      addRamp({ x: x - w / 2 - rampLen * 0.5 + 0.25, z: z - d * 0.28, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '+x', mat: trimMat, stepCount: 15 });
-    } else if (rampSide === 'right') {
-      addRamp({ x: x + w / 2 + rampLen * 0.5 - 0.25, z: z + d * 0.28, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '-x', mat: trimMat, stepCount: 15 });
+    if (stairMode === 'external_right' || catwalkSide === 'right') {
+      const openCz = catwalkSide === 'right' ? z : z + d * 0.24;
+      const openW = catwalkSide === 'right' ? 3.2 : rampW + 0.2;
+      const minRz = z - (d + 0.6) / 2;
+      const maxRz = z + (d + 0.6) / 2;
+      const gapF = openCz - openW / 2;
+      const gapB = openCz + openW / 2;
+      if (gapF - minRz > 0.4) addBox({ x: x + w / 2 + 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (maxRz - gapB > 0.4) addBox({ x: x + w / 2 + 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.28, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (stairMode === 'external_right') {
+        addRamp({ x: x + w / 2 + 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '-x', mat: trimMat, railMat: trimMat, stepCount: 15 });
+      }
+    } else {
+      addBox({ x: x + w / 2 + 0.1, y: railY, z, w: 0.28, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
     }
   }
 
   function addShootingTarget(x, z, rotY = 0) {
-    const standMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6 }));
+    const standMat = getStdMat(0x334155, 0.5, 0.6);
     const boardMat = track(new THREE.MeshStandardMaterial({ map: track(makeTargetTex()), roughness: 0.5 }));
     const tGroup = new THREE.Group();
-    tGroup.position.set(x, 0, z);
+    const gy = evalHillHeight(x, z);
+    tGroup.position.set(x, gy, z);
     tGroup.rotation.y = rotY;
     const pole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.11, 1.4, 10)), standMat);
     pole.position.y = 0.7;
@@ -676,127 +1352,440 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     group.add(tGroup);
     meshObstacles.push(board);
     colliders.push({
-      minX: x - 0.7, maxX: x + 0.7, minY: 0, maxY: 2.35, minZ: z - 0.35, maxZ: z + 0.35,
+      minX: x - 0.7, maxX: x + 0.7, minY: gy, maxY: gy + 2.35, minZ: z - 0.35, maxZ: z + 0.35,
       cx: x, cz: z, halfW: 0.7, halfD: 0.35, rotY: 0, cos: 1, sin: 0, tag: 'target',
     });
     targets.push({ mesh: board, group: tGroup, baseZ: z });
   }
 
-  function addToriiGate(x, z, width = 8.4, height = 5.4) {
-    const redMat = track(new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.48 }));
-    const darkMat = track(new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.45 }));
+  function addToriiGate(x, z, width = 8.4, height = 5.4, rotateY = 0) {
+    const redMat = getStdMat(0xb91c1c, 0.48, 0.1);
+    const darkMat = getStdMat(0x18181b, 0.45, 0.2);
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = rotateY;
+    group.add(g);
+
     const pillarOff = width * 0.38;
     const legH = height - 0.9;
+    const cos = Math.cos(rotateY);
+    const sin = Math.sin(rotateY);
+
     for (const sx of [-pillarOff, pillarOff]) {
-      const px = x + sx;
       const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.38, 0.48, legH, 16)), redMat);
-      col.position.set(px, legH * 0.5, z);
+      col.position.set(sx, legH * 0.5, 0);
       col.castShadow = true;
       col.receiveShadow = true;
-      group.add(col);
+      g.add(col);
       meshObstacles.push(col);
+
+      const wx = x + sx * cos;
+      const wz = z - sx * sin;
       colliders.push({
-        minX: px - 0.55, maxX: px + 0.55, minY: 0, maxY: legH, minZ: z - 0.55, maxZ: z + 0.55,
-        cx: px, cz: z, halfW: 0.55, halfD: 0.55, rotY: 0, cos: 1, sin: 0, tag: 'torii_pillar',
+        minX: wx - 0.55, maxX: wx + 0.55, minY: 0, maxY: legH, minZ: wz - 0.55, maxZ: wz + 0.55,
+        cx: wx, cz: wz, halfW: 0.55, halfD: 0.55, rotY: 0, cos: 1, sin: 0, tag: 'torii_pillar',
       });
-      registerCoverAround(px, z, 1.35, 1.35, px, z);
+      registerCoverAround(wx, wz, 1.35, 1.35, wx, wz);
     }
-    addBox({ x, y: legH, z, w: width + 1.5, h: 0.52, d: 0.75, mat: redMat, walkable: false, tag: 'torii_beam' });
-    addBox({ x, y: legH + 0.52, z, w: width + 2.2, h: 0.35, d: 0.96, mat: darkMat, walkable: false, tag: 'torii_cap' });
+    const beam1 = new THREE.Mesh(getBoxGeo(width + 1.5, 0.52, 0.75), redMat);
+    beam1.position.set(0, legH + 0.26, 0);
+    const beam2 = new THREE.Mesh(getBoxGeo(width + 2.2, 0.35, 0.96), darkMat);
+    beam2.position.set(0, legH + 0.70, 0);
+    g.add(beam1, beam2);
   }
 
-  // Paletas, texturas e iluminação de cada mapa
+  function addNaturalPerimeter(ridgeMat, propStyle = 'hill', accentTreeStyle = 'oak', rockMat = null) {
+    const bLim = halfExtent;
+    for (const b of [
+      { minX: -bLim - 2, maxX: bLim + 2, minY: 0, maxY: 14, minZ: -bLim - 2, maxZ: -bLim, cx: 0, cz: -bLim - 1, halfW: bLim + 2, halfD: 1.0 },
+      { minX: -bLim - 2, maxX: bLim + 2, minY: 0, maxY: 14, minZ: bLim, maxZ: bLim + 2, cx: 0, cz: bLim + 1, halfW: bLim + 2, halfD: 1.0 },
+      { minX: -bLim - 2, maxX: -bLim, minY: 0, maxY: 14, minZ: -bLim - 2, maxZ: bLim + 2, cx: -bLim - 1, cz: 0, halfW: 1.0, halfD: bLim + 2 },
+      { minX: bLim, maxX: bLim + 2, minY: 0, maxY: 14, minZ: -bLim - 2, maxZ: bLim + 2, cx: bLim + 1, cz: 0, halfW: 1.0, halfD: bLim + 2 },
+    ]) {
+      colliders.push({ ...b, rotY: 0, cos: 1, sin: 0, tag: 'perimeter_bound' });
+    }
+
+    for (let i = -52; i <= 52; i += 26) {
+      addSculptedHill({ x: i, z: -67, rx: 15, rz: 8, height: 4.0 + (Math.abs(i) % 3), mat: ridgeMat, walkableHill: false });
+      addSculptedHill({ x: i, z: 67, rx: 15, rz: 8, height: 3.8 + ((Math.abs(i) + 1) % 3), mat: ridgeMat, walkableHill: false });
+      addSculptedHill({ x: -67, z: i, rx: 8, rz: 15, height: 3.9 + (Math.abs(i) % 2), mat: ridgeMat, walkableHill: false });
+      addSculptedHill({ x: 67, z: i, rx: 8, rz: 15, height: 4.1 + ((Math.abs(i) + 1) % 2), mat: ridgeMat, walkableHill: false });
+    }
+
+    if (propStyle === 'trees') {
+      for (const [tx, tz] of [[-55, -52], [55, -52], [-55, 52], [55, 52], [-58, 0], [58, 0]]) {
+        addDetailedTree({ x: tx, z: tz, style: accentTreeStyle, scale: 1.12 });
+      }
+    } else if (propStyle === 'rocks' && rockMat) {
+      for (const [rx, rz] of [[-55, -52], [55, -52], [-55, 52], [55, 52], [-57, 2], [57, -2]]) {
+        addScatteredStones({ x: rx, z: rz, count: 4, radius: 4.5, mat: rockMat, largeCover: true, seed: rx * 11 + rz });
+      }
+    }
+  }
+
   let atmosphere = {
     sky: 0xdcc49e,
     fog: 0xdcc49e,
-    fogDensity: 0.0052,
+    fogDensity: 0.0040,
     sunColor: 0xfff2d6,
-    sunIntensity: 1.5,
+    sunIntensity: 1.52,
     ambientColor: 0x8a7963,
-    ambientIntensity: 0.85,
+    ambientIntensity: 0.86,
   };
 
   let groundMat, wallMat, altWallMat, roofMat, trimMat, crateMat, metalMat;
+  const bombSites = {
+    A: new THREE.Vector3(-36, 0, -6),
+    B: new THREE.Vector3(36, 0, -6),
+  };
+  let waypoints = {
+    t_mid: { x: 0, z: 34.0 },
+    mid_center: { x: 0, z: 6.0 },
+    ct_mid: { x: 0, z: -30.0 },
+    a_entry: { x: -36.0, z: 36.0 },
+    a_lane: { x: -36.0, z: 14.0 },
+    site_a: { x: bombSites.A.x, z: bombSites.A.z },
+    site_a_ct: { x: -36.0, z: -34.0 },
+    b_entry: { x: 36.0, z: 36.0 },
+    b_lane: { x: 36.0, z: 18.0 },
+    site_b: { x: bombSites.B.x, z: bombSites.B.z },
+    site_b_ct: { x: 36.0, z: -36.0 },
+  };
+  let customZoneName = null;
 
+  const makeGround = (mat) => {
+    const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(162, 162)), mat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    group.add(ground);
+    meshObstacles.push(ground);
+  };
+
+  // =========================================================================
+  // 1. SANDSTONE — CS:GO Mirage / Dust2 Kasbah (Palácio A, Arcos Mid, Mercado B)
+  // =========================================================================
   if (mapId === 'dust_mirage') {
     const sandTex = track(makeMapTexture('desert_ground', '#d7be8e', '#bfa36e'));
-    sandTex.repeat.set(28, 28);
+    sandTex.repeat.set(32, 32);
     const sandstone = track(makeMapTexture('stone_wall', '#cfa870', '#b58d54', '#7a5c32'));
     sandstone.repeat.set(4, 2);
-    const plaster = track(makeMapTexture('stone_wall', '#dfc194', '#c7a473', '#8c6d42'));
-    plaster.repeat.set(4, 2);
+    const brickTex = track(makeMapTexture('bricks', '#b8764b', '#965a34', '#522c14'));
+    brickTex.repeat.set(4, 2);
     const wood = track(makeMapTexture('crate_wood', '#9c6b3b', '#5e3b1a'));
 
     groundMat = track(new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.92 }));
     wallMat = track(new THREE.MeshStandardMaterial({ map: sandstone, roughness: 0.84 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: plaster, roughness: 0.82 }));
+    altWallMat = track(new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.82 }));
     roofMat = track(new THREE.MeshStandardMaterial({ color: 0xa68353, roughness: 0.85 }));
     trimMat = track(new THREE.MeshStandardMaterial({ color: 0x7a5630, roughness: 0.78 }));
     crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.74 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x2c5e8a, metalness: 0.45, roughness: 0.5 }));
-  } else if (mapId === 'inferno_town') {
-    atmosphere = {
-      sky: 0xe8ba8c,
-      fog: 0xdda87a,
-      fogDensity: 0.005,
-      sunColor: 0xffdcb8,
-      sunIntensity: 1.48,
-      ambientColor: 0x7d6252,
-      ambientIntensity: 0.88,
-    };
-    const cobble = track(makeMapTexture('bricks', '#736d68', '#57524e', '#2f2c2a'));
-    cobble.repeat.set(30, 30);
-    const villaWall = track(makeMapTexture('bricks', '#d9885b', '#ba693e', '#6e3a1f'));
-    villaWall.repeat.set(4, 2);
-    const creamWall = track(makeMapTexture('stone_wall', '#e3cfa8', '#c9b185', '#7d6846'));
-    creamWall.repeat.set(4, 2);
-    const tiles = track(makeMapTexture('roof_tiles', '#9e3626', '#7a2518', '#3d100a'));
-    tiles.repeat.set(4, 4);
-    const barrel = track(makeMapTexture('crate_wood', '#7a4928', '#422410'));
+    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4e78, metalness: 0.40, roughness: 0.52 }));
+    const sandHillMat = getStdMat(0xd1b37c, 0.94, 0.0);
+    const rockMat = getStdMat(0x9a7b56, 0.9, 0.04);
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: cobble, roughness: 0.86 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: villaWall, roughness: 0.8 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: creamWall, roughness: 0.8 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.72 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x543320, roughness: 0.75 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: barrel, roughness: 0.7 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4248, metalness: 0.55, roughness: 0.45 }));
+    makeGround(groundMat);
+    addNaturalPerimeter(sandHillMat, 'rocks', 'palm', rockMat);
+
+    // Dunas naturais nas bordas & flancos
+    addSculptedHill({ x: -20, z: 26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 20, z: -26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: -52, z: 6, rx: 9.0, rz: 11.0, height: 2.2, mat: sandHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 52, z: -8, rx: 9.0, rz: 11.0, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
+
+    // Palácio A no flanco oeste (com varanda olhando para o Bomb Site A)
+    addComplexBuilding({ x: -38, z: -22, w: 15, d: 12, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right' });
+    addBox({ x: -38, y: 4.0, z: -12, w: 11, h: 0.35, d: 8, mat: roofMat, tag: 'palace_balcony' });
+    addRamp({ x: -45.5, z: -12, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 15 });
+
+    // Arcos de tijolo no Meio (Catwalk & Janelão Sniper CT)
+    addBrickArchway({ x: 0, z: 16, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat: altWallMat, trimMat });
+    addComplexBuilding({ x: 0, z: -24, w: 14, d: 10, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    addBrickArchway({ x: -16, z: -2, spanW: 5.4, height: 4.5, thickness: 1.1, alongX: false, wallMat, trimMat });
+
+    // Mercado & Apartamentos B no flanco leste (tenda curva de feira + escada traseira)
+    addComplexBuilding({ x: 38, z: 18, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+    for (const [mx, mz, col] of [[31, -18, 0xb91c1c], [42, -18, 0x1d4ed8]]) {
+      const canopy = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.6, 4.6, 12, 1, true, 0, Math.PI)), getStdMat(col, 0.85, 0.02));
+      canopy.rotation.z = Math.PI / 2;
+      canopy.position.set(mx, 2.8, mz);
+      group.add(canopy);
+      addBox({ x: mx, y: 0, z: mz, w: 4.2, h: 1.0, d: 1.8, mat: crateMat, addCover: true, tag: 'market_stall' });
+    }
+
+    // Portas azuis duplas clássicas + muros quebrados com tijolos caídos no chão
+    addBox({ x: -24, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
+    addBox({ x: -20, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
+    addBrickMasonryWall({ x: -16, z: 22, length: 9.0, height: 2.8, alongX: true, wallMat: altWallMat, capMat: trimMat, broken: true });
+    addBrickMasonryWall({ x: 18, z: 6, length: 8.5, height: 2.6, alongX: false, wallMat, capMat: trimMat, broken: true });
+    addLooseBricksCluster({ centers: [[-16, 22], [18, 6], [-26, -6], [28, 28]], countPerCenter: 22, color: 0xb06c42, radius: 5.0, seed: 111 });
+
+    addRoundedCar({ x: -12, z: -2, bodyColor: 0xb71c1c, variant: 'pickup', rotateY: 0.35 });
+    addRoundedCar({ x: 16, z: 28, bodyColor: 0x1e40af, variant: 'sedan', rotateY: -0.45 });
+    addRoundedCar({ x: -34, z: 30, bodyColor: 0xd97706, variant: 'suv', rotateY: 1.25 });
+    addDumpster({ x: -10, z: 18, rotateY: 0.15, color: 0x365314 });
+    addDumpster({ x: 26, z: -28, rotateY: 1.5, color: 0x7c2d12 });
+    addDumpster({ x: -48, z: -6, rotateY: 0.0, color: 0x1e3a8a });
+
+    for (const [px, pz] of [[-48, -38], [48, -38], [-48, 38], [48, 38], [-24, 34], [24, -34]]) {
+      addDetailedTree({ x: px, z: pz, style: 'palm', scale: 1.08 });
+    }
+    addBox({ x: -38, y: 0, z: 2, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
+    addBox({ x: -30, y: 0, z: -6, w: 2.0, h: 1.6, d: 2.0, mat: crateMat, addCover: true });
+    addBox({ x: 38, y: 0, z: -4, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
+    addBox({ x: 38, y: 0, z: -1.4, w: 2.2, h: 2.5, d: 2.2, mat: crateMat, addCover: true });
+
+    addScatteredStones({ x: 6, z: 14, count: 8, radius: 6.0, mat: rockMat, seed: 101 });
+    addMapDog({ x: -9.5, z: 5.5, rotateY: 0.6, coatColor: 0xc27832, collarColor: 0x2563eb });
+    addMapDog({ x: 26.5, z: 24.5, rotateY: -2.2, coatColor: 0x78350f, collarColor: 0xdc2626 });
+    addAmbientParticles({ color: 0xfef3c7, size: 0.16, count: 75, fallSpeed: 0.85, windX: 1.8, windZ: 0.6 });
+
+    bombSites.A.set(-36, 0, -4);
+    bombSites.B.set(36, 0, -6);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -38 },
+      a_entry: { x: -36, z: 36 }, a_lane: { x: -36, z: 16 }, site_a: { x: -36, z: -4 }, site_a_ct: { x: -36, z: -38 },
+      b_entry: { x: 36, z: 36 }, b_lane: { x: 36, z: 10 }, site_b: { x: 36, z: -6 }, site_b_ct: { x: 36, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 36, z + 4) < 11) return 'BOMB SITE A';
+      if (Math.hypot(x - 36, z + 6) < 11) return 'BOMB SITE B';
+      if (x < -28 && z < -12) return 'PALÁCIO A';
+      if (x > 26 && z < -10) return 'MERCADO B';
+      if (Math.abs(x) < 14 && z < -16 && z > -34) return 'JANELÃO CT';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return Math.abs(x) < 16 ? 'MEIO ARCOS' : (x < 0 ? 'LONGO A' : 'APARTAMENTOS B');
+    };
   } else if (mapId === 'nuke_yard') {
+    // =========================================================================
+    // 2. RUST — CS:GO Nuke / Train Refinaria (Silos Gêmeos, Hangar Curvo & Vagões)
+    // =========================================================================
     atmosphere = {
-      sky: 0x9ab3cc,
-      fog: 0x9ab3cc,
-      fogDensity: 0.0046,
-      sunColor: 0xf2f7ff,
-      sunIntensity: 1.45,
-      ambientColor: 0x617285,
-      ambientIntensity: 0.9,
+      sky: 0x9ab3cc, fog: 0x9ab3cc, fogDensity: 0.0040,
+      sunColor: 0xf2f7ff, sunIntensity: 1.48, ambientColor: 0x617285, ambientIntensity: 0.9,
     };
     const concrete = track(makeMapTexture('road_asphalt', '#5b626b', '#434952'));
-    concrete.repeat.set(28, 28);
+    concrete.repeat.set(32, 32);
+    const factoryBrick = track(makeMapTexture('bricks', '#8c4438', '#6b3026', '#2b120e'));
+    factoryBrick.repeat.set(4, 2);
     const steelPanel = track(makeMapTexture('corrugated', '#cfd6de', '#99a4b0'));
     steelPanel.repeat.set(5, 2);
     const blueContainer = track(makeMapTexture('corrugated', '#1f5b96', '#133b63'));
     const redContainer = track(makeMapTexture('corrugated', '#a32626', '#6e1616'));
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.78 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.35, roughness: 0.48 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: blueContainer, metalness: 0.45, roughness: 0.42 }));
+    groundMat = track(new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.80 }));
+    wallMat = track(new THREE.MeshStandardMaterial({ map: factoryBrick, roughness: 0.82 }));
+    altWallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.38, roughness: 0.45 }));
     roofMat = track(new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.5, roughness: 0.45 }));
     trimMat = track(new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.45 }));
     crateMat = track(new THREE.MeshStandardMaterial({ map: redContainer, metalness: 0.45, roughness: 0.42 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.75, roughness: 0.35 }));
-  } else if (mapId === 'zone9_lab') {
+    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.72, roughness: 0.35 }));
+    const blueContMat = track(new THREE.MeshStandardMaterial({ map: blueContainer, metalness: 0.45, roughness: 0.42 }));
+    const moundMat = getStdMat(0x525861, 0.92, 0.05);
+    const rockMat = getStdMat(0x475569, 0.88, 0.08);
+
+    makeGround(groundMat);
+    addNaturalPerimeter(moundMat, 'rocks', 'oak', rockMat);
+
+    // Silos cilíndricos gêmeos no Meio conectando a passarela elevada!
+    for (const [sx, sz, h] of [[-5.5, 4, 8.8], [5.5, 4, 8.8], [-22, -26, 7.6], [22, 26, 7.6]]) {
+      const silo = new THREE.Mesh(track(new THREE.CylinderGeometry(2.5, 2.6, h, 20)), altWallMat);
+      silo.position.set(sx, h * 0.5, sz);
+      silo.castShadow = true;
+      silo.receiveShadow = true;
+      group.add(silo);
+      meshObstacles.push(silo);
+      colliders.push({
+        minX: sx - 2.6, maxX: sx + 2.6, minY: 0, maxY: h, minZ: sz - 2.6, maxZ: sz + 2.6,
+        cx: sx, cz: sz, halfW: 2.6, halfD: 2.6, rotY: 0, cos: 1, sin: 0, tag: 'silo',
+      });
+      registerCoverAround(sx, sz, 3.6, 3.6, sx, sz);
+    }
+    // Passarela metálica entre os silos centrais e A
+    addBox({ x: 0, y: 4.0, z: 4, w: 16, h: 0.35, d: 3.2, mat: metalMat, tag: 'silo_catwalk' });
+    addRamp({ x: -11.5, z: 4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: metalMat, stepCount: 15 });
+
+    // Hangar Quonset Curvo no Site A (oeste) — arquitetura cilíndrica real!
+    const hangarGeo = track(new THREE.CylinderGeometry(7.2, 7.2, 16, 18, 1, true, 0, Math.PI));
+    hangarGeo.rotateZ(Math.PI / 2);
+    hangarGeo.rotateY(Math.PI / 2);
+    const hangarMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.45, roughness: 0.45, side: THREE.DoubleSide }));
+    const hangar = new THREE.Mesh(hangarGeo, hangarMat);
+    hangar.position.set(-37, 0.2, -8);
+    hangar.castShadow = true;
+    hangar.receiveShadow = true;
+    group.add(hangar);
+    // Paredes baixas laterais do hangar com aberturas
+    for (const side of [-1, 1]) {
+      addBox({ x: -37 + side * 6.9, y: 0, z: -12, w: 0.65, h: 3.2, d: 7.0, mat: wallMat, addCover: true, tag: 'hangar_wall' });
+      addBox({ x: -37 + side * 6.9, y: 0, z: -2, w: 0.65, h: 3.2, d: 5.5, mat: wallMat, addCover: true, tag: 'hangar_wall' });
+    }
+
+    // Caldeira de Tijolos Industriais ao Norte (CT side)
+    addComplexBuilding({ x: -12, z: -28, w: 15, d: 11, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, stairMode: 'internal_side' });
+
+    // Pátio de Trens & Vagões no Site B (leste) — estilo de_train!
+    for (const [vx, vz, vMat] of [[37, -14, crateMat], [37, 8, blueContMat], [26, 20, crateMat]]) {
+      addBox({ x: vx, y: 0.45, z: vz, w: 3.3, h: 2.9, d: 11.2, mat: vMat, addCover: true, tag: 'train_car' });
+      // Rodas de ferro sob o vagão
+      for (const wz of [-4.0, -1.8, 1.8, 4.0]) {
+        const axle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.36, 3.4, 12)), metalMat);
+        axle.rotation.z = Math.PI / 2;
+        axle.position.set(vx, 0.36, vz + wz);
+        group.add(axle);
+      }
+    }
+    addRamp({ x: 37, z: -2.0, width: 2.6, length: 5.4, yStart: 0, yEnd: 3.35, direction: '+z', mat: metalMat, stepCount: 12 });
+
+    // Contêineres & Muros industriais com tijolos quebrados
+    addBrickMasonryWall({ x: -18, z: 20, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+    addBrickMasonryWall({ x: 18, z: -18, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+    addLooseBricksCluster({ centers: [[-18, 20], [18, -18], [-30, -14]], countPerCenter: 20, color: 0x8c4438, radius: 4.8, seed: 202 });
+
+    addSculptedHill({ x: -50, z: 24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 50, z: -24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
+
+    addRoundedCar({ x: -16, z: -10, bodyColor: 0xd97706, variant: 'pickup', rotateY: 0.4 });
+    addRoundedCar({ x: 15, z: -2, bodyColor: 0x334155, variant: 'van', rotateY: -0.5 });
+    addRoundedCar({ x: -32, z: 28, bodyColor: 0x991b1b, variant: 'pickup', rotateY: 1.5 });
+    addDumpster({ x: -8, z: 22, rotateY: 0.2, color: 0x1e3a8a });
+    addDumpster({ x: 24, z: 32, rotateY: -1.1, color: 0x14532d });
+
+    addMapDog({ x: 9.5, z: 12.5, rotateY: 2.4, coatColor: 0x3f3f46, collarColor: 0xef4444 });
+    addDetailedTree({ x: -50, z: -30, style: 'pine', scale: 1.0 });
+    addDetailedTree({ x: 50, z: 32, style: 'pine', scale: 1.05 });
+    addAmbientParticles({ color: 0xcbd5e1, size: 0.14, count: 65, fallSpeed: 1.2, windX: 1.6, windZ: 0.4 });
+
+    bombSites.A.set(-37, 0, -7);
+    bombSites.B.set(31, 0, -4);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 14 }, ct_mid: { x: 0, z: -36 },
+      a_entry: { x: -37, z: 34 }, a_lane: { x: -37, z: 14 }, site_a: { x: -37, z: -7 }, site_a_ct: { x: -37, z: -38 },
+      b_entry: { x: 31, z: 36 }, b_lane: { x: 28, z: 10 }, site_b: { x: 31, z: -4 }, site_b_ct: { x: 34, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 37, z + 7) < 12) return 'HANGAR A';
+      if (Math.hypot(x - 31, z + 4) < 12) return 'PÁTIO TRENS B';
+      if (Math.abs(x) < 12 && Math.abs(z - 4) < 10) return 'SILOS GÊMEOS';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return x < 0 ? 'CALDEIRA' : 'TRILHOS LESTE';
+    };
+  } else if (mapId === 'inferno_town') {
+    // =========================================================================
+    // 3. PROVINCE — CS:GO Inferno / Italy (Fonte Praça, Corredor Banana & Villas)
+    // =========================================================================
     atmosphere = {
-      sky: 0x3f4d5e,
-      fog: 0x465466,
-      fogDensity: 0.0054,
-      sunColor: 0xe0f2fe,
-      sunIntensity: 1.38,
-      ambientColor: 0x697c94,
-      ambientIntensity: 0.9,
+      sky: 0xe8ba8c, fog: 0xdda87a, fogDensity: 0.0040,
+      sunColor: 0xffdcb8, sunIntensity: 1.50, ambientColor: 0x7d6252, ambientIntensity: 0.88,
+    };
+    const cobble = track(makeMapTexture('bricks', '#736d68', '#57524e', '#2f2c2a'));
+    cobble.repeat.set(34, 34);
+    const villaBrick = track(makeMapTexture('bricks', '#c96f49', '#a65332', '#5c2814'));
+    villaBrick.repeat.set(4, 2);
+    const creamWall = track(makeMapTexture('stone_wall', '#e3cfa8', '#c9b185', '#7d6846'));
+    creamWall.repeat.set(4, 2);
+    const tiles = track(makeMapTexture('roof_tiles', '#9e3626', '#7a2518', '#3d100a'));
+    tiles.repeat.set(4, 4);
+
+    groundMat = track(new THREE.MeshStandardMaterial({ map: cobble, roughness: 0.86 }));
+    wallMat = track(new THREE.MeshStandardMaterial({ map: villaBrick, roughness: 0.8 }));
+    altWallMat = track(new THREE.MeshStandardMaterial({ map: creamWall, roughness: 0.8 }));
+    roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.72 }));
+    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x543320, roughness: 0.75 }));
+    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#7a4928', '#422410')), roughness: 0.7 }));
+    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4248, metalness: 0.55, roughness: 0.45 }));
+    const grassHillMat = getStdMat(0x55753d, 0.90, 0.02);
+    const rockMat = getStdMat(0x78716c, 0.86, 0.05);
+
+    makeGround(groundMat);
+    addNaturalPerimeter(grassHillMat, 'trees', 'cypress', rockMat);
+
+    // Colinas toscanas nos flancos
+    addSculptedHill({ x: -50, z: 22, rx: 9.0, rz: 10.0, height: 2.0, mat: grassHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 50, z: -20, rx: 9.0, rz: 10.0, height: 1.95, mat: grassHillMat, addRocks: true, rockMat });
+
+    // Fonte italiana na praça do Bomb Site B (leste, estilo de_inferno!)
+    const fountain = new THREE.Mesh(track(new THREE.CylinderGeometry(3.1, 3.4, 0.95, 24)), altWallMat);
+    fountain.position.set(34, 0.47, -2);
+    fountain.castShadow = true;
+    fountain.receiveShadow = true;
+    group.add(fountain);
+    meshObstacles.push(fountain);
+    colliders.push({
+      minX: 30.8, maxX: 37.2, minY: 0, maxY: 0.95, minZ: -5.2, maxZ: 1.2,
+      cx: 34, cz: -2, halfW: 3.2, halfD: 3.2, rotY: 0, cos: 1, sin: 0, tag: 'fountain',
+    });
+    walkableSurfaces.push({ minX: 31.0, maxX: 37.0, minZ: -5.0, maxZ: 1.0, topY: 0.95 });
+    registerCoverAround(34, -2, 4.1, 4.1, 34, -2);
+    const water = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(2.7, 2.7, 0.14, 24)),
+      track(new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.15, metalness: 0.3 }))
+    );
+    water.position.set(34, 0.90, -2);
+    group.add(water);
+    // Coluna central da fonte
+    const spout = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.65, 1.8, 16)), altWallMat);
+    spout.position.set(34, 1.4, -2);
+    group.add(spout);
+
+    // Corredor Banana (leste/sul) com barris de vinho arredondados & arco de entrada!
+    addBrickArchway({ x: 34, z: 22, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: true, wallMat, trimMat });
+    for (const [bx, bz] of [[29.5, 14], [30.6, 15.1], [38.5, 12], [29.5, 28], [39.2, 27]]) {
+      addBarrel({ x: bx, z: bz });
+    }
+
+    // Vila Biblioteca & Apartamentos no Meio/Oeste (A-Site com varanda & escada interna livre!)
+    addComplexBuilding({ x: -34, z: -20, w: 14, d: 12, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    addComplexBuilding({ x: -12, z: 2, w: 13, d: 11, wallH: 3.9, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
+    // Casa da Igreja / Biblioteca Norte (CT)
+    addComplexBuilding({ x: 14, z: -26, w: 14, d: 10, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+
+    addBrickMasonryWall({ x: -22, z: 20, length: 9.0, height: 2.7, alongX: false, wallMat, capMat: trimMat, broken: true });
+    addBrickMasonryWall({ x: 12, z: 22, length: 8.5, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+    addLooseBricksCluster({ centers: [[-22, 20], [12, 22], [24, -14]], countPerCenter: 20, color: 0xc96f49, radius: 5.0, seed: 303 });
+
+    addRoundedCar({ x: -16, z: -18, bodyColor: 0x991b1b, variant: 'sedan', rotateY: 0.25 });
+    addRoundedCar({ x: 4, z: 26, bodyColor: 0x1e3a8a, variant: 'sedan', rotateY: -0.55 });
+    addRoundedCar({ x: 44, z: -22, bodyColor: 0xfef3c7, variant: 'suv', rotateY: 1.15 });
+    addDumpster({ x: -6, z: 28, rotateY: 0.1, color: 0x1e4620 });
+    addDumpster({ x: 22, z: -4, rotateY: 1.5, color: 0x3f3f46 });
+
+    for (const [tx, tz, st] of [
+      [-48, 8, 'olive'], [48, -6, 'olive'], [-24, 38, 'cypress'], [22, 38, 'cypress'], [-42, -38, 'cypress'], [44, -38, 'olive'],
+    ]) {
+      addDetailedTree({ x: tx, z: tz, style: st, scale: 1.05 });
+    }
+    addBox({ x: -38, y: 0, z: 4, w: 2.0, h: 1.5, d: 2.0, mat: crateMat, addCover: true });
+    addMapDog({ x: 27, z: 4, rotateY: -1.2, coatColor: 0xd97706, collarColor: 0x16a34a });
+    addMapDog({ x: -24, z: 18, rotateY: 0.9, coatColor: 0x57361c, collarColor: 0xdc2626 });
+    addAmbientParticles({ color: 0xd97706, size: 0.22, count: 85, fallSpeed: 1.35, windX: 0.8, windZ: 0.5 });
+
+    bombSites.A.set(-34, 0, -2);
+    bombSites.B.set(34, 0, 5);
+    waypoints = {
+      t_mid: { x: 4, z: 36 }, mid_center: { x: 6, z: 6 }, ct_mid: { x: 4, z: -38 },
+      a_entry: { x: -34, z: 36 }, a_lane: { x: -34, z: 14 }, site_a: { x: -34, z: -2 }, site_a_ct: { x: -34, z: -38 },
+      b_entry: { x: 34, z: 36 }, b_lane: { x: 34, z: 16 }, site_b: { x: 34, z: 5 }, site_b_ct: { x: 36, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 34, z + 2) < 11) return 'APARTAMENTOS A';
+      if (Math.hypot(x - 34, z - 5) < 12) return 'FONTE SITE B';
+      if (x > 25 && z > 10 && z < 34) return 'BANANA';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return Math.abs(x) < 14 ? 'RUA CENTRAL' : 'VILA TOSCANA';
+    };
+  } else if (mapId === 'zone9_lab') {
+    // =========================================================================
+    // 4. ZONE 9 — CS:GO Overpass / Vertigo (Viaduto 2 Níveis, Guindaste & Reator)
+    // =========================================================================
+    atmosphere = {
+      sky: 0x3f4d5e, fog: 0x465466, fogDensity: 0.0040,
+      sunColor: 0xe0f2fe, sunIntensity: 1.40, ambientColor: 0x697c94, ambientIntensity: 0.9,
     };
     const bunkerAsphalt = track(makeMapTexture('road_asphalt', '#474f5c', '#303742'));
-    bunkerAsphalt.repeat.set(28, 28);
+    bunkerAsphalt.repeat.set(32, 32);
     const darkBrick = track(makeMapTexture('bricks', '#4c5769', '#323a47', '#1c2129'));
     darkBrick.repeat.set(4, 2);
     const steelPanel = track(makeMapTexture('corrugated', '#5f6f85', '#3e4a5c'));
@@ -810,309 +1799,383 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     trimMat = track(new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.42 }));
     crateMat = track(new THREE.MeshStandardMaterial({ map: hazardWood, roughness: 0.68 }));
     metalMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.6, roughness: 0.35 }));
-  } else if (mapId === 'breeze_arctic') {
-    atmosphere = {
-      sky: 0xb5d6f2,
-      fog: 0xcbe3f7,
-      fogDensity: 0.0044,
-      sunColor: 0xffffff,
-      sunIntensity: 1.56,
-      ambientColor: 0x99b8d4,
-      ambientIntensity: 0.9,
-    };
-    const snowGround = track(makeMapTexture('desert_ground', '#d6e2ed', '#b8cbe0'));
-    snowGround.repeat.set(28, 28);
-    const frostStone = track(makeMapTexture('stone_wall', '#c4d0de', '#8f9eb0', '#5a6a7d'));
-    frostStone.repeat.set(4, 2);
-    const slateBrick = track(makeMapTexture('bricks', '#9db0c4', '#7b90a6', '#46586b'));
-    slateBrick.repeat.set(4, 2);
-    const timber = track(makeMapTexture('crate_wood', '#708296', '#334155'));
+    const yellowCraneMat = getStdMat(0xeab308, 0.45, 0.55);
+    const mossHillMat = getStdMat(0x364d3b, 0.92, 0.04);
+    const rockMat = getStdMat(0x475569, 0.85, 0.08);
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: snowGround, roughness: 0.84 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: frostStone, roughness: 0.78 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: slateBrick, roughness: 0.76 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x7c96b0, roughness: 0.72 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.48 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: timber, roughness: 0.7 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.42 }));
-  } else if (mapId === 'sakura_village') {
+    makeGround(groundMat);
+    addNaturalPerimeter(mossHillMat, 'trees', 'pine', rockMat);
+
+    addSculptedHill({ x: -50, z: 20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 50, z: -20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
+
+    // VIADUTO ELEVADO DE CONCRETO (estilo de_overpass — passa por cima do pátio central!)
+    addBox({ x: 0, y: 3.8, z: -6, w: 36, h: 0.45, d: 7.4, mat: roofMat, tag: 'overpass_deck' });
+    addBox({ x: 0, y: 4.25, z: -2.45, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
+    addBox({ x: 0, y: 4.25, z: -9.55, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
+    // Pilares cilíndricos do viaduto (espaço aberto embaixo para cruzar!)
+    for (const px of [-13, 0, 13]) {
+      const pier = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 3.8, 16)), wallMat);
+      pier.position.set(px, 1.9, -6);
+      pier.castShadow = true;
+      group.add(pier);
+      meshObstacles.push(pier);
+      colliders.push({
+        minX: px - 1.1, maxX: px + 1.1, minY: 0, maxY: 3.8, minZ: -7.1, maxZ: -4.9,
+        cx: px, cz: -6, halfW: 1.1, halfD: 1.1, rotY: 0, cos: 1, sin: 0, tag: 'viaduct_pier',
+      });
+      registerCoverAround(px, -6, 2.0, 2.0, px, -6);
+    }
+    addRamp({ x: -22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '+x', mat: roofMat, railMat: trimMat, stepCount: 16 });
+    addRamp({ x: 22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '-x', mat: roofMat, railMat: trimMat, stepCount: 16 });
+
+    // Núcleo Bio-Reator iluminado no setor sul/mid (x=0, z=22)
+    const reactor = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.9, 6.8, 20)), metalMat);
+    reactor.position.set(0, 3.4, 22);
+    reactor.castShadow = true;
+    group.add(reactor);
+    meshObstacles.push(reactor);
+    colliders.push({
+      minX: -2.9, maxX: 2.9, minY: 0, maxY: 6.8, minZ: 19.1, maxZ: 24.9,
+      cx: 0, cz: 22, halfW: 2.9, halfD: 2.9, rotY: 0, cos: 1, sin: 0, tag: 'reactor',
+    });
+    registerCoverAround(0, 22, 3.8, 3.8, 0, 22);
+    const glowRing = new THREE.Mesh(track(new THREE.TorusGeometry(3.0, 0.20, 10, 28)), track(new THREE.MeshBasicMaterial({ color: 0xaeea00 })));
+    glowRing.rotation.x = Math.PI / 2;
+    glowRing.position.set(0, 2.6, 22);
+    group.add(glowRing);
+
+    // Guindaste de obra amarelo próximo ao Site B
+    addBox({ x: 46, y: 0, z: 14, w: 2.2, h: 11.5, d: 2.2, mat: yellowCraneMat, addCover: true, tag: 'crane_tower' });
+    addBox({ x: 38, y: 11.5, z: 14, w: 20.0, h: 1.0, d: 1.4, mat: yellowCraneMat, solid: false, walkable: false, tag: 'crane_boom' });
+
+    // Bunkers A & B em posições assimétricas
+    addComplexBuilding({ x: -37, z: -20, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+    addComplexBuilding({ x: 37, z: 20, w: 14, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+
+    addBrickMasonryWall({ x: -18, z: 16, length: 9.0, height: 2.7, alongX: true, wallMat, capMat: roofMat, broken: true });
+    addLooseBricksCluster({ centers: [[-18, 16], [18, 16], [28, -24]], countPerCenter: 20, color: 0x4c5769, radius: 5.0, seed: 404 });
+
+    addRoundedCar({ x: -14, z: 6, bodyColor: 0x1e293b, variant: 'van', rotateY: 0.35 });
+    addRoundedCar({ x: 16, z: 26, bodyColor: 0x365314, variant: 'pickup', rotateY: -0.5 });
+    addDumpster({ x: -24, z: 16, rotateY: 0.4, color: 0x365314 });
+    addDumpster({ x: 26, z: -22, rotateY: 1.4, color: 0x1e293b });
+
+    addDetailedTree({ x: -46, z: -36, style: 'pine', scale: 1.1 });
+    addDetailedTree({ x: 46, z: 36, style: 'pine', scale: 1.1 });
+    addMapDog({ x: 9.0, z: -26, rotateY: 0.4, coatColor: 0x1c1917, collarColor: 0xaeea00 });
+    addAmbientParticles({ color: 0xbef264, size: 0.16, count: 75, fallSpeed: 0.75, windX: 0.7, windZ: 0.4 });
+
+    bombSites.A.set(-37, 0, -2);
+    bombSites.B.set(36, 0, 2);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -34 },
+      a_entry: { x: -37, z: 34 }, a_lane: { x: -37, z: 14 }, site_a: { x: -37, z: -2 }, site_a_ct: { x: -37, z: -38 },
+      b_entry: { x: 36, z: 36 }, b_lane: { x: 36, z: 12 }, site_b: { x: 36, z: 2 }, site_b_ct: { x: 36, z: -36 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 37, z + 2) < 11) return 'BUNKER A';
+      if (Math.hypot(x - 36, z - 2) < 11) return 'GUINDASTE B';
+      if (Math.abs(x) < 22 && Math.abs(z + 6) < 6) return 'VIADUTO OVERPASS';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return 'NÚCLEO ZONE 9';
+    };
+  } else if (mapId === 'breeze_coastal') {
+    // =========================================================================
+    // 5. BREEZE — CS:GO Cobblestone / Coastal Forte Mediterrâneo & Cais de B
+    // =========================================================================
     atmosphere = {
-      sky: 0xbfe6fc,
-      fog: 0xf5dbe9,
-      fogDensity: 0.0046,
-      sunColor: 0xfff5f7,
-      sunIntensity: 1.52,
-      ambientColor: 0xa39bb0,
-      ambientIntensity: 0.86,
+      sky: 0x9cd0f5, fog: 0xbbe0fa, fogDensity: 0.0038,
+      sunColor: 0xfff8eb, sunIntensity: 1.56, ambientColor: 0x8eaac4, ambientIntensity: 0.9,
+    };
+    const coastalStone = track(makeMapTexture('stone_wall', '#c7bca3', '#9e9278', '#5e5543'));
+    coastalStone.repeat.set(4, 2);
+    const beachGround = track(makeMapTexture('desert_ground', '#d6caa9', '#bdb08c'));
+    beachGround.repeat.set(32, 32);
+    const plasterBlue = track(makeMapTexture('bricks', '#e2e8f0', '#cbd5e1', '#64748b'));
+    plasterBlue.repeat.set(4, 2);
+    const wood = track(makeMapTexture('wood_planks', '#7c5334', '#4d311c'));
+
+    groundMat = track(new THREE.MeshStandardMaterial({ map: beachGround, roughness: 0.88 }));
+    wallMat = track(new THREE.MeshStandardMaterial({ map: coastalStone, roughness: 0.80 }));
+    altWallMat = track(new THREE.MeshStandardMaterial({ map: plasterBlue, roughness: 0.74 }));
+    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.58 }));
+    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x8c7b60, roughness: 0.75 }));
+    crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.72 }));
+    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.35 }));
+    const duneMat = getStdMat(0xdcd0ae, 0.92, 0.02);
+    const cliffRockMat = getStdMat(0x78716c, 0.86, 0.06);
+    const seaMat = track(new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.25 }));
+
+    makeGround(groundMat);
+    addNaturalPerimeter(duneMat, 'trees', 'palm', cliffRockMat);
+
+    // Lagoa / Mar costeiro no lado leste (raso e visualmente marcante ao lado do cais B!)
+    const sea = new THREE.Mesh(track(new THREE.PlaneGeometry(24, 52)), seaMat);
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(52, 0.03, 0);
+    group.add(sea);
+    // Trapiche/Cais de madeira adentrando a enseada em B
+    addBox({ x: 42, y: 0, z: 0, w: 12, h: 0.45, d: 6.5, mat: crateMat, tag: 'wooden_pier' });
+    // Casco curvo de barco de pesca atracado no cais
+    const boatGeo = track(new THREE.CapsuleGeometry(1.55, 5.2, 8, 14));
+    boatGeo.rotateX(Math.PI / 2);
+    const boat = new THREE.Mesh(boatGeo, getStdMat(0xe2e8f0, 0.55, 0.1));
+    boat.scale.set(1.0, 0.62, 1.0);
+    boat.position.set(51, 0.48, 2);
+    group.add(boat);
+    const cabin = new THREE.Mesh(getBoxGeo(1.7, 1.3, 2.0), getStdMat(0x0369a1, 0.45, 0.15));
+    cabin.position.set(51, 1.35, 1.2);
+    group.add(cabin);
+
+    // Forte Medieval no Bomb Site A (oeste) com muralhas, torreão cilíndrico & canhão!
+    const bastionTower = new THREE.Mesh(track(new THREE.CylinderGeometry(4.4, 4.7, 6.2, 20)), wallMat);
+    bastionTower.position.set(-42, 3.1, -18);
+    bastionTower.castShadow = true;
+    group.add(bastionTower);
+    meshObstacles.push(bastionTower);
+    colliders.push({
+      minX: -46.7, maxX: -37.3, minY: 0, maxY: 6.2, minZ: -22.7, maxZ: -13.3,
+      cx: -42, cz: -18, halfW: 4.7, halfD: 4.7, rotY: 0, cos: 1, sin: 0, tag: 'castle_tower',
+    });
+    registerCoverAround(-42, -18, 5.8, 5.8, -42, -18);
+    // Canhão histórico apontado para o pátio A
+    const cannonBarrel = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.34, 2.5, 14)), metalMat);
+    cannonBarrel.rotation.x = Math.PI / 2 - 0.14;
+    cannonBarrel.position.set(-34, 1.15, -14);
+    group.add(cannonBarrel);
+    addBox({ x: -34, y: 0, z: -14, w: 1.5, h: 0.9, d: 1.8, mat: crateMat, addCover: true, tag: 'cannon_carriage' });
+
+    // Mansão Branca & Azul Mediterrânea no Meio + Fortaleza CT
+    addComplexBuilding({ x: -4, z: -14, w: 14, d: 11, wallH: 4.0, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+    addComplexBuilding({ x: 26, z: 16, w: 13, d: 10.5, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    addBrickArchway({ x: -24, z: 8, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: false, wallMat, trimMat });
+    addBrickArchway({ x: 0, z: 20, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat, trimMat });
+
+    addSculptedHill({ x: -48, z: 26, rx: 9.0, rz: 10.0, height: 1.9, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
+    addSculptedHill({ x: 16, z: -30, rx: 8.0, rz: 7.5, height: 1.6, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
+    addLooseBricksCluster({ centers: [[-26, -6], [12, 22], [-18, 22]], countPerCenter: 20, color: 0xb5a88e, radius: 5.0, seed: 505 });
+
+    addRoundedCar({ x: -16, z: -2, bodyColor: 0xe2e8f0, variant: 'suv', rotateY: 0.25 });
+    addRoundedCar({ x: 16, z: 28, bodyColor: 0x0284c7, variant: 'pickup', rotateY: -0.45 });
+    addDumpster({ x: -26, z: 26, rotateY: 0.3, color: 0x334155 });
+
+    for (const [tx, tz] of [[-46, -38], [34, -38], [-46, 38], [34, 38], [10, 8]]) {
+      addDetailedTree({ x: tx, z: tz, style: 'palm', scale: 1.05 });
+    }
+    addMapDog({ x: -9.5, z: 6.5, rotateY: 0.7, coatColor: 0xe2e8f0, collarColor: 0x38bdf8 });
+    addMapDog({ x: 26, z: -2, rotateY: -1.6, coatColor: 0x94a3b8, collarColor: 0xef4444 });
+    addAmbientParticles({ color: 0xfef3c7, size: 0.16, count: 70, fallSpeed: 0.8, windX: 1.5, windZ: 0.6 });
+
+    bombSites.A.set(-36, 0, -4);
+    bombSites.B.set(34, 0, -2);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -38 },
+      a_entry: { x: -36, z: 36 }, a_lane: { x: -36, z: 14 }, site_a: { x: -36, z: -4 }, site_a_ct: { x: -36, z: -38 },
+      b_entry: { x: 34, z: 36 }, b_lane: { x: 34, z: 10 }, site_b: { x: 34, z: -2 }, site_b_ct: { x: 34, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 36, z + 4) < 12) return 'BASTIÃO A';
+      if (Math.hypot(x - 34, z + 2) < 12) return 'CAIS SITE B';
+      if (x > 36) return 'DOCAS MARINHAS';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return 'VILA COSTEIRA';
+    };
+  } else if (mapId === 'sakura_village') {
+    // =========================================================================
+    // 6. SAKURA — CS:GO Santuário Oriental (Lago Koi, Ponte Curva, Pagode & Torii)
+    // =========================================================================
+    atmosphere = {
+      sky: 0xbfe6fc, fog: 0xf5dbe9, fogDensity: 0.0038,
+      sunColor: 0xfff5f7, sunIntensity: 1.52, ambientColor: 0xa39bb0, ambientIntensity: 0.88,
     };
     const gardenStone = track(makeMapTexture('bricks', '#b8c7b0', '#8fa186', '#56634e'));
-    gardenStone.repeat.set(28, 28);
+    gardenStone.repeat.set(32, 32);
     const templePlaster = track(makeMapTexture('stone_wall', '#e8e2dc', '#c7bfb5', '#786e65'));
     templePlaster.repeat.set(4, 2);
-    const cedarBrick = track(makeMapTexture('bricks', '#a6534b', '#803932', '#421915'));
-    cedarBrick.repeat.set(4, 2);
+    const cedarWood = track(makeMapTexture('wood_planks', '#8a4c32', '#4f2717'));
+    cedarWood.repeat.set(4, 2);
     const tiles = track(makeMapTexture('roof_tiles', '#991b1b', '#7f1d1d', '#3b0707'));
     tiles.repeat.set(4, 4);
-    const wood = track(makeMapTexture('crate_wood', '#8a5630', '#4d2c15'));
 
     groundMat = track(new THREE.MeshStandardMaterial({ map: gardenStone, roughness: 0.86 }));
     wallMat = track(new THREE.MeshStandardMaterial({ map: templePlaster, roughness: 0.8 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: cedarBrick, roughness: 0.78 }));
+    altWallMat = track(new THREE.MeshStandardMaterial({ map: cedarWood, roughness: 0.78 }));
     roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.7 }));
     trimMat = track(new THREE.MeshStandardMaterial({ color: 0x6b281e, roughness: 0.65 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.72 }));
+    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#8a5630', '#4d2c15')), roughness: 0.72 }));
     metalMat = track(new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.55, roughness: 0.45 }));
+    const mossHillMat = getStdMat(0x7ca16b, 0.90, 0.02);
+    const zenRockMat = getStdMat(0x78716c, 0.86, 0.04);
+    const koiWaterMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.16, metalness: 0.25 }));
+
+    makeGround(groundMat);
+    addNaturalPerimeter(mossHillMat, 'trees', 'sakura', zenRockMat);
+
+    // Lago Koi ornamental atravessado por ponte arqueada vermelha de madeira no Meio!
+    const pond = new THREE.Mesh(track(new THREE.CylinderGeometry(8.5, 8.5, 0.06, 28)), koiWaterMat);
+    pond.position.set(0, 0.03, 6);
+    group.add(pond);
+    // Ponte vermelha elevada cruzando o lago no Meio
+    addBox({ x: 0, y: 1.0, z: 6, w: 4.4, h: 0.30, d: 10.0, mat: altWallMat, tag: 'koi_bridge' });
+    addRamp({ x: 0, z: 13.0, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '-z', mat: altWallMat, railMat: trimMat, stepCount: 8 });
+    addRamp({ x: 0, z: -1.0, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '+z', mat: altWallMat, railMat: trimMat, stepCount: 8 });
+
+    // Pagode Japonês de 2 andares no Site A (oeste)
+    addComplexBuilding({ x: -35, z: -18, w: 13.5, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
+    // Telhado curvo de pagode acima do deck A
+    const pagodaCap = new THREE.Mesh(track(new THREE.ConeGeometry(9.8, 2.8, 4)), roofMat);
+    pagodaCap.rotation.y = Math.PI / 4;
+    pagodaCap.position.set(-35, 7.8, -18);
+    group.add(pagodaCap);
+
+    // Casa de Chá & Dojo no Site B (leste)
+    addComplexBuilding({ x: 35, z: 16, w: 13.5, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    // Pavilhão Norte (CT)
+    addComplexBuilding({ x: 0, z: -26, w: 14, d: 10, wallH: 3.8, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+
+    // 3 Portais Torii em ângulos marcantes
+    addToriiGate(0, 26, 9.0, 5.6, 0);
+    addToriiGate(-35, 10, 7.8, 5.2, 0);
+    addToriiGate(35, -12, 7.8, 5.2, 0);
+
+    addSculptedHill({ x: -49, z: 22, rx: 9.0, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
+    addSculptedHill({ x: 49, z: -22, rx: 9.0, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
+    addBrickMasonryWall({ x: -18, z: 16, length: 8.5, height: 2.4, alongX: true, wallMat, capMat: trimMat, broken: true });
+    addLooseBricksCluster({ centers: [[-18, 16], [18, -22], [24, 18]], countPerCenter: 18, color: 0xa19991, radius: 4.5, seed: 606 });
+
+    for (const [tx, tz, sc] of [
+      [-18, -22, 1.1], [18, 24, 1.05], [-46, -34, 1.18], [46, -34, 1.18], [-46, 36, 1.12], [46, 36, 1.12], [-24, 34, 1.0],
+    ]) {
+      addDetailedTree({ x: tx, z: tz, style: 'sakura', scale: sc });
+    }
+
+    addRoundedCar({ x: -18, z: -2, bodyColor: 0xf8fafc, variant: 'sedan', rotateY: 0.3 });
+    addRoundedCar({ x: 18, z: 34, bodyColor: 0xbe123c, variant: 'sedan', rotateY: -0.4 });
+    addDumpster({ x: -25, z: -32, rotateY: 0.2, color: 0x27272a });
+
+    addMapDog({ x: 10.5, z: 18, rotateY: -0.5, coatColor: 0xd97706, collarColor: 0xdc2626 });
+    addMapDog({ x: -24, z: 4, rotateY: 1.1, coatColor: 0xfef3c7, collarColor: 0xf43f5e });
+    addScatteredStones({ x: -12, z: 24, count: 8, radius: 5.5, mat: zenRockMat, seed: 601 });
+    addAmbientParticles({ color: 0xf9a8d4, size: 0.24, count: 115, fallSpeed: 1.25, windX: 0.95, windZ: 0.55 });
+
+    bombSites.A.set(-35, 0, -2);
+    bombSites.B.set(35, 0, 2);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -38 },
+      a_entry: { x: -35, z: 34 }, a_lane: { x: -35, z: 14 }, site_a: { x: -35, z: -2 }, site_a_ct: { x: -35, z: -38 },
+      b_entry: { x: 35, z: 36 }, b_lane: { x: 35, z: 4 }, site_b: { x: 35, z: 2 }, site_b_ct: { x: 35, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 35, z + 2) < 11) return 'PAGODE SITE A';
+      if (Math.hypot(x - 35, z - 2) < 11) return 'DOJO SITE B';
+      if (Math.hypot(x, z - 6) < 10) return 'PONTE LAGO KOI';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return 'JARDIM SAKURA';
+    };
   } else {
-    // training_yard & overpass_city
+    // =========================================================================
+    // 7. TRAINING YARD — Killhouse CQB de Tijolos & Estande de Tiro AWM
+    // =========================================================================
     atmosphere = {
-      sky: 0xa6c8eb,
-      fog: 0xb8d4f0,
-      fogDensity: 0.0045,
-      sunColor: 0xffffff,
-      sunIntensity: 1.55,
-      ambientColor: 0x6b7c8c,
-      ambientIntensity: 0.85,
+      sky: 0xa6c8eb, fog: 0xb8d4f0, fogDensity: 0.0040,
+      sunColor: 0xffffff, sunIntensity: 1.55, ambientColor: 0x6b7c8c, ambientIntensity: 0.86,
     };
     const asphalt = track(makeMapTexture('road_asphalt', '#3f4348', '#2b2e33'));
-    asphalt.repeat.set(28, 28);
+    asphalt.repeat.set(32, 32);
     const urbanBrick = track(makeMapTexture('bricks', '#9c5243', '#7a3c30', '#3d1c16'));
     urbanBrick.repeat.set(4, 2);
     const concreteWall = track(makeMapTexture('stone_wall', '#9fa5ab', '#7d838a', '#494d52'));
     concreteWall.repeat.set(4, 2);
-    const wood = track(makeMapTexture('crate_wood', '#a37644', '#634422'));
 
     groundMat = track(new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.85 }));
     wallMat = track(new THREE.MeshStandardMaterial({ map: urbanBrick, roughness: 0.8 }));
     altWallMat = track(new THREE.MeshStandardMaterial({ map: concreteWall, roughness: 0.78 }));
     roofMat = track(new THREE.MeshStandardMaterial({ color: 0x5c636a, roughness: 0.8 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: mapId === 'training_yard' ? 0xeab308 : 0xd97724, roughness: 0.5 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.75 }));
+    trimMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5 }));
+    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#a37644', '#634422')), roughness: 0.75 }));
     metalMat = track(new THREE.MeshStandardMaterial({ color: 0x37474f, metalness: 0.65, roughness: 0.4 }));
-  }
+    const parkGrassMat = getStdMat(0x4b773c, 0.90, 0.02);
+    const rockMat = getStdMat(0x64748b, 0.86, 0.06);
 
-  // Terreno grande (116m x 116m)
-  const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(116, 116)), groundMat);
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  group.add(ground);
-  meshObstacles.push(ground);
+    makeGround(groundMat);
+    addNaturalPerimeter(parkGrassMat, 'trees', 'oak', rockMat);
 
-  // Limites externos retangulares (-57..+57)
-  addBox({ x: 0, y: 0, z: -57, w: 116, h: 7.5, d: 2, mat: wallMat, walkable: false, tag: 'outer_north' });
-  addBox({ x: 0, y: 0, z: 57, w: 116, h: 7.5, d: 2, mat: wallMat, walkable: false, tag: 'outer_south' });
-  addBox({ x: -57, y: 0, z: 0, w: 2, h: 7.5, d: 116, mat: altWallMat, walkable: false, tag: 'outer_west' });
-  addBox({ x: 57, y: 0, z: 0, w: 2, h: 7.5, d: 116, mat: altWallMat, walkable: false, tag: 'outer_east' });
+    addSculptedHill({ x: -50, z: 22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 50, z: -22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
 
-  // =========================================================================
-  // 1. CASAS ENTRÁVEIS COM VARANDAS E TELHADOS ACESSÍVEIS (3 PONTOS DO MAPA)
-  // =========================================================================
-  // Casa Central / Varanda do Meio (com abertura para a passarela do lado direito)
-  addEnterableHouse({
-    x: 0,
-    z: -4,
-    w: 12,
-    d: 10,
-    wallH: 3.7,
-    wallMat,
-    roofMat,
-    trimMat,
-    rampSide: 'back',
-    catwalkRight: true,
-  });
+    // Killhouse CQB Principal + Passarela de Observação
+    addComplexBuilding({ x: 0, z: -6, w: 15, d: 11, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side', catwalkSide: 'right' });
+    addBox({ x: 15.5, y: 3.9, z: -6, w: 15, h: 0.35, d: 3.2, mat: roofMat, tag: 'range_catwalk' });
+    addRamp({ x: 23, z: -0.5, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.25, direction: '-z', mat: trimMat, railMat: trimMat, stepCount: 15 });
 
-  // Casa do Bombsite A (lado esquerdo — entrada dupla, janelas e laje sniper)
-  addEnterableHouse({
-    x: -31,
-    z: -16,
-    w: 13,
-    d: 11,
-    wallH: 3.8,
-    wallMat: altWallMat,
-    roofMat,
-    trimMat,
-    rampSide: 'left',
-  });
+    // Garagem Tática A & Shoothouse B
+    addComplexBuilding({ x: -36, z: -18, w: 14, d: 11, wallH: 3.8, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
+    addComplexBuilding({ x: 36, z: 16, w: 14, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right' });
 
-  // Casa / Galpão do Bombsite B (lado direito — rampa direita para o telhado)
-  addEnterableHouse({
-    x: 31,
-    z: 12,
-    w: 13,
-    d: 11,
-    wallH: 3.8,
-    wallMat: altWallMat,
-    roofMat,
-    trimMat,
-    rampSide: 'right',
-  });
+    addBrickMasonryWall({ x: -18, z: 18, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat, broken: true });
+    addBrickMasonryWall({ x: 18, z: -24, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat });
+    addLooseBricksCluster({ centers: [[-18, 18], [18, -24], [0, 14]], countPerCenter: 20, color: 0x9c5243, radius: 5.0, seed: 707 });
 
-  // Passarela elevada ligando o telhado da Casa Central ao lado B + rampa livre na extremidade direita
-  addBox({ x: 14.5, y: 3.7, z: -4, w: 17, h: 0.35, d: 3.2, mat: roofMat, tag: 'catwalk_bridge' });
-  addBox({ x: 13.7, y: 4.05, z: -2.55, w: 15.4, h: 0.85, d: 0.25, mat: trimMat, walkable: false, tag: 'catwalk_rail' });
-  addBox({ x: 14.5, y: 4.05, z: -5.45, w: 17, h: 0.85, d: 0.25, mat: trimMat, walkable: false, tag: 'catwalk_rail' });
-  addRamp({ x: 23, z: 1.4, width: 2.8, length: 7.7, yStart: 0, yEnd: 4.05, direction: '-z', mat: trimMat, stepCount: 16 });
+    addRoundedCar({ x: -16, z: -4, bodyColor: 0x2563eb, variant: 'suv', rotateY: 0.25 });
+    addRoundedCar({ x: 16, z: 26, bodyColor: 0xdc2626, variant: 'sedan', rotateY: -0.45 });
+    addRoundedCar({ x: -32, z: 30, bodyColor: 0xf59e0b, variant: 'pickup', rotateY: 1.3 });
+    addDumpster({ x: -10, z: 24, rotateY: 0.1, color: 0x166534 });
+    addDumpster({ x: 26, z: -26, rotateY: 1.5, color: 0x1e3a8a });
 
-  // =========================================================================
-  // 2. PAREDES QUEBRADAS / RUÍNAS E VIELAS DE FLANCO
-  // =========================================================================
-  addBrokenWall({ x: -16, z: 16, length: 9, maxHeight: 3.6, alongX: true, wallMat, rubbleMat: trimMat });
-  addBrokenWall({ x: 17, z: -22, length: 9, maxHeight: 3.6, alongX: true, wallMat, rubbleMat: trimMat });
-  addBrokenWall({ x: -20, z: -34, length: 8, maxHeight: 3.3, alongX: false, wallMat: altWallMat, rubbleMat: trimMat });
-  addBrokenWall({ x: 20, z: 34, length: 8, maxHeight: 3.3, alongX: false, wallMat: altWallMat, rubbleMat: trimMat });
-
-  // =========================================================================
-  // 3. CARROS ESTACIONADOS E COBERTURAS DE RUA
-  // =========================================================================
-  addTacticalCar({ x: -14, z: -4, bodyColor: 0xb71c1c, rotateY: 0.25 });
-  addTacticalCar({ x: 14, z: 24, bodyColor: 0x1565c0, rotateY: -0.45 });
-  addTacticalCar({ x: -28, z: 26, bodyColor: 0xe65100, rotateY: 1.35 });
-  addTacticalCar({ x: 32, z: -28, bodyColor: 0x37474f, rotateY: -1.15 });
-
-  // =========================================================================
-  // 4. CAIXOTES EMPILHADOS SUBÍVEIS NOS BOMBSITES A E B
-  // =========================================================================
-  addBox({ x: -34, y: 0, z: 4, w: 2.1, h: 1.5, d: 2.1, mat: crateMat, addCover: true, tag: 'crate_step' });
-  addBox({ x: -34, y: 0, z: 6.3, w: 2.1, h: 2.6, d: 2.1, mat: crateMat, addCover: true, tag: 'crate_high' });
-  addBox({ x: -24, y: 0, z: -4, w: 1.9, h: 1.5, d: 1.9, mat: crateMat, addCover: true, tag: 'crate_cover' });
-
-  addBox({ x: 34, y: 0, z: -8, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true, tag: 'crate_step' });
-  addBox({ x: 36.4, y: 0, z: -8, w: 2.2, h: 2.6, d: 2.2, mat: crateMat, addCover: true, tag: 'crate_high' });
-  addBox({ x: 24, y: 0, z: -14, w: 2.0, h: 1.5, d: 2.0, mat: crateMat, addCover: true, tag: 'crate_cover' });
-
-  // =========================================================================
-  // 5. ELEMENTOS EXCLUSIVOS DE CADA MAPA E MODO
-  // =========================================================================
-  if (mapId === 'dust_mirage') {
-    addBox({ x: -42, y: 0, z: 4, w: 0.35, h: 3.6, d: 2.4, mat: metalMat, addCover: true, tag: 'dust_door' });
-    addBox({ x: -37.2, y: 0, z: 4, w: 0.35, h: 3.6, d: 2.4, mat: metalMat, addCover: true, tag: 'dust_door' });
-    for (const [tx, tz] of [[-46, -44], [46, -44], [-46, 44], [46, 44]]) {
-      const tower = new THREE.Mesh(track(new THREE.CylinderGeometry(1.8, 2.1, 10, 16)), altWallMat);
-      tower.position.set(tx, 5, tz);
-      tower.castShadow = true;
-      tower.receiveShadow = true;
-      group.add(tower);
-      meshObstacles.push(tower);
-      colliders.push({
-        minX: tx - 2.1, maxX: tx + 2.1, minY: 0, maxY: 10, minZ: tz - 2.1, maxZ: tz + 2.1,
-        cx: tx, cz: tz, halfW: 2.1, halfD: 2.1, rotY: 0, cos: 1, sin: 0, tag: 'tower',
-      });
-      const dome = new THREE.Mesh(track(new THREE.SphereGeometry(2.0, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)), metalMat);
-      dome.position.set(tx, 10, tz);
-      group.add(dome);
-    }
-  } else if (mapId === 'inferno_town') {
-    const fountain = new THREE.Mesh(track(new THREE.CylinderGeometry(2.8, 3.0, 0.9, 22)), altWallMat);
-    fountain.position.set(0, 0.45, 22);
-    fountain.castShadow = true;
-    fountain.receiveShadow = true;
-    group.add(fountain);
-    meshObstacles.push(fountain);
-    colliders.push({
-      minX: -2.9, maxX: 2.9, minY: 0, maxY: 0.92, minZ: 19.1, maxZ: 24.9,
-      cx: 0, cz: 22, halfW: 2.9, halfD: 2.9, rotY: 0, cos: 1, sin: 0, tag: 'fountain',
-    });
-    walkableSurfaces.push({ minX: -2.8, maxX: 2.8, minZ: 19.2, maxZ: 24.8, topY: 0.9 });
-    registerCoverAround(0, 22, 3.8, 3.8, 0, 22);
-
-    const water = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(2.5, 2.5, 0.12, 22)),
-      track(new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.15, metalness: 0.3 }))
-    );
-    water.position.set(0, 0.88, 22);
-    group.add(water);
-  } else if (mapId === 'nuke_yard') {
-    addBox({ x: -12, y: 0, z: -38, w: 7.5, h: 2.9, d: 2.8, mat: altWallMat, addCover: true, tag: 'container_blue' });
-    addBox({ x: -12, y: 2.9, z: -38, w: 7.5, h: 2.9, d: 2.8, mat: crateMat, tag: 'container_red_top' });
-    addBox({ x: 12, y: 0, z: 38, w: 7.5, h: 2.9, d: 2.8, mat: crateMat, addCover: true, tag: 'container_red' });
-  } else if (mapId === 'zone9_lab') {
-    const reactor = new THREE.Mesh(track(new THREE.CylinderGeometry(2.5, 2.7, 6.0, 22)), metalMat);
-    reactor.position.set(0, 3.0, 22);
-    reactor.castShadow = true;
-    reactor.receiveShadow = true;
-    group.add(reactor);
-    meshObstacles.push(reactor);
-    colliders.push({
-      minX: -2.7, maxX: 2.7, minY: 0, maxY: 6.0, minZ: 19.3, maxZ: 24.7,
-      cx: 0, cz: 22, halfW: 2.7, halfD: 2.7, rotY: 0, cos: 1, sin: 0, tag: 'reactor',
-    });
-    registerCoverAround(0, 22, 3.6, 3.6, 0, 22);
-
-    const glowRing = new THREE.Mesh(
-      track(new THREE.TorusGeometry(2.85, 0.18, 10, 28)),
-      track(new THREE.MeshBasicMaterial({ color: 0xaeea00 }))
-    );
-    glowRing.rotation.x = Math.PI / 2;
-    glowRing.position.set(0, 2.5, 22);
-    group.add(glowRing);
-
-    addBox({ x: -14, y: 0, z: -36, w: 6.8, h: 2.7, d: 2.6, mat: altWallMat, addCover: true, tag: 'container_lab' });
-    addBox({ x: 14, y: 0, z: 36, w: 6.8, h: 2.7, d: 2.6, mat: altWallMat, addCover: true, tag: 'container_lab' });
-  } else if (mapId === 'breeze_arctic') {
-    const iceMat = track(new THREE.MeshStandardMaterial({ color: 0xbfe0f5, roughness: 0.38, metalness: 0.12 }));
-    for (const [px, pz] of [[-12, 24], [12, 24], [-14, -28], [14, -28]]) {
-      addBox({ x: px, y: 0, z: pz, w: 2.2, h: 6.0, d: 2.2, mat: wallMat, addCover: true, tag: 'ruin_pillar' });
-    }
-    addBox({ x: 0, y: 0, z: 22, w: 4.2, h: 1.45, d: 2.0, mat: iceMat, addCover: true, tag: 'glacier_cover' });
-  } else if (mapId === 'sakura_village') {
-    addToriiGate(0, 20, 8.6, 5.4);
-    addToriiGate(-31, 6, 7.6, 5.0);
-    addToriiGate(31, -12, 7.6, 5.0);
-    const trunkMat = track(new THREE.MeshStandardMaterial({ color: 0x5c3d24, roughness: 0.9 }));
-    const blossomMat = track(new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.78 }));
     for (const [tx, tz] of [[-44, -36], [44, -36], [-44, 36], [44, 36]]) {
-      const trunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.46, 4.2, 10)), trunkMat);
-      trunk.position.set(tx, 2.1, tz);
-      trunk.castShadow = true;
-      group.add(trunk);
-      meshObstacles.push(trunk);
-      const crown = new THREE.Mesh(track(new THREE.SphereGeometry(2.6, 12, 10)), blossomMat);
-      crown.scale.set(1.25, 0.72, 1.25);
-      crown.position.set(tx, 4.9, tz);
-      crown.castShadow = true;
-      group.add(crown);
-      colliders.push({
-        minX: tx - 0.6, maxX: tx + 0.6, minY: 0, maxY: 5.0, minZ: tz - 0.6, maxZ: tz + 0.6,
-        cx: tx, cz: tz, halfW: 0.6, halfD: 0.6, rotY: 0, cos: 1, sin: 0, tag: 'sakura_tree',
-      });
+      addDetailedTree({ x: tx, z: tz, style: 'oak', scale: 1.05 });
     }
-  } else if (mapId === 'training_yard') {
-    addBox({ x: -12, y: 0, z: -38, w: 6.5, h: 2.6, d: 2.4, mat: trimMat, addCover: true, tag: 'training_container' });
-    addShootingTarget(-8, -28, 0);
-    addShootingTarget(0, -32, 0);
-    addShootingTarget(8, -28, 0);
-    addShootingTarget(-31, -30, 0.25);
-    addShootingTarget(31, -30, -0.25);
-    addShootingTarget(-40, 14, 0);
-  } else {
-    // overpass_city: pilares de viaduto elevado cruzando o fundo do mapa
-    for (const px of [-36, -12, 12, 36]) {
-      addBox({ x: px, y: 0, z: -44, w: 2.6, h: 9.5, d: 2.6, mat: altWallMat, addCover: true, tag: 'viaduct_pillar' });
-    }
-    addBox({ x: 0, y: 8.5, z: -44, w: 112, h: 1.4, d: 6.5, mat: altWallMat, solid: false, tag: 'overpass_deck' });
+    addBox({ x: -38, y: 0, z: 4, w: 2.1, h: 1.5, d: 2.1, mat: crateMat, addCover: true });
+    addBox({ x: 38, y: 0, z: -8, w: 2.1, h: 1.5, d: 2.1, mat: crateMat, addCover: true });
+
+    // Estande de alvos de precisão (curto, médio e longo alcance!)
+    addShootingTarget(-10, -30, 0);
+    addShootingTarget(0, -34, 0);
+    addShootingTarget(10, -30, 0);
+    addShootingTarget(-36, -34, 0.25);
+    addShootingTarget(36, -34, -0.25);
+    addShootingTarget(-46, 14, 0);
+
+    addMapDog({ x: 8.5, z: 16.0, rotateY: -0.6, coatColor: 0x78350f, collarColor: 0xeab308 });
+    addAmbientParticles({ color: 0x86efac, size: 0.20, count: 80, fallSpeed: 1.3, windX: 0.85, windZ: 0.45 });
+
+    bombSites.A.set(-36, 0, -4);
+    bombSites.B.set(36, 0, -4);
+    waypoints = {
+      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 8 }, ct_mid: { x: 0, z: -38 },
+      a_entry: { x: -36, z: 36 }, a_lane: { x: -36, z: 14 }, site_a: { x: -36, z: -4 }, site_a_ct: { x: -36, z: -38 },
+      b_entry: { x: 36, z: 36 }, b_lane: { x: 36, z: 10 }, site_b: { x: 36, z: -4 }, site_b_ct: { x: 36, z: -38 },
+    };
+    customZoneName = (x, z) => {
+      if (Math.hypot(x + 36, z + 4) < 11) return 'GARAGEM A';
+      if (Math.hypot(x - 36, z + 4) < 11) return 'SHOOTHOUSE B';
+      if (Math.abs(x) < 10 && Math.abs(z + 6) < 8) return 'KILLHOUSE';
+      if (z < -26) return 'ESTANDE AWM';
+      if (z > 38) return 'BASE TR';
+      return 'PARQUE TÁTICO';
+    };
   }
 
   if (gameMode === 'training' && mapId !== 'training_yard') {
-    addShootingTarget(-8, -28, 0);
-    addShootingTarget(0, -32, 0);
-    addShootingTarget(8, -28, 0);
-    addShootingTarget(-31, -30, 0.25);
-    addShootingTarget(31, -30, -0.25);
+    addShootingTarget(-10, -30, 0);
+    addShootingTarget(0, -34, 0);
+    addShootingTarget(10, -30, 0);
+    addShootingTarget(-36, -34, 0.25);
+    addShootingTarget(36, -34, -0.25);
   }
 
-  // Modo Wingman 2v2 bloqueia acesso ao lado B para concentrar combate em Meio e Site A
   if (gameMode === 'wingman') {
-    addBox({ x: 22, y: 0, z: 10, w: 2.2, h: 3.4, d: 10.0, mat: trimMat, walkable: false, tag: 'wingman_block' });
-    addBox({ x: 18, y: 0, z: -22, w: 12.0, h: 3.4, d: 2.2, mat: trimMat, walkable: false, tag: 'wingman_block' });
+    addBox({ x: 24, y: 0, z: 12, w: 2.2, h: 3.4, d: 10.0, mat: trimMat, walkable: false, tag: 'wingman_block' });
+    addBox({ x: 20, y: 0, z: -24, w: 12.0, h: 3.4, d: 2.2, mat: trimMat, walkable: false, tag: 'wingman_block' });
   }
 
-  /**
-   * Calcula a altura exata do piso (chão, rampa, caixa, carro ou telhado) na posição (x, z),
-   * permitindo que jogador e bots subam escadas, carros e telhados de verdade.
-   */
   function getGroundHeightAt(x, z, currentY = 0) {
-    let bestY = 0;
+    let bestY = evalHillHeight(x, z);
 
-    // 1. Rampas / escadas contínuas
     for (let i = 0; i < ramps.length; i++) {
       const r = ramps[i];
       if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) {
@@ -1129,7 +2192,6 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       }
     }
 
-    // 2. Lajes, telhados, passarelas, caixotes e teto de carros (incluindo OBB rotacionado)
     for (let i = 0; i < walkableSurfaces.length; i++) {
       const s = walkableSurfaces[i];
       if (s.topY > currentY + 0.65 || s.topY <= bestY) continue;
@@ -1149,44 +2211,39 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     return bestY;
   }
 
-  // 10 spawns desobstruídos por time nas bases CT e TR (z = ±47..-51)
+  // 10 spawns desobstruídos nas bases CT (z ~ -54..-58) e TR (z ~ +54..+58)
   const spawnPoints = {
     ct: [
-      new THREE.Vector3(-22, 0, -47.5),
-      new THREE.Vector3(-11, 0, -49.5),
-      new THREE.Vector3(0, 0, -50.0),
-      new THREE.Vector3(11, 0, -49.5),
-      new THREE.Vector3(22, 0, -47.5),
-      new THREE.Vector3(-22, 0, -51.5),
-      new THREE.Vector3(-11, 0, -52.5),
-      new THREE.Vector3(0, 0, -52.5),
-      new THREE.Vector3(11, 0, -52.5),
-      new THREE.Vector3(22, 0, -51.5),
+      new THREE.Vector3(-24, 0, -54.0),
+      new THREE.Vector3(-12, 0, -55.5),
+      new THREE.Vector3(0, 0, -56.0),
+      new THREE.Vector3(12, 0, -55.5),
+      new THREE.Vector3(24, 0, -54.0),
+      new THREE.Vector3(-24, 0, -58.0),
+      new THREE.Vector3(-12, 0, -58.5),
+      new THREE.Vector3(0, 0, -58.5),
+      new THREE.Vector3(12, 0, -58.5),
+      new THREE.Vector3(24, 0, -58.0),
     ],
     tr: [
-      new THREE.Vector3(-22, 0, 47.5),
-      new THREE.Vector3(-11, 0, 49.5),
-      new THREE.Vector3(0, 0, 50.0),
-      new THREE.Vector3(11, 0, 49.5),
-      new THREE.Vector3(22, 0, 47.5),
-      new THREE.Vector3(-22, 0, 51.5),
-      new THREE.Vector3(-11, 0, 52.5),
-      new THREE.Vector3(0, 0, 52.5),
-      new THREE.Vector3(11, 0, 52.5),
-      new THREE.Vector3(22, 0, 51.5),
+      new THREE.Vector3(-24, 0, 54.0),
+      new THREE.Vector3(-12, 0, 55.5),
+      new THREE.Vector3(0, 0, 56.0),
+      new THREE.Vector3(12, 0, 55.5),
+      new THREE.Vector3(24, 0, 54.0),
+      new THREE.Vector3(-24, 0, 58.0),
+      new THREE.Vector3(-12, 0, 58.5),
+      new THREE.Vector3(0, 0, 58.5),
+      new THREE.Vector3(12, 0, 58.5),
+      new THREE.Vector3(24, 0, 58.0),
     ],
-  };
-
-  const bombSites = {
-    A: new THREE.Vector3(-31, 0, -2),
-    B: new THREE.Vector3(31, 0, -2),
   };
 
   const addSiteMarker = (id, x, z, radius, colorHex) => {
     const badgeTex = track(makeSiteBadgeTex(id, id === 'A' ? '#f59e0b' : '#38bdf8'));
     const y = getGroundHeightAt(x, z, 2) + 0.04;
     const decal = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(4.2, 4.2)),
+      track(new THREE.PlaneGeometry(4.4, 4.4)),
       track(new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, opacity: 0.92, depthWrite: false }))
     );
     decal.rotation.x = -Math.PI / 2;
@@ -1203,15 +2260,44 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   };
 
   if (gameMode === 'defuse') {
-    addSiteMarker('A', bombSites.A.x, bombSites.A.z, 5.8, 0xf59e0b);
-    addSiteMarker('B', bombSites.B.x, bombSites.B.z, 5.8, 0x38bdf8);
+    addSiteMarker('A', bombSites.A.x, bombSites.A.z, 6.0, 0xf59e0b);
+    addSiteMarker('B', bombSites.B.x, bombSites.B.z, 6.0, 0x38bdf8);
   } else if (gameMode === 'wingman') {
-    addSiteMarker('A', bombSites.A.x, bombSites.A.z, 5.8, 0xf59e0b);
+    addSiteMarker('A', bombSites.A.x, bombSites.A.z, 6.0, 0xf59e0b);
+  }
+
+  function updateAmbient(dt) {
+    if (!dt || dt <= 0) return;
+    const step = Math.min(dt, 0.05);
+    for (let i = 0; i < animatedDogs.length; i++) {
+      const d = animatedDogs[i];
+      d.phase += step * 5.2;
+      d.tailPivot.rotation.z = Math.sin(d.phase * 1.4) * 0.42;
+      d.headGroup.rotation.y = Math.sin(d.phase * 0.35) * 0.18;
+    }
+    for (let p = 0; p < particleSystems.length; p++) {
+      const ps = particleSystems[p];
+      ps.time += step;
+      const arr = ps.geo.attributes.position.array;
+      for (let i = 0; i < ps.count; i++) {
+        const idx = i * 3;
+        arr[idx] += (ps.windX + Math.sin(ps.time + ps.phases[i]) * 0.65) * step;
+        arr[idx + 1] -= ps.fallSpeed * step;
+        arr[idx + 2] += (ps.windZ + Math.cos(ps.time * 0.8 + ps.phases[i]) * 0.45) * step;
+        if (arr[idx + 1] < 0.15) {
+          arr[idx + 1] = 14.5 + (i % 5) * 0.4;
+          arr[idx] = ((arr[idx] + 58) % 116) - 58;
+          arr[idx + 2] = ((arr[idx + 2] + 58) % 116) - 58;
+        }
+      }
+      ps.geo.attributes.position.needsUpdate = true;
+    }
   }
 
   return {
     group,
     mapId,
+    halfExtent,
     colliders,
     meshObstacles,
     ramps,
@@ -1222,7 +2308,10 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     getGroundHeight: getGroundHeightAt,
     spawnPoints,
     bombSites,
+    waypoints,
+    customZoneName,
     atmosphere,
+    updateAmbient,
     dispose() {
       for (const d of disposables) {
         if (d && typeof d.dispose === 'function') d.dispose();
@@ -1231,14 +2320,12 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   };
 }
 
-/**
- * Monta o mapa 116m x 116m na cena, aplica atmosfera/luz, gera NavMesh e expõe o contrato completo da partida.
- */
 export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   const csMap = buildCSStyleMap(mapId, gameMode);
   const {
     group,
     mapId: resolvedKey,
+    halfExtent,
     colliders,
     meshObstacles,
     ramps,
@@ -1248,7 +2335,10 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     getGroundHeightAt,
     spawnPoints,
     bombSites,
+    waypoints,
+    customZoneName,
     atmosphere,
+    updateAmbient,
   } = csMap;
 
   scene.add(group);
@@ -1264,15 +2354,15 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   group.add(hemi);
 
   const sun = new THREE.DirectionalLight(atmosphere.sunColor, atmosphere.sunIntensity);
-  sun.position.set(42, 76, -34);
+  sun.position.set(44, 82, -36);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 8;
-  sun.shadow.camera.far = 220;
-  sun.shadow.camera.left = -64;
-  sun.shadow.camera.right = 64;
-  sun.shadow.camera.top = 64;
-  sun.shadow.camera.bottom = -64;
+  sun.shadow.camera.far = 230;
+  sun.shadow.camera.left = -70;
+  sun.shadow.camera.right = 70;
+  sun.shadow.camera.top = 70;
+  sun.shadow.camera.bottom = -70;
   sun.shadow.bias = -0.0005;
   group.add(sun);
 
@@ -1282,27 +2372,10 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   };
 
   const sites = {
-    A: { id: 'A', name: 'Bomb Site A', x: bombSites.A.x, z: bombSites.A.z, radius: 5.8, color: 0xf59e0b },
-    B: { id: 'B', name: 'Bomb Site B', x: bombSites.B.x, z: bombSites.B.z, radius: 5.8, color: 0x38bdf8 },
+    A: { id: 'A', name: 'Bomb Site A', x: bombSites.A.x, z: bombSites.A.z, radius: 6.0, color: 0xf59e0b },
+    B: { id: 'B', name: 'Bomb Site B', x: bombSites.B.x, z: bombSites.B.z, radius: 6.0, color: 0x38bdf8 },
   };
 
-  const waypoints = {
-    t_mid: { x: 0, z: 30.0 },
-    mid_center: { x: 0, z: 7.0 },
-    ct_mid: { x: 0, z: -26.0 },
-    a_entry: { x: -31.0, z: 32.0 },
-    a_lane: { x: -31.0, z: 10.0 },
-    site_a: { x: sites.A.x, z: sites.A.z },
-    site_a_ct: { x: -31.0, z: -32.0 },
-    b_entry: { x: 31.0, z: 32.0 },
-    b_lane: { x: 31.0, z: 22.0 },
-    site_b: { x: sites.B.x, z: sites.B.z },
-    site_b_ct: { x: 31.0, z: -36.0 },
-  };
-
-  const halfExtent = 56;
-
-  // Filtrar pontos de cobertura válidos
   const validCoverSpots = [];
   const boundLim = halfExtent - 1.5;
   for (let i = 0; i < coverSpots.length; i++) {
@@ -1372,15 +2445,14 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     halfExtent,
     getGroundHeightAt,
     getGroundHeight: getGroundHeightAt,
+    updateAmbient,
     getZoneName(x, z) {
-      if (Math.hypot(x - sites.A.x, z - sites.A.z) < 10.5) return 'BOMB SITE A';
-      if (gameMode !== 'wingman' && Math.hypot(x - sites.B.x, z - sites.B.z) < 10.5) return 'BOMB SITE B';
-      if (Math.abs(x) < 6.5 && z >= -9.5 && z <= 1.5) return 'CASA CENTRAL';
-      if (x >= 5.5 && x <= 23.5 && z >= -6 && z <= -2) return 'PASSARELA';
-      if (z > 32) return 'BASE TR';
-      if (z < -32) return 'BASE CT';
-      if (Math.abs(x) <= 15) return 'MEIO';
-      return x < -15 ? 'ROTA A' : 'ROTA B';
+      if (customZoneName) return customZoneName(x, z);
+      if (Math.hypot(x - sites.A.x, z - sites.A.z) < 11) return 'BOMB SITE A';
+      if (gameMode !== 'wingman' && Math.hypot(x - sites.B.x, z - sites.B.z) < 11) return 'BOMB SITE B';
+      if (z > 38) return 'BASE TR';
+      if (z < -38) return 'BASE CT';
+      return Math.abs(x) <= 15 ? 'MEIO' : (x < -15 ? 'ROTA A' : 'ROTA B');
     },
     dispose() {
       scene.remove(group);
@@ -1391,7 +2463,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
 }
 
 // =========================================================================
-// ILLUSTRATIVE MAP PREVIEW RENDERER FOR LOBBY CARDS
+// ILLUSTRATIVE MAP PREVIEW RENDERER FOR LOBBY CARDS (UNIQUE PER MAP!)
 // =========================================================================
 export function renderMapPreviewCanvas(mapId, canvas) {
   if (!canvas) return;
@@ -1403,10 +2475,20 @@ export function renderMapPreviewCanvas(mapId, canvas) {
 
   const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.68);
   skyGrad.addColorStop(0, '#0f172a');
-  skyGrad.addColorStop(0.42, meta.sky);
+  skyGrad.addColorStop(0.45, meta.sky);
   skyGrad.addColorStop(1, meta.ground);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.66);
+  ctx.quadraticCurveTo(w * 0.28, h * 0.44, w * 0.56, h * 0.64);
+  ctx.quadraticCurveTo(w * 0.82, h * 0.48, w, h * 0.66);
+  ctx.lineTo(w, h);
+  ctx.lineTo(0, h);
+  ctx.closePath();
+  ctx.fill();
 
   const gGrad = ctx.createLinearGradient(0, h * 0.62, 0, h);
   gGrad.addColorStop(0, meta.ground);
@@ -1414,74 +2496,109 @@ export function renderMapPreviewCanvas(mapId, canvas) {
   ctx.fillStyle = gGrad;
   ctx.fillRect(0, h * 0.62, w, h * 0.38);
 
-  // Casa central + passarela + carro tático no preview
-  const houseColor =
-    mapKey === 'inferno_town' ? '#d9885b' :
-    mapKey === 'nuke_yard' ? '#cfd6de' :
-    mapKey === 'zone9_lab' ? '#4c5769' :
-    mapKey === 'breeze_arctic' ? '#c4d0de' :
-    mapKey === 'sakura_village' ? '#e8e2dc' :
-    mapKey === 'training_yard' ? '#9c5243' :
-    '#cfa870';
-
-  const roofColor =
-    mapKey === 'inferno_town' || mapKey === 'sakura_village' ? '#991b1b' :
-    mapKey === 'nuke_yard' ? '#455a64' :
-    mapKey === 'zone9_lab' ? '#84cc16' :
-    mapKey === 'breeze_arctic' ? '#38bdf8' :
-    '#7a5630';
-
-  // Casa principal esquerda
-  ctx.fillStyle = houseColor;
-  ctx.fillRect(w * 0.12, h * 0.28, w * 0.34, h * 0.44);
-  ctx.fillStyle = roofColor;
-  ctx.fillRect(w * 0.10, h * 0.25, w * 0.38, 7);
-  // Porta e janela
-  ctx.fillStyle = '#18181b';
-  ctx.fillRect(w * 0.26, h * 0.46, 16, h * 0.26);
-  ctx.fillRect(w * 0.16, h * 0.38, 12, 14);
-
-  // Passarela elevada
-  ctx.fillStyle = roofColor;
-  ctx.fillRect(w * 0.46, h * 0.32, w * 0.26, 6);
-
-  // Casa direita / Alvos / Torii
-  if (mapKey === 'training_yard') {
-    for (const tx of [0.66, 0.80, 0.90]) {
+  if (mapKey === 'nuke_yard') {
+    // Silos gêmeos + vagão de trem
+    ctx.fillStyle = '#cfd6de';
+    ctx.fillRect(w * 0.14, h * 0.22, w * 0.14, h * 0.48);
+    ctx.fillRect(w * 0.34, h * 0.22, w * 0.14, h * 0.48);
+    ctx.fillStyle = '#455a64';
+    ctx.fillRect(w * 0.12, h * 0.36, w * 0.42, 6);
+    ctx.fillStyle = '#a32626';
+    ctx.beginPath();
+    ctx.roundRect(w * 0.62, h * 0.46, w * 0.30, h * 0.24, 4);
+    ctx.fill();
+  } else if (mapKey === 'inferno_town') {
+    // Vila terracota + fonte toscana + ciprestes
+    ctx.fillStyle = '#c96f49';
+    ctx.fillRect(w * 0.10, h * 0.26, w * 0.30, h * 0.46);
+    ctx.fillStyle = '#9e3626';
+    ctx.fillRect(w * 0.08, h * 0.23, w * 0.34, 7);
+    ctx.fillStyle = '#e3cfa8';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.66, h * 0.68, 28, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2980b9';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.66, h * 0.65, 22, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#285430';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.88, h * 0.46, 10, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (mapKey === 'zone9_lab') {
+    // Viaduto elevado + núcleo verde + guindaste amarelo
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(w * 0.04, h * 0.42, w * 0.92, 10);
+    ctx.fillRect(w * 0.20, h * 0.48, 12, h * 0.24);
+    ctx.fillRect(w * 0.72, h * 0.48, 12, h * 0.24);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(w * 0.42, h * 0.24, 24, h * 0.42);
+    ctx.fillStyle = '#aeea00';
+    ctx.fillRect(w * 0.40, h * 0.36, 28, 4);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(w * 0.84, h * 0.14, 6, h * 0.54);
+    ctx.fillRect(w * 0.56, h * 0.14, w * 0.34, 5);
+  } else if (mapKey === 'breeze_coastal') {
+    // Fortaleza costeira + canhão + mar azul & barco
+    ctx.fillStyle = '#c7bca3';
+    ctx.fillRect(w * 0.10, h * 0.26, w * 0.30, h * 0.46);
+    for (let cx = 0; cx < 4; cx++) {
+      ctx.fillRect(w * (0.10 + cx * 0.08), h * 0.21, 10, 9);
+    }
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(w * 0.58, h * 0.64, w * 0.42, h * 0.14);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.roundRect(w * 0.66, h * 0.58, 42, 12, 6);
+    ctx.fill();
+  } else if (mapKey === 'sakura_village') {
+    // Pagode + Torii vermelho + cerejeira rosa
+    ctx.fillStyle = '#991b1b';
+    ctx.fillRect(w * 0.12, h * 0.34, w * 0.26, h * 0.36);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.06, h * 0.34);
+    ctx.lineTo(w * 0.25, h * 0.16);
+    ctx.lineTo(w * 0.44, h * 0.34);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(w * 0.64, h * 0.28, 8, h * 0.42);
+    ctx.fillRect(w * 0.82, h * 0.28, 8, h * 0.42);
+    ctx.fillRect(w * 0.60, h * 0.26, w * 0.28, 7);
+    ctx.fillStyle = '#f9a8d4';
+    ctx.beginPath();
+    ctx.arc(w * 0.52, h * 0.34, 18, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (mapKey === 'training_yard') {
+    // Killhouse de tijolos + alvos de precisão
+    ctx.fillStyle = '#9c5243';
+    ctx.fillRect(w * 0.10, h * 0.28, w * 0.34, h * 0.44);
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(w * 0.08, h * 0.26, w * 0.38, 6);
+    for (const tx of [0.64, 0.78, 0.90]) {
       ctx.fillStyle = '#f8fafc';
       ctx.beginPath();
-      ctx.arc(w * tx, h * 0.50, 12, 0, Math.PI * 2);
+      ctx.arc(w * tx, h * 0.50, 11, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#dc2626';
       ctx.beginPath();
-      ctx.arc(w * tx, h * 0.50, 6, 0, Math.PI * 2);
+      ctx.arc(w * tx, h * 0.50, 5, 0, Math.PI * 2);
       ctx.fill();
     }
-  } else if (mapKey === 'sakura_village') {
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(w * 0.66, h * 0.26, 8, h * 0.44);
-    ctx.fillRect(w * 0.84, h * 0.26, 8, h * 0.44);
-    ctx.fillRect(w * 0.62, h * 0.24, w * 0.28, 7);
-    ctx.fillStyle = '#f9a8d4';
-    ctx.beginPath();
-    ctx.arc(w * 0.09, h * 0.32, 18, 0, Math.PI * 2);
-    ctx.fill();
   } else {
-    ctx.fillStyle = houseColor;
-    ctx.fillRect(w * 0.68, h * 0.30, w * 0.24, h * 0.42);
-    ctx.fillStyle = roofColor;
-    ctx.fillRect(w * 0.66, h * 0.27, w * 0.28, 6);
+    // Sandstone: Palácio A + Arco do deserto + Palmeira
+    ctx.fillStyle = '#cfa870';
+    ctx.fillRect(w * 0.10, h * 0.28, w * 0.34, h * 0.44);
+    ctx.fillStyle = '#7a5630';
+    ctx.fillRect(w * 0.08, h * 0.25, w * 0.38, 6);
+    ctx.fillStyle = '#b8764b';
+    ctx.fillRect(w * 0.52, h * 0.32, w * 0.24, h * 0.40);
+    ctx.fillStyle = meta.sky;
+    ctx.beginPath();
+    ctx.arc(w * 0.64, h * 0.54, 14, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(w * 0.64 - 14, h * 0.54, 28, h * 0.18);
   }
-
-  // Carro tático em destaque no primeiro plano
-  ctx.fillStyle = '#b71c1c';
-  ctx.fillRect(w * 0.48, h * 0.60, 44, 15);
-  ctx.fillRect(w * 0.53, h * 0.52, 26, 9);
-  ctx.fillStyle = '#141619';
-  ctx.beginPath();
-  ctx.arc(w * 0.53, h * 0.76, 6, 0, Math.PI * 2);
-  ctx.arc(w * 0.65, h * 0.76, 6, 0, Math.PI * 2);
-  ctx.fill();
 
   ctx.fillStyle = meta.accent;
   ctx.fillRect(0, h - 4, w, 4);

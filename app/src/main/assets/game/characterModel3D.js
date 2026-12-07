@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AGENT_SKINS, GLOVE_SKINS } from './skinsData.js';
-import { ANIMATED_RGB_MATERIALS, createSuitTexture, createPantsTexture, disposeObject3D } from './skinMaterial.js';
+import { ANIMATED_RGB_MATERIALS, createSuitTexture, createPantsTexture, createGloveTexture, disposeObject3D } from './skinMaterial.js';
 import { buildCharacterFootwear, applyCharacterOutfitDetails } from './characterDetails3D.js';
 import { createWeaponWorldMesh } from './weapons.js';
 
@@ -82,12 +82,12 @@ export function resolveSkinKey(rawId = 'soldier') {
     operador: 'soldier',
     team_kit: 'soldier',
     kit_time: 'soldier',
-    ct_default_patrol: 'soldier',
-    tr_default_raider: 'soldier',
-    ct_urban_tactical: 'soldier',
-    tr_desert_shadow: 'soldier',
-    ct_cobalt_breacher: 'soldier',
-    tr_rust_enforcer: 'soldier',
+    ct_default_patrol: 'ct_default_patrol',
+    tr_default_raider: 'tr_default_raider',
+    ct_urban_tactical: 'ct_urban_tactical',
+    tr_desert_shadow: 'tr_desert_shadow',
+    ct_cobalt_breacher: 'ct_cobalt_breacher',
+    tr_rust_enforcer: 'tr_rust_enforcer',
     hulk: 'hulk',
     tr_hulk: 'hulk',
     bruto: 'hulk',
@@ -156,6 +156,12 @@ export function resolveSkinKey(rawId = 'soldier') {
     tr_lenhador: 'lenhador',
     homem_de_preto: 'homem_de_preto',
     ct_homem_de_preto: 'homem_de_preto',
+    valkyrie_prime: 'valkyrie_prime',
+    ct_valkyrie_prime: 'valkyrie_prime',
+    oni_samurai: 'oni_samurai',
+    tr_oni_samurai: 'oni_samurai',
+    phantom_specter: 'phantom_specter',
+    ct_phantom_specter: 'phantom_specter',
   };
 
   if (aliases[k]) return aliases[k];
@@ -181,6 +187,9 @@ const GLOVE_THEMES = {
   glove_royal_gold: { cuff: 0x1c1917, palm: 0x78350f, knuckle: 0xffd700, finger: 0x1c1917, metal: 0.85, rough: 0.22 },
   glove_chroma_rgb: { cuff: 0x0f172a, palm: 0x020617, knuckle: 0x22d3ee, finger: 0x0f172a, metal: 0.65, rough: 0.28, emissive: 0x22d3ee, emissiveIntensity: 0.82, isRgb: true },
   glove_dark_storm: { cuff: 0x090b16, palm: 0x1e1b4b, knuckle: 0xa855f7, finger: 0x090b16, metal: 0.65, rough: 0.28, emissive: 0x9333ea, emissiveIntensity: 0.58 },
+  glove_pass_carbon_amber: { cuff: 0x18181b, palm: 0x18181b, knuckle: 0xf59e0b, finger: 0x27272a, metal: 0.68, rough: 0.28, emissive: 0xf59e0b, emissiveIntensity: 0.18 },
+  glove_pass_cyber_katana: { cuff: 0x0f172a, palm: 0x0f172a, knuckle: 0x22d3ee, finger: 0x1e293b, metal: 0.72, rough: 0.24, emissive: 0x22d3ee, emissiveIntensity: 0.34 },
+  glove_pass_dragon_scale: { cuff: 0x1f080d, palm: 0x450a0a, knuckle: 0xfbbf24, finger: 0x2b0910, metal: 0.82, rough: 0.20, emissive: 0xfbbf24, emissiveIntensity: 0.30 },
 };
 
 function resolveGloveTheme(gloveId = 'tactical_default', gloveSkin = null) {
@@ -219,13 +228,15 @@ export function createGloveHand({
   coversHands = false,
 } = {}) {
   const th = resolveGloveTheme(gloveId, gloveSkin);
+  const gCatalog = gloveSkin || GLOVE_SKINS.find((g) => g.id === gloveId) || null;
   const side = isLeft ? -1 : 1;
   const finalScale = (isHulk ? 1.28 : 1.0) * scale;
   const group = new THREE.Group();
   group.name = isLeft ? 'glove_left' : 'glove_right';
 
-  const cuffMat = matOverride || makeMat(th.cuff, { roughness: th.rough, metalness: th.metal });
-  const palmMat = matOverride || makeMat(th.palm, { roughness: th.rough, metalness: th.metal });
+  const gloveTex = (!matOverride && !isHulk && !isDino && gCatalog) ? createGloveTexture(gCatalog) : null;
+  const cuffMat = matOverride || makeMat(gloveTex ? 0xffffff : th.cuff, { map: gloveTex, roughness: th.rough, metalness: th.metal });
+  const palmMat = matOverride || makeMat(gloveTex ? 0xffffff : th.palm, { map: gloveTex, roughness: th.rough, metalness: th.metal });
   const knuckleMat = accentOverride || makeMat(th.knuckle, {
     roughness: 0.32,
     metalness: Math.max(0.45, th.metal),
@@ -437,16 +448,38 @@ function buildLimb({
   root.position.copy(origin);
   root.rotation.order = 'YXZ';
 
-  // Segmento superior contínuo com cúpula orgânica integrada (zero esfera solta na junta!)
+  if (isArm) {
+    // Deltóide anatômico integrado ao ombro (sem esfera solta flutuando)
+    const side = isLeft ? 1 : -1;
+    const deltoid = new THREE.Mesh(
+      latheProfile(
+        [
+          [rTop * 0.88, -0.10],
+          [rTop * 1.12, -0.04],
+          [rTop * 0.90, 0.025],
+        ],
+        18,
+        1.06,
+        0.98
+      ),
+      matUpper
+    );
+    deltoid.position.set(-side * 0.012, 0, 0);
+    deltoid.castShadow = true;
+    root.add(deltoid);
+  }
+
+  // Segmento superior com curvatura muscular anatômica e cúpula de articulação embutida
   const upper = new THREE.Mesh(
     latheProfile(
       [
-        [rMid * 0.90, -upperLen - rMid * 0.22],
-        [rMid * 0.98, -upperLen],
-        [rMid * 1.07, -upperLen * 0.52],
-        [rTop * 1.02, -0.015],
-        [rTop * 0.90, rTop * 0.22],
-        [0.008, rTop * 0.42],
+        [rMid * 0.86, -upperLen - rMid * 0.30],
+        [rMid * 0.96, -upperLen - rMid * 0.08],
+        [rMid * 1.00, -upperLen * 0.86],
+        [(rTop + rMid) * 0.56, -upperLen * 0.44],
+        [rTop * 1.04, -upperLen * 0.14],
+        [rTop * 0.94, rTop * 0.14],
+        [0.010, rTop * 0.44],
       ],
       18
     ),
@@ -460,13 +493,24 @@ function buildLimb({
   joint.position.y = -upperLen;
   joint.rotation.order = 'YXZ';
 
+  if (isArm) {
+    const side = isLeft ? 1 : -1;
+    root.rotation.set(-0.18, side * 0.10, side * 0.16);
+    joint.rotation.set(-0.34, 0, 0);
+  } else {
+    joint.rotation.set(0.08, 0, 0);
+  }
+
   const lower = new THREE.Mesh(
     latheProfile(
       [
+        [rBot * 0.94, -lowerLen - rBot * 0.12],
         [rBot, -lowerLen],
-        [rMid * 0.99, -lowerLen * 0.45],
-        [rMid * 0.94, 0],
-        [0.008, rMid * 0.28],
+        [rMid * 0.86, -lowerLen * 0.68],
+        [rMid * 1.02, -lowerLen * 0.28],
+        [rMid * 0.94, -0.01],
+        [rMid * 0.84, rMid * 0.16],
+        [0.010, rMid * 0.32],
       ],
       18
     ),
@@ -505,7 +549,7 @@ function buildLimb({
 export function clampRig(rig) {
   if (!rig) return;
   const { pelvis, spine, chest, neck, headGroup, limbs } = rig;
-  if (pelvis) pelvis.position.y = THREE.MathUtils.clamp(pelvis.position.y, 0.58, 0.98);
+  if (pelvis) pelvis.position.y = THREE.MathUtils.clamp(pelvis.position.y, 0.58, 1.02);
   if (spine) spine.rotation.x = THREE.MathUtils.clamp(spine.rotation.x, -0.35, 0.55);
   if (chest) chest.rotation.x = THREE.MathUtils.clamp(chest.rotation.x, -0.25, 0.35);
   if (neck) neck.rotation.x = THREE.MathUtils.clamp(neck.rotation.x, -0.45, 0.45);
@@ -532,7 +576,6 @@ export function clampRig(rig) {
  * `modelPivot.rotation.y = Math.PI` garante que o boneco encare -Z no mundo (alinhado com bots e câmeras).
  */
 export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_default', options = {}) {
-  const skinKey = resolveSkinKey(rawSkinId);
   const catalogAgent =
     options.agentSkin ||
     AGENT_SKINS.find((a) => a.id === rawSkinId) ||
@@ -542,6 +585,15 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     GLOVE_SKINS.find((g) => g.id === gloveId) ||
     null;
   const resolvedGloveId = resolvedGlove?.id || gloveId || 'tactical_default';
+
+  const isTR =
+    options.team === 'T' ||
+    options.team === 'TR' ||
+    catalogAgent?.side === 'TR' ||
+    /^tr_/.test(String(rawSkinId || '').toLowerCase());
+
+  const rawKey = resolveSkinKey(rawSkinId);
+  const skinKey = rawKey === 'soldier' ? (isTR ? 'tr_default_raider' : 'ct_default_patrol') : rawKey;
 
   const root = new THREE.Group();
   root.name = `skin_${skinKey}`;
@@ -553,30 +605,30 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const pelvis = new THREE.Group();
   pelvis.name = 'pelvis';
-  pelvis.position.set(0, 0.89, 0);
+  pelvis.position.set(0, 0.92, 0);
   pelvis.rotation.order = 'YXZ';
   modelPivot.add(pelvis);
 
   const spine = new THREE.Group();
   spine.name = 'spine';
-  spine.position.set(0, 0.07, 0);
+  spine.position.set(0, 0.075, 0);
   spine.rotation.order = 'YXZ';
   pelvis.add(spine);
 
   const chest = new THREE.Group();
   chest.name = 'chest';
-  chest.position.set(0, 0.22, 0);
+  chest.position.set(0, 0.23, 0);
   chest.rotation.order = 'YXZ';
   spine.add(chest);
 
   const neck = new THREE.Group();
   neck.name = 'neck';
-  neck.position.set(0, 0.20, 0.01);
+  neck.position.set(0, 0.21, 0.01);
   chest.add(neck);
 
   const headGroup = new THREE.Group();
   headGroup.name = 'headGroup';
-  headGroup.position.set(0, 0.09, 0.01);
+  headGroup.position.set(0, 0.092, 0.01);
   headGroup.rotation.order = 'YXZ';
   neck.add(headGroup);
 
@@ -586,11 +638,41 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const pal = catalogAgent?.palette || null;
   const specs = {
-    soldier: {
-      torso: pal?.suit || 0x35444e, leg: pal?.pants || 0x232d35, head: pal?.skin || 0x35444e, arm: pal?.suit || 0x35444e,
-      helmet: pal?.helmet || 0x2d3a45, vest: pal?.vest || 0x465a66, visor: pal?.visor || 0x10141c,
-      sx: 1.0, sz: 0.72, sw: 0.21, ch: 0.44,
-      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.0,
+    ct_default_patrol: {
+      torso: pal?.suit || 0x334155, leg: pal?.pants || 0x273447, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x334155,
+      helmet: pal?.helmet || 0x2b4c7e, vest: pal?.vest || 0x1e293b, visor: pal?.visor || 0x4fc3f7,
+      sx: 1.02, sz: 0.72, sw: 0.212, ch: 0.46,
+      arT: 0.062, arM: 0.054, arB: 0.044, lrT: 0.086, lrM: 0.074, lrB: 0.056, hs: 1.0,
+    },
+    tr_default_raider: {
+      torso: pal?.suit || 0x6d4c41, leg: pal?.pants || 0x4a372d, head: pal?.skin || 0xcfa07b, arm: pal?.suit || 0x6d4c41,
+      helmet: pal?.helmet || 0x8c6d3f, vest: pal?.vest || 0x4e342e, visor: pal?.visor || 0xff9800,
+      sx: 1.00, sz: 0.71, sw: 0.208, ch: 0.455,
+      arT: 0.060, arM: 0.053, arB: 0.043, lrT: 0.084, lrM: 0.072, lrB: 0.055, hs: 1.0,
+    },
+    ct_urban_tactical: {
+      torso: pal?.suit || 0x4b5563, leg: pal?.pants || 0x374151, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x4b5563,
+      helmet: pal?.helmet || 0x374151, vest: pal?.vest || 0x1f2937, visor: pal?.visor || 0x93c5fd,
+      sx: 1.03, sz: 0.73, sw: 0.216, ch: 0.465,
+      arT: 0.063, arM: 0.055, arB: 0.045, lrT: 0.087, lrM: 0.075, lrB: 0.057, hs: 1.0,
+    },
+    tr_desert_shadow: {
+      torso: pal?.suit || 0x785c3a, leg: pal?.pants || 0x57432a, head: pal?.skin || 0xc99772, arm: pal?.suit || 0x785c3a,
+      helmet: pal?.helmet || 0xa16207, vest: pal?.vest || 0x292524, visor: pal?.visor || 0xfde047,
+      sx: 0.99, sz: 0.70, sw: 0.206, ch: 0.46,
+      arT: 0.059, arM: 0.052, arB: 0.043, lrT: 0.083, lrM: 0.072, lrB: 0.055, hs: 0.99,
+    },
+    ct_cobalt_breacher: {
+      torso: pal?.suit || 0x1e293b, leg: pal?.pants || 0x172554, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x1e293b,
+      helmet: pal?.helmet || 0x1565c0, vest: pal?.vest || 0x0d47a1, visor: pal?.visor || 0x80d8ff,
+      sx: 1.08, sz: 0.76, sw: 0.224, ch: 0.47,
+      arT: 0.067, arM: 0.058, arB: 0.047, lrT: 0.090, lrM: 0.078, lrB: 0.059, hs: 1.03,
+    },
+    tr_rust_enforcer: {
+      torso: pal?.suit || 0x292524, leg: pal?.pants || 0x1c1917, head: pal?.skin || 0xcfa07b, arm: pal?.suit || 0x292524,
+      helmet: pal?.helmet || 0x7f1d1d, vest: pal?.vest || 0x450a0a, visor: pal?.visor || 0xff5252,
+      sx: 1.07, sz: 0.75, sw: 0.222, ch: 0.468,
+      arT: 0.066, arM: 0.058, arB: 0.047, lrT: 0.089, lrM: 0.077, lrB: 0.058, hs: 1.02,
     },
     hulk: {
       torso: 0x2e7d32, leg: 0x5b21b6, head: 0x2e7d32, arm: 0x2e7d32,
@@ -697,17 +779,35 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       sx: 1.02, sz: 0.72, sw: 0.21, ch: 0.44,
       arT: 0.061, arM: 0.055, arB: 0.045, lrT: 0.083, lrM: 0.074, lrB: 0.056, hs: 1.0,
     },
+    valkyrie_prime: {
+      torso: pal?.suit || 0xf1f5f9, leg: pal?.pants || 0x1e293b, head: pal?.skin || 0xe2b28e, arm: pal?.suit || 0xf1f5f9,
+      helmet: pal?.helmet || 0xe2e8f0, vest: pal?.vest || 0x0f172a, visor: pal?.visor || 0x38bdf8,
+      metal: 0.48, rough: 0.30, sx: 1.01, sz: 0.71, sw: 0.212, ch: 0.455,
+      arT: 0.061, arM: 0.054, arB: 0.044, lrT: 0.084, lrM: 0.073, lrB: 0.055, hs: 0.99,
+    },
+    oni_samurai: {
+      torso: pal?.suit || 0x7f1d1d, leg: pal?.pants || 0x18181b, head: pal?.skin || 0xcfa07b, arm: pal?.suit || 0x7f1d1d,
+      helmet: pal?.helmet || 0x991b1b, vest: pal?.vest || 0x18181b, visor: pal?.visor || 0x22d3ee,
+      metal: 0.42, rough: 0.34, sx: 1.08, sz: 0.76, sw: 0.224, ch: 0.468,
+      arT: 0.067, arM: 0.059, arB: 0.048, lrT: 0.089, lrM: 0.078, lrB: 0.059, hs: 1.04,
+    },
+    phantom_specter: {
+      torso: pal?.suit || 0x111827, leg: pal?.pants || 0x09090b, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x111827,
+      helmet: pal?.helmet || 0x09090b, vest: pal?.vest || 0x1c1917, visor: pal?.visor || 0xfbbf24,
+      metal: 0.40, rough: 0.36, sx: 1.04, sz: 0.73, sw: 0.216, ch: 0.46,
+      arT: 0.064, arM: 0.056, arB: 0.046, lrT: 0.086, lrM: 0.075, lrB: 0.057, hs: 1.01,
+    },
   };
 
-  const sp = specs[skinKey] || specs.soldier;
-  const isTR =
-    options.team === 'T' ||
-    options.team === 'TR' ||
-    catalogAgent?.side === 'TR' ||
-    /^tr_/.test(String(rawSkinId || '').toLowerCase());
+  const sp = specs[skinKey] || specs.ct_default_patrol;
 
   const SUIT_ARCHETYPE_MAP = {
-    soldier: isTR ? 'tactical_tr' : 'tactical_ct',
+    ct_default_patrol: 'tactical_ct',
+    tr_default_raider: 'tactical_tr',
+    ct_urban_tactical: 'urban_swat',
+    tr_desert_shadow: 'desert_nomad',
+    ct_cobalt_breacher: 'cobalt_breacher',
+    tr_rust_enforcer: 'rust_enforcer',
     hulk: 'hulk',
     dino: 'dinossauro',
     iron_man: 'ironman',
@@ -729,6 +829,9 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     mecanico: 'mecanico',
     lenhador: 'lenhador',
     homem_de_preto: 'homem_de_preto',
+    valkyrie_prime: 'valkyrie_prime',
+    oni_samurai: 'oni_samurai',
+    phantom_specter: 'phantom_specter',
   };
   const suitArchetype = catalogAgent?.archetype || SUIT_ARCHETYPE_MAP[skinKey] || 'tactical_ct';
   const texPalette = pal || {
@@ -743,11 +846,19 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const suitTex = createSuitTexture(suitArchetype, texPalette);
   const pantsTex = skinKey === 'hulk' ? null : createPantsTexture(suitArchetype, texPalette);
   const patternedSleeveArm =
-    skinKey === 'soldier' ||
+    skinKey === 'ct_default_patrol' ||
+    skinKey === 'tr_default_raider' ||
+    skinKey === 'ct_urban_tactical' ||
+    skinKey === 'tr_desert_shadow' ||
+    skinKey === 'ct_cobalt_breacher' ||
+    skinKey === 'tr_rust_enforcer' ||
     skinKey === 'chaves' ||
     skinKey === 'lenhador' ||
     skinKey === 'mecanico' ||
-    skinKey === 'it_clown';
+    skinKey === 'it_clown' ||
+    skinKey === 'valkyrie_prime' ||
+    skinKey === 'oni_samurai' ||
+    skinKey === 'phantom_specter';
 
   const matTorso = makeMat(suitTex ? 0xffffff : sp.torso, { map: suitTex, metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.55 });
   const matLeg = makeMat(pantsTex ? 0xffffff : (skinKey === 'hulk' ? sp.torso : sp.leg), { map: pantsTex, metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.60 });
@@ -763,28 +874,42 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   }
 
   // Alinha o pescoço diretamente ao topo do tronco (sem vão vertical)
-  neck.position.set(0, sp.ch - 0.24, 0.01);
+  neck.position.set(0, sp.ch - 0.23, 0.01);
 
-  // Bloco de quadril/cintura conectando o topo das pernas e a base do abdômen sem degrau
+  // Pélvis ergonômica contínua (LatheGeometry anatômica ao invés de bloco retangular)
   const hipBlock = new THREE.Mesh(
-    roundedBlock(0.325 * sp.sx, 0.16, 0.295 * sp.sz, 0.048, 0.016),
+    latheProfile(
+      [
+        [0.146, -0.058],
+        [0.168, -0.008],
+        [0.158, 0.050],
+        [0.140, 0.092],
+        [0.010, 0.105],
+      ],
+      22,
+      sp.sx,
+      sp.sz * 0.96
+    ),
     matLeg
   );
   hipBlock.position.set(0, 0.01, 0);
   hipBlock.castShadow = true;
   pelvis.add(hipBlock);
 
-  // Tronco contínuo do quadril ao pescoço (LatheGeometry orgânica contínua)
+  // Tronco humano atlético contínuo (cintura afilada -> oblíquos -> caixa torácica -> peitoral -> trapézio)
   const torso = new THREE.Mesh(
     latheProfile(
       [
-        [0.152, -0.04],
-        [0.146, 0.08],
-        [0.172, 0.22],
-        [0.200, 0.36],
-        [0.172, sp.ch + 0.02],
+        [0.136, -0.05],
+        [0.138, 0.06],
+        [0.154, 0.16],
+        [0.178, 0.26],
+        [0.198, 0.35],
+        [0.192, sp.ch - 0.04],
+        [0.154, sp.ch + 0.015],
+        [0.088, sp.ch + 0.032],
       ],
-      22,
+      24,
       sp.sx,
       sp.sz
     ),
@@ -797,9 +922,9 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const neckMesh = new THREE.Mesh(
     latheProfile(
       [
-        [0.082 * Math.min(sp.sx, 1.25), -0.025],
-        [0.070 * Math.min(sp.sx, 1.22), 0.05],
-        [0.066 * Math.min(sp.sx, 1.18), 0.12],
+        [0.078 * Math.min(sp.sx, 1.25), -0.025],
+        [0.066 * Math.min(sp.sx, 1.22), 0.048],
+        [0.062 * Math.min(sp.sx, 1.18), 0.12],
       ],
       16
     ),
@@ -808,17 +933,19 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   neckMesh.castShadow = true;
   neck.add(neckMesh);
 
+  // Cabeça com maxilar definido, maçãs do rosto e crânio natural
   const head = new THREE.Mesh(
     latheProfile(
       [
-        [0.068, 0],
-        [0.098, 0.065],
-        [0.105, 0.145],
-        [0.085, 0.215],
-        [0.01, 0.245],
+        [0.050, -0.006],
+        [0.078, 0.040],
+        [0.098, 0.095],
+        [0.104, 0.150],
+        [0.086, 0.214],
+        [0.012, 0.244],
       ],
-      20,
-      0.94,
+      22,
+      0.92,
       1.04
     ),
     matHead
@@ -877,9 +1004,9 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const leftLeg = buildLimb({
     name: 'leftLeg',
     isLeft: true,
-    origin: new THREE.Vector3(0.105 * sp.sx, -0.03, 0),
-    upperLen: 0.40,
-    lowerLen: 0.39,
+    origin: new THREE.Vector3(0.104 * sp.sx, -0.03, 0),
+    upperLen: 0.415,
+    lowerLen: 0.405,
     rTop: sp.lrT,
     rMid: sp.lrM,
     rBot: sp.lrB,
@@ -895,9 +1022,9 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const rightLeg = buildLimb({
     name: 'rightLeg',
     isLeft: false,
-    origin: new THREE.Vector3(-0.105 * sp.sx, -0.03, 0),
-    upperLen: 0.40,
-    lowerLen: 0.39,
+    origin: new THREE.Vector3(-0.104 * sp.sx, -0.03, 0),
+    upperLen: 0.415,
+    lowerLen: 0.405,
     rTop: sp.lrT,
     rMid: sp.lrM,
     rBot: sp.lrB,
@@ -978,7 +1105,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const solveArmToPalm = (arm, targetPalmSpine, sideSign, gripRollY = 0) => {
     const L1 = arm.upperLen || 0.26;
     const L2 = arm.lowerLen || 0.24;
-    const palmDrop = 0.068 * (arm.handScale || 1);
+    const palmDrop = 0.086 * (arm.handScale || 1);
     _ikO.copy(arm.root.position);
     _ikPole.set(sideSign * 0.58, -0.82, -0.28).normalize();
 
@@ -1032,12 +1159,14 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const alignArmsToCurrentWeapon = (breath = 0) => {
     if (!currentWeaponMesh || !currentWeaponMesh.visible) {
-      rightArm.root.rotation.set(-0.08 + breath * 0.02, 0.04, -0.06);
-      rightArm.joint.rotation.set(-0.18, 0, 0);
+      rightArm.root.rotation.set(-0.18 + breath * 0.02, -0.10, -0.16);
+      rightArm.joint.rotation.set(-0.34, 0, 0);
       rightArm.end.rotation.set(0, 0, 0);
-      leftArm.root.rotation.set(-0.08 - breath * 0.02, -0.04, 0.06);
-      leftArm.joint.rotation.set(-0.18, 0, 0);
+      rightArm.glove?.setGrip(0.42);
+      leftArm.root.rotation.set(-0.18 - breath * 0.02, 0.10, 0.16);
+      leftArm.joint.rotation.set(-0.34, 0, 0);
       leftArm.end.rotation.set(0, 0, 0);
+      leftArm.glove?.setGrip(0.42);
       return;
     }
 
@@ -1065,7 +1194,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       else _ikLeftAnchor.set(-0.02, -0.01, -0.38);
       _ikTarget.copy(_ikLeftAnchor).applyMatrix4(_ikMat4);
       const isPistol = handMode === 'pistol';
-      solveArmToPalm(leftArm, _ikTarget, 1, isPistol ? Math.PI * 0.44 : 0.25);
+      solveArmToPalm(leftArm, _ikTarget, 1, isPistol ? Math.PI * 0.44 : Math.PI * 0.65);
       leftArm.glove?.setGrip(isPistol ? 0.90 : 0.85);
     }
   };
@@ -1082,30 +1211,30 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const poseLobbyIdle = (t = 0) => {
     const breath = Math.sin(t * 1.8);
-    pelvis.position.y = 0.89 + breath * 0.003;
+    pelvis.position.y = 0.92 + breath * 0.003;
     pelvis.rotation.set(0, 0, 0);
     spine.rotation.set((isDino ? 0.20 : 0.02) + breath * 0.004, 0, 0);
     chest.rotation.set(0.01, 0, 0);
     headGroup.rotation.set(isDino ? -0.14 : -0.02, 0, 0);
 
     leftLeg.root.rotation.set(0.04, 0, 0.03);
-    leftLeg.joint.rotation.set(0.10, 0, 0);
+    leftLeg.joint.rotation.set(0.08, 0, 0);
     rightLeg.root.rotation.set(-0.04, 0, -0.03);
-    rightLeg.joint.rotation.set(0.10, 0, 0);
+    rightLeg.joint.rotation.set(0.08, 0, 0);
 
     if (currentWeaponMesh) {
       currentWeaponMesh.visible = true;
       const mode = currentWeaponMesh.userData?.handMode || 'rifle';
       if (mode === 'pistol') {
-        weaponMount.position.set(-0.08, 0.03 + breath * 0.004, 0.22);
-        weaponMount.rotation.set(-0.18 + breath * 0.015, 0.36, 0.04);
+        weaponMount.position.set(-0.11, 0.03 + breath * 0.004, 0.27);
+        weaponMount.rotation.set(-0.22 + breath * 0.015, 0.28, 0.04);
       } else if (mode === 'knife' || mode === 'nade') {
-        weaponMount.position.set(-0.16, 0.01 + breath * 0.004, 0.24);
-        weaponMount.rotation.set(-0.24 + breath * 0.015, 0.18, -0.12);
+        weaponMount.position.set(-0.19, 0.02 + breath * 0.004, 0.27);
+        weaponMount.rotation.set(-0.28 + breath * 0.015, 0.22, -0.14);
       } else {
-        // Rifle/SMG/AWM cruzado à frente do peito, com coronha próxima ao ombro direito (-X) e cano voltado para a mão esquerda (+X)
-        weaponMount.position.set(-0.09, 0.02 + breath * 0.004, 0.16);
-        weaponMount.rotation.set(0.16 + breath * 0.012, 0.76, -0.08);
+        // Rifle/SMG/AWM posicionado claramente à frente do colete sem encostar no tórax
+        weaponMount.position.set(-0.10, -0.01 + breath * 0.004, 0.255);
+        weaponMount.rotation.set(0.24 + breath * 0.012, 0.88, -0.10);
       }
     }
     alignArmsToCurrentWeapon(breath);
@@ -1115,7 +1244,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const poseCombat = ({ walkPhase = 0, crouching = false, aiming = false, recoil = 0 } = {}) => {
     const swing = Math.sin(walkPhase) * (crouching ? 0.32 : 0.54);
-    pelvis.position.y = crouching ? 0.68 : 0.89 + Math.abs(swing) * 0.025;
+    pelvis.position.y = crouching ? 0.70 : 0.92 + Math.abs(swing) * 0.025;
     pelvis.rotation.set(0, 0, 0);
     spine.rotation.set((isDino ? 0.22 : 0.03) + (crouching ? 0.14 : 0), 0, 0);
     chest.rotation.set(0.01, 0, 0);
@@ -1130,13 +1259,13 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       currentWeaponMesh.visible = true;
       const mode = currentWeaponMesh.userData?.handMode || 'rifle';
       if (mode === 'pistol') {
-        weaponMount.position.set(-0.04, (aiming ? 0.11 : 0.08) + recoil * 0.012, 0.24 - recoil * 0.03);
+        weaponMount.position.set(-0.04, (aiming ? 0.11 : 0.08) + recoil * 0.012, 0.26 - recoil * 0.03);
         weaponMount.rotation.set(-0.02 - recoil * 0.18, 0.06, 0);
       } else if (mode === 'knife' || mode === 'nade') {
-        weaponMount.position.set(-0.14, 0.05 + recoil * 0.012, 0.24 - recoil * 0.03);
+        weaponMount.position.set(-0.16, 0.05 + recoil * 0.012, 0.26 - recoil * 0.03);
         weaponMount.rotation.set(-0.22 - recoil * 0.20, 0.14, -0.10);
       } else {
-        weaponMount.position.set(-0.09, (aiming ? 0.09 : 0.06) + recoil * 0.012, 0.11 - recoil * 0.03);
+        weaponMount.position.set(-0.09, (aiming ? 0.09 : 0.06) + recoil * 0.012, 0.225 - recoil * 0.03);
         weaponMount.rotation.set(-0.02 - recoil * 0.14, aiming ? 0.24 : 0.34, 0);
       }
     }
@@ -1211,4 +1340,12 @@ export function mountSkinOnScene(parent, prevObj, skinId, gloveId = 'tactical_de
   const rig = buildSkinCharacter(skinId, gloveId, options);
   parent.add(rig.root);
   return rig;
+}
+
+export function buildRealisticCharacter(rawSkinId = 'ct_default_patrol', gloveId = 'tactical_default', options = {}) {
+  return buildSkinCharacter(rawSkinId, gloveId, options);
+}
+
+export function replaceCharacterMesh(parent, previousObj, skinId, gloveId = 'tactical_default', options = {}) {
+  return mountSkinOnScene(parent, previousObj, skinId, gloveId, options);
 }

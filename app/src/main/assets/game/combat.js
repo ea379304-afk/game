@@ -10,9 +10,50 @@ const _tmpDir = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
 
 const _sparkGeom = new THREE.SphereGeometry(0.032, 6, 5);
-const _shellGeom = new THREE.CylinderGeometry(0.006, 0.006, 0.026, 8);
-_shellGeom.rotateZ(Math.PI / 2);
-const _shellMat = new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.9, roughness: 0.22 });
+function _makeBottleNeckShellGeo(scaleR = 1.0, scaleL = 1.0, neckLen = 0.22) {
+  const pts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.0062 * scaleR, 0.0),
+    new THREE.Vector2(0.0062 * scaleR, 0.0022 * scaleL),
+    new THREE.Vector2(0.0048 * scaleR, 0.0026 * scaleL),
+    new THREE.Vector2(0.0058 * scaleR, 0.0038 * scaleL),
+    new THREE.Vector2(0.0053 * scaleR, 0.025 * scaleL * (1 - neckLen)),
+    new THREE.Vector2(0.0039 * scaleR, 0.028 * scaleL),
+    new THREE.Vector2(0.0038 * scaleR, 0.036 * scaleL),
+    new THREE.Vector2(0.0028 * scaleR, 0.036 * scaleL),
+  ];
+  const g = new THREE.LatheGeometry(pts, 12);
+  g.rotateZ(Math.PI / 2);
+  g.center();
+  return g;
+}
+function _makeStraightShellGeo(radius = 0.0054, len = 0.022) {
+  const pts = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(radius * 1.06, 0.0),
+    new THREE.Vector2(radius * 1.06, 0.0018),
+    new THREE.Vector2(radius * 0.86, 0.0022),
+    new THREE.Vector2(radius, 0.0034),
+    new THREE.Vector2(radius * 0.98, len),
+    new THREE.Vector2(radius * 0.78, len),
+  ];
+  const g = new THREE.LatheGeometry(pts, 12);
+  g.rotateZ(Math.PI / 2);
+  g.center();
+  return g;
+}
+const _rifleShellGeom = _makeBottleNeckShellGeo(1.05, 1.08, 0.24);
+const _sniperShellGeom = _makeBottleNeckShellGeo(1.22, 1.38, 0.22);
+const _pistolShellGeom = _makeStraightShellGeo(0.0052, 0.021);
+const _magnumShellGeom = _makeStraightShellGeo(0.0068, 0.030);
+const _shotgunHullGeom = new THREE.CylinderGeometry(0.0092, 0.0092, 0.038, 12);
+_shotgunHullGeom.rotateZ(Math.PI / 2);
+const _shotgunBrassGeom = new THREE.CylinderGeometry(0.0096, 0.0098, 0.015, 12);
+_shotgunBrassGeom.rotateZ(Math.PI / 2);
+
+const _shellBrassMat = new THREE.MeshStandardMaterial({ color: 0xe5b94c, metalness: 0.92, roughness: 0.20 });
+const _shellNickelMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.94, roughness: 0.16 });
+const _shellRedHullMat = new THREE.MeshStandardMaterial({ color: 0xc81e1e, metalness: 0.12, roughness: 0.45 });
 function _makeMagExtrude(pts, width, bevel = 0.003) {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0][0], pts[0][1]);
@@ -499,25 +540,57 @@ export class CombatSystem {
   }
 
   /**
-   * Ejects a physical spinning brass shell casing that lands on the floor for 1.0s.
+   * Ejects a physical spinning caliber-accurate shell casing from the weapon ejection port.
    */
-  spawnShellCasing(pos, rightDir, upDir) {
-    if (this.shells.length > 36) {
+  spawnShellCasing(pos, rightDir, upDir, weaponId = 'akr', forwardDir = null) {
+    if (this.shells.length > 38) {
       const old = this.shells.shift();
       this.scene.remove(old.mesh);
     }
-    const mesh = new THREE.Mesh(_shellGeom, _shellMat);
+    let mesh;
+    if (weaponId === 'sm1014') {
+      const g = new THREE.Group();
+      const hull = new THREE.Mesh(_shotgunHullGeom, _shellRedHullMat);
+      hull.position.x = 0.008;
+      hull.userData.sharedGeo = true;
+      const rim = new THREE.Mesh(_shotgunBrassGeom, _shellBrassMat);
+      rim.position.x = -0.018;
+      rim.userData.sharedGeo = true;
+      g.add(hull, rim);
+      mesh = g;
+    } else if (weaponId === 'deagle') {
+      mesh = new THREE.Mesh(_magnumShellGeom, _shellNickelMat);
+      mesh.userData.sharedGeo = true;
+    } else if (weaponId === 'awm') {
+      mesh = new THREE.Mesh(_sniperShellGeom, _shellBrassMat);
+      mesh.userData.sharedGeo = true;
+    } else if (weaponId === 'g22' || weaponId === 'usp' || weaponId === 'mp7' || weaponId === 'p90') {
+      mesh = new THREE.Mesh(_pistolShellGeom, _shellBrassMat);
+      mesh.userData.sharedGeo = true;
+    } else {
+      mesh = new THREE.Mesh(_rifleShellGeom, _shellBrassMat);
+      mesh.userData.sharedGeo = true;
+    }
     mesh.position.copy(pos);
+    if (forwardDir) {
+      mesh.rotation.y = Math.atan2(-forwardDir.x, -forwardDir.z);
+    }
     this.scene.add(mesh);
 
+    const isHeavy = weaponId === 'awm' || weaponId === 'sm1014' || weaponId === 'deagle';
+    const sideSpeed = (isHeavy ? 2.45 : 2.1) + Math.random() * 1.1;
+    const upSpeed = (isHeavy ? 2.05 : 1.7) + Math.random() * 0.85;
+    const fwdBias = forwardDir ? (weaponId === 'akr' ? 0.65 : 0.25) : 0;
+
     const vel = new THREE.Vector3()
-      .addScaledVector(rightDir, 2.1 + Math.random() * 1.1)
-      .addScaledVector(upDir, 1.7 + Math.random() * 0.8);
+      .addScaledVector(rightDir, sideSpeed)
+      .addScaledVector(upDir, upSpeed);
+    if (forwardDir) vel.addScaledVector(forwardDir, fwdBias);
 
     this.shells.push({
       mesh,
       vel,
-      spin: new THREE.Vector3(12 + Math.random() * 8, 16, 10),
+      spin: new THREE.Vector3(14 + Math.random() * 10, 18 + Math.random() * 8, 12 + Math.random() * 8),
       grounded: false,
       groundTimer: 1.0,
       maxLife: 4.5,

@@ -270,9 +270,9 @@ export function createCSLoadingScreenOverlay() {
             COMO JOGAR
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:10.5px;line-height:1.35;color:#cbd5e1;">
-            <div><strong style="color:#f8fafc;">• Analógico 1s:</strong> Segure p/ frente para correr automático.</div>
+            <div><strong style="color:#f8fafc;">• Corrida e Slide:</strong> Empurre o analógico p/ cima para correr na hora e aperte Agachar para escorregar!</div>
             <div><strong style="color:#f8fafc;">• Mira Tática:</strong> Use ADS 2x ou luneta 6x p/ precisão total.</div>
-            <div><strong style="color:#f8fafc;">• Compra 10s:</strong> Adquira armas e colete antes da barreira cair.</div>
+            <div><strong style="color:#f8fafc;">• Compra 10s:</strong> Adquira armas, colete e Kit Médico antes do retângulo abrir.</div>
           </div>
         </div>
       </div>
@@ -405,73 +405,116 @@ export function createCSLoadingScreenOverlay() {
  * ============================================================================
  */
 export function createPreMatchRectangularBarrier({
-  width = 24,
-  height = 4.2,
-  depth = 0.45,
-  x = 0,
+  minX = -5,
+  maxX = 5,
+  minZ = -5,
+  maxZ = 5,
+  x = null,
+  z = null,
+  width = null,
+  depth = null,
+  height = 2.35,
+  wallThickness = 0.28,
   y = 0,
-  z = 0,
   durationSeconds = 10,
   color = 0x00e5ff,
 } = {}) {
+  let bx0 = minX;
+  let bx1 = maxX;
+  let bz0 = minZ;
+  let bz1 = maxZ;
+  if (x !== null && z !== null && width !== null && depth !== null) {
+    bx0 = x - width / 2;
+    bx1 = x + width / 2;
+    bz0 = z - depth / 2;
+    bz1 = z + depth / 2;
+  }
+  const cx = (bx0 + bx1) * 0.5;
+  const cz = (bz0 + bz1) * 0.5;
+  const spanX = Math.max(3.6, bx1 - bx0);
+  const spanZ = Math.max(3.6, bz1 - bz0);
+  const hx = spanX * 0.5;
+  const hz = spanZ * 0.5;
+  const t = Math.max(0.18, wallThickness);
+
   const group = new THREE.Group();
   group.name = 'prematch_rectangular_barrier';
-  group.position.set(x, y, z);
+  group.position.set(cx, y, cz);
 
-  const panelGeo = new THREE.BoxGeometry(width, height, depth);
   const panelMat = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
-    opacity: 0.30,
+    opacity: 0.24,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const panel = new THREE.Mesh(panelGeo, panelMat);
-  panel.position.y = height / 2;
-  group.add(panel);
-
-  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff });
-  const edges = new THREE.EdgesGeometry(panelGeo);
-  const outline = new THREE.LineSegments(edges, edgeMat);
-  outline.position.y = height / 2;
-  group.add(outline);
-
-  const barGeo = new THREE.BoxGeometry(width - 0.2, 0.08, depth + 0.06);
   const barMat = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.72,
   });
-  for (let i = 1; i <= 5; i++) {
-    const bar = new THREE.Mesh(barGeo, barMat);
-    bar.position.y = (height / 6) * i;
-    group.add(bar);
-  }
-  const pillarGeo = new THREE.BoxGeometry(0.14, height, depth + 0.08);
-  for (let px = -48; px <= 48; px += 8) {
-    const post = new THREE.Mesh(pillarGeo, barMat);
-    post.position.set(px, height / 2, 0);
+  const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75 });
+
+  const disposables = [];
+  const colliders = [];
+
+  const addWall = (lx, lz, w, d) => {
+    const geo = new THREE.BoxGeometry(w, height, d);
+    const mesh = new THREE.Mesh(geo, panelMat);
+    mesh.position.set(lx, height * 0.5, lz);
+    group.add(mesh);
+
+    const edges = new THREE.EdgesGeometry(geo);
+    const outline = new THREE.LineSegments(edges, edgeMat);
+    outline.position.copy(mesh.position);
+    group.add(outline);
+
+    // Subtle horizontal scan strips along the perimeter rectangle
+    const railLen = Math.max(w, d);
+    const railX = w >= d ? railLen : t + 0.04;
+    const railZ = d > w ? railLen : t + 0.04;
+    const railGeo = new THREE.BoxGeometry(railX, 0.055, railZ);
+    for (const ry of [0.22, height * 0.5, height - 0.06]) {
+      const rail = new THREE.Mesh(railGeo, barMat);
+      rail.position.set(lx, ry, lz);
+      group.add(rail);
+    }
+
+    disposables.push(geo, edges, railGeo);
+    colliders.push({
+      minX: cx + lx - w * 0.5,
+      maxX: cx + lx + w * 0.5,
+      minY: y - 0.5,
+      maxY: y + height + 1.5,
+      minZ: cz + lz - d * 0.5,
+      maxZ: cz + lz + d * 0.5,
+      tag: 'prematch_barrier',
+    });
+  };
+
+  // Compact 4-wall rectangle enclosing only the team's spawn zone
+  addWall(0, -hz, spanX, t);
+  addWall(0, hz, spanX, t);
+  addWall(-hx, 0, t, spanZ);
+  addWall(hx, 0, t, spanZ);
+
+  // Corner tactical pylons
+  const postGeo = new THREE.CylinderGeometry(0.08, 0.10, height + 0.12, 8);
+  disposables.push(postGeo);
+  for (const [px, pz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) {
+    const post = new THREE.Mesh(postGeo, barMat);
+    post.position.set(px, (height + 0.12) * 0.5, pz);
     group.add(post);
   }
 
   let remaining = durationSeconds;
   let active = true;
 
-  const collider = {
-    minX: x - width / 2,
-    maxX: x + width / 2,
-    minY: y,
-    maxY: y + height,
-    minZ: z - depth / 2,
-    maxZ: z + depth / 2,
-    tag: 'prematch_barrier',
-  };
-
   function update(dt) {
     if (!active) return { active: false, remaining: 0 };
     remaining = Math.max(0, remaining - dt);
 
-    const pulse = 0.24 + Math.sin(performance.now() * 0.008) * 0.09;
+    const pulse = 0.20 + Math.sin(performance.now() * 0.008) * 0.08;
     panelMat.opacity = pulse;
 
     if (remaining <= 0) {
@@ -482,8 +525,8 @@ export function createPreMatchRectangularBarrier({
     return { active: true, remaining: Math.ceil(remaining), exactRemaining: remaining };
   }
 
-  function getColliderIfActive() {
-    return active ? collider : null;
+  function getCollidersIfActive() {
+    return active ? colliders : [];
   }
 
   function skipNow() {
@@ -493,9 +536,7 @@ export function createPreMatchRectangularBarrier({
   }
 
   function dispose() {
-    panelGeo.dispose();
-    edges.dispose();
-    barGeo.dispose();
+    for (const d of disposables) d.dispose();
     panelMat.dispose();
     edgeMat.dispose();
     barMat.dispose();
@@ -503,9 +544,11 @@ export function createPreMatchRectangularBarrier({
 
   return {
     group,
-    collider,
+    colliders,
+    collider: colliders[0],
     update,
-    getColliderIfActive,
+    getColliderIfActive: () => (active ? colliders[0] : null),
+    getCollidersIfActive,
     skipNow,
     dispose,
     isActive: () => active,

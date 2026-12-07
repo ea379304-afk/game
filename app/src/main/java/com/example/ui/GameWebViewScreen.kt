@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.ui.theme.ObsidianBg
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 private const val ASSET_HOST = "appassets.androidplatform.net"
@@ -40,6 +41,11 @@ private const val ENTRY_URL = "https://$ASSET_HOST/assets/game/index.html"
 private class DustOpsJsBridge(
     private val onEngineReady: () -> Unit,
     private val onLobbyMusicChanged: (Boolean, Float, Boolean) -> Unit,
+    private val onSignInGoogle: () -> Unit,
+    private val onSignOutGoogle: () -> Unit,
+    private val onSyncCloudSave: (String) -> Unit,
+    private val onRequestCloudLoad: () -> Unit,
+    private val onSetTargetFps: (Int) -> Unit,
 ) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -51,6 +57,33 @@ private class DustOpsJsBridge(
     @JavascriptInterface
     fun setLobbyMusicState(playing: Boolean, volume: Float, muted: Boolean) {
         mainHandler.post { onLobbyMusicChanged(playing, volume, muted) }
+    }
+
+    @JavascriptInterface
+    fun signInWithGoogle() {
+        mainHandler.post { onSignInGoogle() }
+    }
+
+    @JavascriptInterface
+    fun signOutGoogle() {
+        mainHandler.post { onSignOutGoogle() }
+    }
+
+    @JavascriptInterface
+    fun syncCloudSave(saveJson: String?) {
+        if (!saveJson.isNullOrBlank()) {
+            mainHandler.post { onSyncCloudSave(saveJson) }
+        }
+    }
+
+    @JavascriptInterface
+    fun requestCloudLoad() {
+        mainHandler.post { onRequestCloudLoad() }
+    }
+
+    @JavascriptInterface
+    fun setTargetFps(fps: Int) {
+        mainHandler.post { onSetTargetFps(fps) }
     }
 
     @JavascriptInterface
@@ -69,8 +102,18 @@ private class DustOpsJsBridge(
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun GameWebViewScreen(
+    userUid: String,
+    userEmail: String?,
+    userDisplayName: String?,
+    cloudSaveJson: String?,
+    cloudRevision: Int,
     onEngineReady: () -> Unit,
     onLobbyMusicChanged: (Boolean, Float, Boolean) -> Unit,
+    onSignInGoogle: () -> Unit,
+    onSignOutGoogle: () -> Unit,
+    onSyncCloudSave: (String) -> Unit,
+    onRequestCloudLoad: () -> Unit,
+    onSetTargetFps: (Int) -> Unit,
 ) {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var bridgeReady by remember { mutableStateOf(false) }
@@ -102,6 +145,33 @@ fun GameWebViewScreen(
         }
     }
 
+    LaunchedEffect(bridgeReady, userUid, userEmail, userDisplayName) {
+        val wv = webViewRef
+        if (wv != null && bridgeReady) {
+            val authJson = JSONObject().apply {
+                put("signedIn", userUid.isNotBlank())
+                put("uid", userUid)
+                put("email", userEmail ?: "")
+                put("displayName", userDisplayName ?: "")
+            }.toString()
+            wv.evaluateJavascript(
+                "window.DustOpsBridge && window.DustOpsBridge.onGoogleAuthResult && window.DustOpsBridge.onGoogleAuthResult($authJson);",
+                null,
+            )
+        }
+    }
+
+    LaunchedEffect(bridgeReady, cloudSaveJson, cloudRevision) {
+        val wv = webViewRef
+        if (wv != null && bridgeReady && !cloudSaveJson.isNullOrBlank()) {
+            val quotedJson = JSONObject.quote(cloudSaveJson)
+            wv.evaluateJavascript(
+                "window.DustOpsBridge && window.DustOpsBridge.onCloudSaveLoaded && window.DustOpsBridge.onCloudSaveLoaded($quotedJson);",
+                null,
+            )
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.apply {
@@ -127,6 +197,11 @@ fun GameWebViewScreen(
                             onEngineReady()
                         },
                         onLobbyMusicChanged = onLobbyMusicChanged,
+                        onSignInGoogle = onSignInGoogle,
+                        onSignOutGoogle = onSignOutGoogle,
+                        onSyncCloudSave = onSyncCloudSave,
+                        onRequestCloudLoad = onRequestCloudLoad,
+                        onSetTargetFps = onSetTargetFps,
                     ),
                 ).also { wv ->
                     webViewRef = wv
@@ -208,6 +283,7 @@ private fun createTacticalWebView(
                         assetPath.endsWith(".svg") -> "image/svg+xml"
                         assetPath.endsWith(".mp3") -> "audio/mpeg"
                         assetPath.endsWith(".m4a") -> "audio/mp4"
+                        assetPath.endsWith(".wav") -> "audio/wav"
                         assetPath.endsWith(".png") -> "image/png"
                         assetPath.endsWith(".jpg") -> "image/jpeg"
                         else -> "application/octet-stream"

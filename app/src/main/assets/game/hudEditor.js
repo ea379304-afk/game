@@ -6,7 +6,6 @@ const HUD_WIDGET_DEFS = [
   { key: 'alt',      label: 'MIRA',          w: 58,  h: 58,  round: true },
   { key: 'jump',     label: 'PULAR',         w: 54,  h: 54,  round: true },
   { key: 'crouch',    label: 'AGACHAR',       w: 54,  h: 54,  round: true },
-  { key: 'sprint',    label: 'CORRER',        w: 54,  h: 54,  round: true },
   { key: 'leanLeft',  label: 'INCLINAR ESQ',  w: 50,  h: 50,  round: true },
   { key: 'leanRight', label: 'INCLINAR DIR',  w: 50,  h: 50,  round: true },
   { key: 'reload',    label: 'RECARREGAR',    w: 54,  h: 54,  round: true },

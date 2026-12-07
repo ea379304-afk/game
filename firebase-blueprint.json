@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserSaveProfile": {
+      "title": "UserSaveProfile",
+      "description": "Cloud-synced player progression, cosmetics inventory, match preferences, HUD layout, and settings for multi-device Raven accounts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this save document."
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Player tactical codename shown in lobby and scoreboard."
+        },
+        "avatarId": {
+          "type": "integer",
+          "description": "Selected tactical avatar index."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total experience points earned."
+        },
+        "silverCoins": {
+          "type": "integer",
+          "description": "Current Silver Coins balance."
+        },
+        "gold": {
+          "type": "integer",
+          "description": "Current Gold balance."
+        },
+        "kills": {
+          "type": "integer",
+          "description": "Cumulative career kills."
+        },
+        "deaths": {
+          "type": "integer",
+          "description": "Cumulative career deaths."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Cumulative career match wins."
+        },
+        "lastDailyCrateMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds of last daily crate claim."
+        },
+        "lastRenameMs": {
+          "type": "integer",
+          "description": "Epoch milliseconds of last player rename."
+        },
+        "updatedAtMs": {
+          "type": "integer",
+          "description": "Client timestamp in epoch milliseconds of the latest save change."
+        },
+        "equippedAgentCT": {
+          "type": "string",
+          "description": "Equipped CT operator skin ID."
+        },
+        "equippedAgentTR": {
+          "type": "string",
+          "description": "Equipped TR operator skin ID."
+        },
+        "equippedGloveCT": {
+          "type": "string",
+          "description": "Equipped CT glove ID."
+        },
+        "equippedGloveTR": {
+          "type": "string",
+          "description": "Equipped TR glove ID."
+        },
+        "equippedKnifeCT": {
+          "type": "string",
+          "description": "Equipped CT knife ID."
+        },
+        "equippedKnifeTR": {
+          "type": "string",
+          "description": "Equipped TR knife ID."
+        },
+        "equippedLobbyWeaponCT": {
+          "type": "string",
+          "description": "Equipped weapon or knife displayed in CT lobby pose."
+        },
+        "equippedLobbyWeaponTR": {
+          "type": "string",
+          "description": "Equipped weapon or knife displayed in TR lobby pose."
+        },
+        "unlockedAgentIds": {
+          "type": "array",
+          "description": "List of unlocked operator skin IDs."
+        },
+        "unlockedGloveIds": {
+          "type": "array",
+          "description": "List of unlocked glove IDs."
+        },
+        "unlockedKitIds": {
+          "type": "array",
+          "description": "List of unlocked team kit bundle IDs."
+        },
+        "claimedRankIndices": {
+          "type": "array",
+          "description": "List of claimed rank reward indices."
+        },
+        "unlockedWeaponSkins": {
+          "type": "array",
+          "description": "List of owned weapon skin objects with uid, weaponId, skinId, statTrack, and statKills."
+        },
+        "equippedWeaponSkins": {
+          "type": "object",
+          "description": "Map with CT and TR sub-maps linking weaponId to unlocked skin uid."
+        },
+        "matchPrefs": {
+          "type": "object",
+          "description": "Selected side, mapId, gameMode, teamSize, difficulty, and lowGravity."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Graphics, targetFps (60/90/120), audio, sensitivity, and HUD button toggle preferences."
+        },
+        "hudLayout": {
+          "type": "object",
+          "description": "Custom drag-and-resize HUD widget coordinates, scale, and opacity."
+        },
+        "elitePass": {
+          "type": "object",
+          "description": "Elite Pass XP, unlock percentage (0/50/100), claimed free/paid tiers, missions, and exclusive avatars."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "playerName",
+        "xp",
+        "silverCoins",
+        "gold",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserSaveProfile"
+      },
+      "description": "Per-user cloud save document supporting multi-device login and sync."
+    }
+  }
+}

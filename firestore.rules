@@ -1,0 +1,166 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function allowedProfileKeys() {
+      return [
+        'userId',
+        'playerName',
+        'avatarId',
+        'xp',
+        'silverCoins',
+        'gold',
+        'kills',
+        'deaths',
+        'wins',
+        'lastDailyCrateMs',
+        'lastRenameMs',
+        'updatedAtMs',
+        'equippedAgentCT',
+        'equippedAgentTR',
+        'equippedGloveCT',
+        'equippedGloveTR',
+        'equippedKnifeCT',
+        'equippedKnifeTR',
+        'equippedLobbyWeaponCT',
+        'equippedLobbyWeaponTR',
+        'unlockedAgentIds',
+        'unlockedGloveIds',
+        'unlockedKitIds',
+        'claimedRankIndices',
+        'unlockedWeaponSkins',
+        'equippedWeaponSkins',
+        'matchPrefs',
+        'settings',
+        'hudLayout',
+        'elitePass',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function allowedMutableProfileKeys() {
+      return [
+        'playerName',
+        'avatarId',
+        'xp',
+        'silverCoins',
+        'gold',
+        'kills',
+        'deaths',
+        'wins',
+        'lastDailyCrateMs',
+        'lastRenameMs',
+        'updatedAtMs',
+        'equippedAgentCT',
+        'equippedAgentTR',
+        'equippedGloveCT',
+        'equippedGloveTR',
+        'equippedKnifeCT',
+        'equippedKnifeTR',
+        'equippedLobbyWeaponCT',
+        'equippedLobbyWeaponTR',
+        'unlockedAgentIds',
+        'unlockedGloveIds',
+        'unlockedKitIds',
+        'claimedRankIndices',
+        'unlockedWeaponSkins',
+        'equippedWeaponSkins',
+        'matchPrefs',
+        'settings',
+        'hudLayout',
+        'elitePass',
+        'updatedAt'
+      ];
+    }
+
+    function isValidStringOpt(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidIntOpt(data, field, minVal) {
+      return !(field in data) || (data[field] is int && data[field] >= minVal);
+    }
+
+    function isValidUserSaveProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid && data.userId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 24 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.silverCoins is int && data.silverCoins >= 0 && data.silverCoins <= 100000000 &&
+             data.gold is int && data.gold >= 0 && data.gold <= 100000000 &&
+             isValidIntOpt(data, 'avatarId', 0) &&
+             isValidIntOpt(data, 'kills', 0) &&
+             isValidIntOpt(data, 'deaths', 0) &&
+             isValidIntOpt(data, 'wins', 0) &&
+             isValidIntOpt(data, 'lastDailyCrateMs', 0) &&
+             isValidIntOpt(data, 'lastRenameMs', 0) &&
+             isValidIntOpt(data, 'updatedAtMs', 0) &&
+             isValidStringOpt(data, 'equippedAgentCT', 64) &&
+             isValidStringOpt(data, 'equippedAgentTR', 64) &&
+             isValidStringOpt(data, 'equippedGloveCT', 64) &&
+             isValidStringOpt(data, 'equippedGloveTR', 64) &&
+             isValidStringOpt(data, 'equippedKnifeCT', 64) &&
+             isValidStringOpt(data, 'equippedKnifeTR', 64) &&
+             isValidStringOpt(data, 'equippedLobbyWeaponCT', 64) &&
+             isValidStringOpt(data, 'equippedLobbyWeaponTR', 64) &&
+             (!('unlockedAgentIds' in data) || (data.unlockedAgentIds is list && data.unlockedAgentIds.size() <= 100 && (data.unlockedAgentIds.size() == 0 || data.unlockedAgentIds[0] is string))) &&
+             (!('unlockedGloveIds' in data) || (data.unlockedGloveIds is list && data.unlockedGloveIds.size() <= 100 && (data.unlockedGloveIds.size() == 0 || data.unlockedGloveIds[0] is string))) &&
+             (!('unlockedKitIds' in data) || (data.unlockedKitIds is list && data.unlockedKitIds.size() <= 50 && (data.unlockedKitIds.size() == 0 || data.unlockedKitIds[0] is string))) &&
+             (!('claimedRankIndices' in data) || (data.claimedRankIndices is list && data.claimedRankIndices.size() <= 30 && (data.claimedRankIndices.size() == 0 || data.claimedRankIndices[0] is int))) &&
+             (!('unlockedWeaponSkins' in data) || (data.unlockedWeaponSkins is list && data.unlockedWeaponSkins.size() <= 300 && (data.unlockedWeaponSkins.size() == 0 || data.unlockedWeaponSkins[0] is map))) &&
+             (!('equippedWeaponSkins' in data) || (data.equippedWeaponSkins is map && data.equippedWeaponSkins.size() <= 4)) &&
+             (!('matchPrefs' in data) || (data.matchPrefs is map && data.matchPrefs.size() <= 16)) &&
+             (!('settings' in data) || (data.settings is map && data.settings.size() <= 24)) &&
+             (!('hudLayout' in data) || (data.hudLayout is map && data.hudLayout.size() <= 24)) &&
+             (!('elitePass' in data) || (data.elitePass is map && data.elitePass.size() <= 12)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'playerName', 'xp', 'silverCoins', 'gold', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(allowedProfileKeys()) &&
+                       isValidUserSaveProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasOnly(allowedProfileKeys()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidUserSaveProfile(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(allowedMutableProfileKeys());
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+  }
+}

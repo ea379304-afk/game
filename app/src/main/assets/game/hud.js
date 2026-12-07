@@ -64,11 +64,9 @@ export class HudController {
       touchControls: document.getElementById('touch-controls'),
       tbtnInteract: document.getElementById('tbtn-interact'),
       tbtnCrouch: document.getElementById('tbtn-crouch'),
-      tbtnSprint: document.getElementById('tbtn-sprint'),
       tbtnLeanLeft: document.getElementById('tbtn-lean-left'),
       tbtnLeanRight: document.getElementById('tbtn-lean-right'),
       desktopStanceBar: document.getElementById('desktop-stance-bar'),
-      dbtnSprint: document.getElementById('dbtn-sprint'),
       dbtnLeanLeft: document.getElementById('dbtn-lean-left'),
       dbtnLeanRight: document.getElementById('dbtn-lean-right'),
       btnMute: document.getElementById('btn-hud-mute'),
@@ -77,7 +75,6 @@ export class HudController {
 
     this.mmCtx = this.el.minimap.getContext('2d');
     this.hitTimer = null;
-    this._forwardHoldSec = 0;
     this._autoSprinting = false;
     this.touchInput = {
       moveX: 0,
@@ -124,10 +121,8 @@ export class HudController {
     this._bindTap(document.getElementById('btn-back-lobby'), () => this.cb.exitToLobby());
     this._bindTap(this.el.dbtnLeanLeft, () => this.cb.onToggleLean?.(-1));
     this._bindTap(this.el.dbtnLeanRight, () => this.cb.onToggleLean?.(1));
-    this._bindTap(this.el.dbtnSprint, () => this.cb.onToggleSprint?.());
     this._bindTap(this.el.tbtnLeanLeft, () => this.cb.onToggleLean?.(-1));
     this._bindTap(this.el.tbtnLeanRight, () => this.cb.onToggleLean?.(1));
-    this._bindTap(this.el.tbtnSprint, () => this.cb.onToggleSprint?.());
   }
 
   _bindTouchControls() {
@@ -147,7 +142,6 @@ export class HudController {
       this.touchInput.moveX = 0;
       this.touchInput.moveY = 0;
       this.touchInput.walkOnly = false;
-      this._forwardHoldSec = 0;
       if (this._autoSprinting) {
         this._autoSprinting = false;
         this.cb.onSetSprint?.(false);
@@ -177,7 +171,12 @@ export class HudController {
           joyKnob.style.transform = `translate(calc(-50% + ${nx}px), calc(-50% + ${ny}px))`;
           this.touchInput.moveX = nx / maxR;
           this.touchInput.moveY = -ny / maxR;
-          this.touchInput.walkOnly = dist < maxR * 0.45;
+          this.touchInput.walkOnly = dist < maxR * 0.42;
+          const shouldSprint = this.touchInput.moveY >= 0.45 && !this.touchInput.walkOnly && !this.touchInput.crouch;
+          if (shouldSprint !== this._autoSprinting) {
+            this._autoSprinting = shouldSprint;
+            this.cb.onSetSprint?.(shouldSprint);
+          }
         }
       }
     });
@@ -260,9 +259,7 @@ export class HudController {
       e.preventDefault();
       this.touchInput.crouch = !this.touchInput.crouch;
       if (this.touchInput.crouch) {
-        this._forwardHoldSec = 0;
         this._autoSprinting = false;
-        this.cb.onSetSprint?.(false);
       }
       this.el.tbtnCrouch.classList.toggle('active', this.touchInput.crouch);
     });
@@ -316,7 +313,6 @@ export class HudController {
       alt:       document.getElementById('tbtn-alt'),
       jump:      document.getElementById('tbtn-jump'),
       crouch:    document.getElementById('tbtn-crouch'),
-      sprint:    this.el.tbtnSprint,
       leanLeft:  this.el.tbtnLeanLeft,
       leanRight: this.el.tbtnLeanRight,
       reload:    document.getElementById('tbtn-reload'),
@@ -340,29 +336,37 @@ export class HudController {
     }
   }
 
-  updateTouchAutoSprint(dt) {
-    if (this.touchInput.moveY >= 0.72 && !this.touchInput.crouch && !this.touchInput.walkOnly) {
-      this._forwardHoldSec += dt;
-      if (this._forwardHoldSec >= 1.0 && !this._autoSprinting) {
-        this._autoSprinting = true;
-        this.cb.onSetSprint?.(true);
-      }
-    } else if (this.touchInput.moveY < 0.55 || this.touchInput.crouch) {
-      this._forwardHoldSec = 0;
-      if (this._autoSprinting) {
-        this._autoSprinting = false;
-        this.cb.onSetSprint?.(false);
-      }
+  applyHudButtonsVisibility(hudButtons = {}) {
+    const toggleVis = (el, key) => {
+      if (!el) return;
+      el.style.display = hudButtons[key] === false ? 'none' : '';
+    };
+    toggleVis(document.getElementById('tbtn-swap'), 'swap');
+    toggleVis(document.getElementById('tbtn-reload'), 'reload');
+    toggleVis(document.getElementById('tbtn-crouch'), 'crouch');
+    toggleVis(document.getElementById('tbtn-jump'), 'jump');
+    toggleVis(document.getElementById('tbtn-nade'), 'nade');
+    toggleVis(document.getElementById('tbtn-drop'), 'drop');
+    toggleVis(document.getElementById('tbtn-alt'), 'alt');
+    toggleVis(this.el.tbtnLeanLeft, 'leanLeft');
+    toggleVis(this.el.tbtnLeanRight, 'leanRight');
+    toggleVis(this.el.dbtnLeanLeft, 'leanLeft');
+    toggleVis(this.el.dbtnLeanRight, 'leanRight');
+  }
+
+  updateTouchAutoSprint() {
+    const shouldSprint = this.touchInput.moveY >= 0.45 && !this.touchInput.crouch && !this.touchInput.walkOnly;
+    if (shouldSprint !== this._autoSprinting) {
+      this._autoSprinting = shouldSprint;
+      this.cb.onSetSprint?.(shouldSprint);
     }
   }
 
-  syncStanceButtons(leanTarget = 0, sprinting = false, crouching = false) {
+  syncStanceButtons(leanTarget = 0, _sprinting = false, crouching = false) {
     this.el.tbtnLeanLeft?.classList.toggle('active', leanTarget < 0);
     this.el.tbtnLeanRight?.classList.toggle('active', leanTarget > 0);
     this.el.dbtnLeanLeft?.classList.toggle('active', leanTarget < 0);
     this.el.dbtnLeanRight?.classList.toggle('active', leanTarget > 0);
-    this.el.tbtnSprint?.classList.toggle('active', !!sprinting);
-    this.el.dbtnSprint?.classList.toggle('active', !!sprinting);
     this.el.tbtnCrouch?.classList.toggle('active', !!crouching);
   }
 
@@ -537,16 +541,26 @@ export class HudController {
     for (const u of UTILITY_ITEMS) {
       if (u.team && u.team !== playerState.team) continue;
       let alreadyMax = false;
-      if (u.id === 'kevlar' && playerState.armor >= 100) alreadyMax = true;
-      if (u.id === 'helmet' && playerState.armor >= 100 && playerState.helmet) alreadyMax = true;
-      if (u.id === 'defuse' && playerState.hasDefuseKit) alreadyMax = true;
-      if (['he', 'smoke', 'flash'].includes(u.id) && playerState.nades[u.id] >= 1) alreadyMax = true;
+      let badgeLabel = `$${u.price}`;
+      if (u.id === 'medkit') {
+        if ((playerState.medkitBoughtCount || 0) >= 1) {
+          alreadyMax = true;
+          badgeLabel = 'COMPRADO';
+        } else if (playerState.hp >= 100) {
+          alreadyMax = true;
+          badgeLabel = 'HP CHEIO';
+        }
+      }
+      if (u.id === 'kevlar' && playerState.armor >= 100) { alreadyMax = true; badgeLabel = 'EQUIPADO'; }
+      if (u.id === 'helmet' && playerState.armor >= 100 && playerState.helmet) { alreadyMax = true; badgeLabel = 'EQUIPADO'; }
+      if (u.id === 'defuse' && playerState.hasDefuseKit) { alreadyMax = true; badgeLabel = 'EQUIPADO'; }
+      if (['he', 'smoke', 'flash'].includes(u.id) && playerState.nades[u.id] >= 1) { alreadyMax = true; badgeLabel = 'EQUIPADO'; }
 
       const btn = document.createElement('button');
       btn.className = `buy-item ${alreadyMax ? 'owned' : ''}`;
       btn.disabled = !canBuy || playerState.money < u.price || alreadyMax;
       btn.innerHTML = `
-        <div class="buy-item-top"><span>${u.name}</span><span class="buy-item-price">${alreadyMax ? 'EQUIPADO' : `$${u.price}`}</span></div>
+        <div class="buy-item-top"><span>${u.name}</span><span class="buy-item-price">${badgeLabel}</span></div>
         <div class="buy-item-cat">${u.cat}</div>
         <div class="buy-item-desc">${u.desc}</div>
       `;

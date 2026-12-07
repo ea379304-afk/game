@@ -23,6 +23,10 @@ import {
 } from './preview3d.js';
 import {
   persistSaveData,
+  flushCloudSync,
+  DEFAULT_HUD_LAYOUT,
+  DEFAULT_HUD_BUTTONS,
+  KNIFE_WEAPON_IDS,
   getRankForXp,
   getNextRank,
   getPlayerLevel,
@@ -33,8 +37,25 @@ import {
   applyTeamKit,
   getSkinMeta,
   claimRankReward,
+  ensureElitePassState,
+  normalizeElitePassObj,
+  getElitePassTierInfo,
+  unlockElitePassTierPct,
+  claimElitePassReward,
+  claimAllElitePassRewards,
+  claimElitePassMission,
+  isEliteRewardTrackUnlocked,
   RENAME_COOLDOWN_MS,
 } from './storage.js';
+import {
+  ELITE_PASS_CONFIG,
+  ELITE_PASS_TIERS,
+  ELITE_PASS_MISSIONS,
+  AVATARS_CATALOG,
+  resolveAvatarInfo,
+  renderAvatarContentHtml,
+} from './elitePassData.js';
+import { WEAPONS } from './weapons.js';
 
 function buildRankShieldSvg(rank, size = 32) {
   const tier = rank?.tier || 'bronze';
@@ -219,6 +240,7 @@ export class LobbyUIController {
       modeModal: document.getElementById('mode-map-modal'),
       settingsModal: document.getElementById('settings-modal'),
       ranksModal: document.getElementById('ranks-rewards-modal'),
+      elitePassModal: document.getElementById('elite-pass-modal'),
       goldHubModal: document.getElementById('gold-hub-modal'),
       loadingOverlay: document.getElementById('loading-overlay'),
       loadingTitle: document.getElementById('loading-title'),
@@ -246,8 +268,70 @@ export class LobbyUIController {
       btn.addEventListener('click', () => {
         this.audio.unlock();
         const tab = btn.dataset.tab;
-        this.switchTab(tab);
+        if (tab) this.switchTab(tab);
       });
+    });
+
+    document.getElementById('btn-open-elite-pass')?.addEventListener('click', () => {
+      this.audio.unlock();
+      this.openElitePassModal();
+    });
+    document.getElementById('btn-close-elite-pass')?.addEventListener('click', () => {
+      this.el.elitePassModal?.classList.add('hidden');
+    });
+    document.getElementById('btn-ep-unlock-50')?.addEventListener('click', () => {
+      const ep = ensureElitePassState(this.save);
+      if (ep.unlockedPct >= 50) return;
+      const cost = ELITE_PASS_CONFIG.cost50Pct;
+      if ((this.save.gold || 0) < cost) {
+        this.el.goldHubModal?.classList.remove('hidden');
+        return;
+      }
+      this._requestPurchaseConfirm({
+        title: 'DESBLOQUEAR 50% DO PASSE DE ELITE',
+        desc: 'Desbloqueia toda a Trilha Paga do Nível 1 ao Nível 10 (inclui USP-S Rubi Dracônico, Avatar Oni, Luvas Carbono Âmbar, Valquíria Prime, M4A1-S Cromo Neon e Baioneta M9!).',
+        priceText: `Preço: ${cost.toLocaleString('pt-BR')} GOLD`,
+        onConfirm: () => {
+          const res = unlockElitePassTierPct(this.save, 50);
+          if (res.ok) {
+            this.audio.playCaseWin('Legendary');
+            this.refreshAll();
+            this.renderElitePassModal();
+          }
+        },
+      });
+    });
+    document.getElementById('btn-ep-unlock-100')?.addEventListener('click', () => {
+      const ep = ensureElitePassState(this.save);
+      if (ep.unlockedPct >= 100) return;
+      const cost = ep.unlockedPct >= 50 ? ELITE_PASS_CONFIG.costUpgrade100Pct : ELITE_PASS_CONFIG.cost100Pct;
+      if ((this.save.gold || 0) < cost) {
+        this.el.goldHubModal?.classList.remove('hidden');
+        return;
+      }
+      this._requestPurchaseConfirm({
+        title: 'DESBLOQUEAR PASSE DE ELITE COMPLETO (100%)',
+        desc: ep.unlockedPct >= 50
+          ? 'Completa o Passe do Nível 11 ao 20 (Oni Samurai, Phantom Specter, AWM Relíquia Imperial, Luvas Dragão e AKR/Karambit Corvo Ápice!).'
+          : 'Desbloqueia 100% da Trilha Paga (Níveis 1 a 20), todas as 3 skins exclusivas de personagem, luvas detalhadas, avatares SVG e armas míticas!',
+        priceText: `Preço: ${cost.toLocaleString('pt-BR')} GOLD`,
+        onConfirm: () => {
+          const res = unlockElitePassTierPct(this.save, 100);
+          if (res.ok) {
+            this.audio.playCaseWin('Arcane');
+            this.refreshAll();
+            this.renderElitePassModal();
+          }
+        },
+      });
+    });
+    document.getElementById('btn-ep-claim-all')?.addEventListener('click', () => {
+      const claimed = claimAllElitePassRewards(this.save);
+      if (claimed.length > 0) {
+        this.audio.playCaseWin('Legendary');
+        this.refreshAll();
+        this.renderElitePassModal();
+      }
     });
 
     document.getElementById('btn-lobby-settings')?.addEventListener('click', () => this.openSettings(false));
@@ -456,6 +540,35 @@ export class LobbyUIController {
       this.cb.onApplySettings();
       this.refreshHeader();
     });
+
+    document.getElementById('set-target-fps')?.addEventListener('change', (e) => {
+      const fps = Number(e.target.value) || 60;
+      this.save.settings.targetFps = [60, 90, 120].includes(fps) ? fps : 60;
+      persistSaveData(this.save);
+      this.cb.onApplySettings();
+    });
+
+    const hudBtnIds = [
+      ['set-hbtn-swap', 'swap'],
+      ['set-hbtn-reload', 'reload'],
+      ['set-hbtn-crouch', 'crouch'],
+      ['set-hbtn-jump', 'jump'],
+      ['set-hbtn-alt', 'alt'],
+      ['set-hbtn-nade', 'nade'],
+      ['set-hbtn-drop', 'drop'],
+      ['set-hbtn-lean-left', 'leanLeft'],
+      ['set-hbtn-lean-right', 'leanRight'],
+    ];
+    for (const [domId, key] of hudBtnIds) {
+      document.getElementById(domId)?.addEventListener('change', (e) => {
+        if (!this.save.settings.hudButtons) {
+          this.save.settings.hudButtons = { ...DEFAULT_HUD_BUTTONS };
+        }
+        this.save.settings.hudButtons[key] = !!e.target.checked;
+        persistSaveData(this.save);
+        this.cb.onApplySettings();
+      });
+    }
   }
 
   _bindProfileInputs() {
@@ -496,15 +609,17 @@ export class LobbyUIController {
     document.getElementById('btn-cloud-sync')?.addEventListener('click', () => {
       const st = document.getElementById('google-auth-status');
       if (window.AndroidBridge?.syncCloudSave) {
-        if (st) st.textContent = 'Sincronizando conta na nuvem...';
-        window.AndroidBridge.syncCloudSave(JSON.stringify(this.save));
+        if (st) st.textContent = 'Sincronizando progresso na nuvem...';
+        flushCloudSync(this.save);
+        window.AndroidBridge.requestCloudLoad?.();
       }
     });
 
     document.getElementById('btn-google-signout')?.addEventListener('click', () => {
+      flushCloudSync(this.save);
       window.AndroidBridge?.signOutGoogle?.();
       this.save.googleAccount = null;
-      persistSaveData(this.save);
+      persistSaveData(this.save, { skipCloudSync: true });
       this._renderGoogleAuthStatus();
     });
   }
@@ -512,15 +627,24 @@ export class LobbyUIController {
   handleGoogleAuthResult(payload) {
     if (!payload) return;
     if (payload.signedIn) {
+      const nextUid = payload.uid || '';
+      const switchedAccount = !!(this.save.accountUid && nextUid && this.save.accountUid !== nextUid);
       this.save.googleAccount = {
-        uid: payload.uid || '',
+        uid: nextUid,
         email: payload.email || '',
         displayName: payload.displayName || '',
       };
-      this.save.lastCloudSyncMs = Date.now();
-      persistSaveData(this.save);
-      if (window.AndroidBridge?.syncCloudSave) {
-        window.AndroidBridge.syncCloudSave(JSON.stringify(this.save));
+      if (switchedAccount) {
+        this.save.updatedAtMs = 0;
+      }
+      this.save.accountUid = nextUid;
+      persistSaveData(this.save, { skipCloudSync: true, preserveTimestamp: true });
+      const st = document.getElementById('google-auth-status');
+      if (st) st.textContent = 'Conta conectada! Buscando progresso na nuvem...';
+      if (window.AndroidBridge?.requestCloudLoad) {
+        window.AndroidBridge.requestCloudLoad();
+      } else {
+        flushCloudSync(this.save);
       }
     } else if (payload.error) {
       const st = document.getElementById('google-auth-status');
@@ -530,32 +654,75 @@ export class LobbyUIController {
   }
 
   handleCloudSaveLoaded(jsonStr) {
+    let appliedRemote = false;
     try {
-      const remote = JSON.parse(jsonStr);
-      if (remote && typeof remote === 'object') {
-        if ((remote.xp || 0) > (this.save.xp || 0)) {
+      const remote = jsonStr ? JSON.parse(jsonStr) : null;
+      if (remote && typeof remote === 'object' && Object.keys(remote).length > 0) {
+        const localUid = this.save.accountUid || '';
+        const remoteUid = remote.accountUid || remote.googleAccount?.uid || '';
+        const remoteTs = Number(remote.updatedAtMs || remote.lastCloudSyncMs || 0);
+        const localTs = Number(this.save.updatedAtMs || 0);
+        const remoteXp = Number(remote.xp || 0);
+        const localXp = Number(this.save.xp || 0);
+        const shouldRestore =
+          !localUid ||
+          (remoteUid && remoteUid !== localUid) ||
+          localTs === 0 ||
+          remoteTs > localTs ||
+          (remoteTs === 0 && remoteXp > localXp);
+
+        if (shouldRestore) {
+          const currentGoogle = this.save.googleAccount;
           Object.assign(this.save, remote);
-          persistSaveData(this.save);
+          if (currentGoogle?.uid) {
+            this.save.googleAccount = currentGoogle;
+            this.save.accountUid = currentGoogle.uid;
+          }
+          this.save.settings = {
+            ...(this.save.settings || {}),
+            hudButtons: {
+              ...DEFAULT_HUD_BUTTONS,
+              ...(remote.settings?.hudButtons || {}),
+            },
+          };
+          this.save.hudLayout = {
+            ...DEFAULT_HUD_LAYOUT,
+            ...(remote.hudLayout || {}),
+          };
+          delete this.save.hudLayout.sprint;
+          if (!this.save.equippedLobbyWeaponCT) this.save.equippedLobbyWeaponCT = 'm4a1';
+          if (!this.save.equippedLobbyWeaponTR) this.save.equippedLobbyWeaponTR = 'akr';
+          this.save.elitePass = normalizeElitePassObj(remote.elitePass || this.save.elitePass);
+          this.save.lastCloudSyncMs = Date.now();
+          persistSaveData(this.save, { skipCloudSync: true, preserveTimestamp: true });
+          this.cb.onApplySettings?.();
           this.refreshAll();
           this.cb.onRefreshStage?.();
+          appliedRemote = true;
+        } else {
+          flushCloudSync(this.save);
         }
-        this.save.lastCloudSyncMs = Date.now();
-        persistSaveData(this.save);
+      } else if (this.save.googleAccount?.uid) {
+        flushCloudSync(this.save);
       }
     } catch {
-      // Ignore malformed cloud snapshot safely
+      if (this.save.googleAccount?.uid) {
+        flushCloudSync(this.save);
+      }
     }
-    this._renderGoogleAuthStatus();
+    this._renderGoogleAuthStatus(appliedRemote ? 'Progresso sincronizado e restaurado da nuvem!' : null);
   }
 
-  _renderGoogleAuthStatus() {
+  _renderGoogleAuthStatus(customNote = null) {
     const st = document.getElementById('google-auth-status');
     const btnIn = document.getElementById('btn-google-signin');
     const btnSync = document.getElementById('btn-cloud-sync');
     const btnOut = document.getElementById('btn-google-signout');
     const acc = this.save.googleAccount;
     if (acc && (acc.email || acc.displayName)) {
-      if (st) st.textContent = `Conectada: ${acc.email || acc.displayName}`;
+      if (st) {
+        st.textContent = customNote || `Conectada: ${acc.email || acc.displayName} • Auto-sync ativo`;
+      }
       btnIn?.classList.add('hidden');
       btnSync?.classList.remove('hidden');
       btnOut?.classList.remove('hidden');
@@ -687,7 +854,10 @@ export class LobbyUIController {
     const claimed = this.save.claimedRankIndices || [];
     const hasPendingReward = RANKS_17.some((r) => (this.save.xp || 0) >= r.minXp && !claimed.includes(r.index));
 
-    if (this.el.topAvatar) this.el.topAvatar.textContent = AVATARS[this.save.avatarId % AVATARS.length];
+    if (this.el.topAvatar) {
+      const av = resolveAvatarInfo(this.save);
+      this.el.topAvatar.innerHTML = renderAvatarContentHtml(av);
+    }
     if (this.el.topRankBadge) {
       this.el.topRankBadge.innerHTML = buildRankShieldSvg(rank, 32) + (hasPendingReward ? '<span class="rank-claim-dot"></span>' : '');
       this.el.topRankBadge.style.borderColor = rank.color;
@@ -702,6 +872,15 @@ export class LobbyUIController {
     }
     if (this.el.topSilver) this.el.topSilver.textContent = this.save.silverCoins.toLocaleString('pt-BR');
     if (this.el.topGold) this.el.topGold.textContent = this.save.gold.toLocaleString('pt-BR');
+
+    const epInfo = getElitePassTierInfo(this.save);
+    const ep = ensureElitePassState(this.save);
+    const hasPassNotify = ELITE_PASS_TIERS.some(
+      (t) =>
+        epInfo.tier >= t.tier &&
+        (!ep.claimedFree.includes(t.tier) || (isEliteRewardTrackUnlocked(ep, t.tier, 'paid') && !ep.claimedPaid.includes(t.tier)))
+    ) || ELITE_PASS_MISSIONS.some((m) => (ep.missions?.[m.stat] || 0) >= m.target);
+    document.getElementById('sb-pass-dot')?.classList.toggle('hidden', !hasPassNotify);
 
     const muteBtn = document.getElementById('btn-lobby-mute');
     if (muteBtn) muteBtn.textContent = this.save.settings.muted ? '✕' : '♪';
@@ -821,12 +1000,47 @@ export class LobbyUIController {
   // =========================================================================
   // INVENTORY + WEAPONS + GLOVES + AGENTS
   // =========================================================================
+  _renderLobbyWeaponBar() {
+    const bar = document.getElementById('inv-lobby-weapon-bar');
+    if (!bar) return;
+    const side = this.save.matchPrefs?.side === 'CT' ? 'CT' : 'TR';
+    const currentId = side === 'CT'
+      ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+      : (this.save.equippedLobbyWeaponTR || 'akr');
+
+    const lobbyChoices = [
+      'm4a1', 'akr', 'm16', 'awm', 'mp7', 'p90', 'sm1014', 'deagle', 'usp', 'g22',
+      'karambit', 'butterfly', 'm9_bayonet', 'tactical_knife', 'flip_knife', 'gut_knife',
+      'huntsman', 'falchion', 'shadow_daggers', 'bowie',
+    ];
+    bar.innerHTML = `<span class="ilwb-lbl">ARMA NO LOBBY (${side}):</span>`;
+    for (const wId of lobbyChoices) {
+      const w = WEAPONS[wId];
+      if (!w) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `opt-chip ${currentId === wId ? 'active' : ''}`;
+      btn.textContent = w.name;
+      btn.addEventListener('click', () => {
+        if (side === 'CT') this.save.equippedLobbyWeaponCT = wId;
+        else this.save.equippedLobbyWeaponTR = wId;
+        persistSaveData(this.save);
+        this.audio.playBuy?.();
+        this._renderLobbyWeaponBar();
+        this.cb.onInspectTarget(null);
+        this.cb.onRefreshStage?.();
+      });
+      bar.appendChild(btn);
+    }
+  }
+
   renderInventory() {
     const grid = document.getElementById('inv-grid');
     const detail = document.getElementById('inv-detail-panel');
     if (!grid || !detail) return;
     clearPreviewQueue();
     grid.innerHTML = '';
+    this._renderLobbyWeaponBar();
 
     const renderEmpty = (msg, targetShopTab) => {
       grid.innerHTML = `
@@ -1051,6 +1265,9 @@ export class LobbyUIController {
           ${(isEqCT || isEqTR) ? '<button id="btn-uneq-wpn" class="mini-close-btn">Usar Padrão</button>' : ''}
         ` : `<div class="inv-locked-note">Compre na Loja ou abra Caixas para equipar em partida.</div>`}
       </div>
+      <div class="inv-det-actions" style="margin-top:6px;">
+        <button id="btn-lobby-wpn-cur" class="opt-chip">✋ Segurar no Lobby</button>
+      </div>
     `;
 
     const sideBtns = [
@@ -1065,11 +1282,30 @@ export class LobbyUIController {
       });
     });
 
+    detail.querySelector('#btn-lobby-wpn-cur')?.addEventListener('click', () => {
+      const side = this.save.matchPrefs?.side === 'CT' ? 'CT' : 'TR';
+      if (isOwned) {
+        equipWeaponSkinForSide(this.save, item.uid, side);
+      }
+      if (side === 'CT') this.save.equippedLobbyWeaponCT = item.weaponId;
+      else this.save.equippedLobbyWeaponTR = item.weaponId;
+      persistSaveData(this.save);
+      this.audio.playBuy?.();
+      this._renderLobbyWeaponBar();
+      this.cb.onInspectTarget(null);
+      this.cb.onRefreshStage?.();
+      this.renderInventory();
+    });
+
     if (isOwned) {
       const onEquipSide = (side) => {
         equipWeaponSkinForSide(this.save, item.uid, side);
+        if (side === 'CT' || side === 'BOTH') this.save.equippedLobbyWeaponCT = item.weaponId;
+        if (side === 'TR' || side === 'BOTH') this.save.equippedLobbyWeaponTR = item.weaponId;
+        persistSaveData(this.save);
         if (skin.hasLightningEffect) this.audio.playThunderEquip?.();
         else this.audio.playBuy();
+        this._renderLobbyWeaponBar();
         this.cb.onRefreshStage();
         this.renderInventory();
       };
@@ -1637,7 +1873,7 @@ export class LobbyUIController {
       });
       container.appendChild(selectorBar);
 
-      const skinItems = SKINS_CATALOG_40.filter((s) => s.id !== 0);
+      const skinItems = SKINS_CATALOG_40.filter((s) => s.id !== 0 && !s.passExclusive);
       this._renderRarityGroupedCards(
         container,
         skinItems,
@@ -1726,7 +1962,7 @@ export class LobbyUIController {
 
     // 3. TAB: PERSONAGENS (Separados por raridade - mais raros em baixo)
     if (this.shopTab === 'agents') {
-      const purchasableAgents = AGENT_SKINS.filter((ag) => !(ag.priceCoins === 0 && ag.priceGold === 0));
+      const purchasableAgents = AGENT_SKINS.filter((ag) => !ag.passExclusive && !(ag.priceCoins === 0 && ag.priceGold === 0));
       this._renderRarityGroupedCards(
         container,
         purchasableAgents,
@@ -1809,7 +2045,7 @@ export class LobbyUIController {
 
     // 4. TAB: LUVAS (Separadas por raridade - mais raras em baixo)
     if (this.shopTab === 'gloves') {
-      const purchasableGloves = GLOVE_SKINS.filter((gl) => !(gl.priceCoins === 0 && gl.priceGold === 0));
+      const purchasableGloves = GLOVE_SKINS.filter((gl) => !gl.passExclusive && !(gl.priceCoins === 0 && gl.priceGold === 0));
       this._renderRarityGroupedCards(
         container,
         purchasableGloves,
@@ -2166,12 +2402,30 @@ export class LobbyUIController {
     const avatarRow = document.getElementById('profile-avatar-row');
     if (avatarRow) {
       avatarRow.innerHTML = '';
-      AVATARS.forEach((ico, idx) => {
+      const ep = ensureElitePassState(this.save);
+      const currentKey = ep.equippedAvatarKey || '';
+      AVATARS_CATALOG.forEach((av) => {
+        const isOwned = !av.passExclusive || ep.unlockedAvatarIds.includes(av.key);
+        const isActive = av.passExclusive
+          ? currentKey === av.key
+          : !currentKey && Number(this.save.avatarId) === av.id;
         const b = document.createElement('button');
-        b.className = `avatar-pick-btn ${this.save.avatarId === idx ? 'active' : ''}`;
-        b.textContent = ico;
+        b.type = 'button';
+        b.title = isOwned ? av.name : `${av.name} (Exclusivo Passe de Elite)`;
+        b.className = `avatar-pick-btn ${isActive ? 'active' : ''} ${av.passExclusive ? 'exclusive-av' : ''} ${!isOwned ? 'pass-locked' : ''}`;
+        b.innerHTML = renderAvatarContentHtml(av);
         b.addEventListener('click', () => {
-          this.save.avatarId = idx;
+          if (!isOwned) {
+            this.el.settingsModal?.classList.add('hidden');
+            this.openElitePassModal();
+            return;
+          }
+          if (av.passExclusive) {
+            ep.equippedAvatarKey = av.key;
+          } else {
+            ep.equippedAvatarKey = '';
+            this.save.avatarId = av.id;
+          }
           persistSaveData(this.save);
           this.refreshHeader();
           this.renderProfile();
@@ -2181,6 +2435,195 @@ export class LobbyUIController {
     }
 
     this._renderGoogleAuthStatus();
+  }
+
+  openElitePassModal() {
+    this.renderElitePassModal();
+    this.el.elitePassModal?.classList.remove('hidden');
+  }
+
+  _buildPassRewardVisualHtml(reward) {
+    if (!reward) return '<span>—</span>';
+    if (reward.type === 'coins') {
+      return `<div style="font-size:15px;font-weight:900;color:#e2e8f0;">+${reward.amount.toLocaleString('pt-BR')} <span style="font-size:10px;color:#94a3b8;">COINS</span></div>`;
+    }
+    if (reward.type === 'gold') {
+      return `<div style="font-size:15px;font-weight:900;color:#fde047;">+${reward.amount} <span style="font-size:10px;color:#fbbf24;">GOLD</span></div>`;
+    }
+    if (reward.type === 'avatar') {
+      const av = AVATARS_CATALOG.find((a) => a.key === reward.avatarKey);
+      return av ? renderAvatarContentHtml(av) : '<span>★</span>';
+    }
+    if (reward.type === 'weapon_skin') {
+      const imgUrl = getWeaponPreviewUrl(reward.weaponId, reward.skinId, !!reward.statTrack);
+      return `<img src="${imgUrl}" alt="${reward.label || ''}" />`;
+    }
+    if (reward.type === 'glove') {
+      const gl = GLOVE_SKINS.find((g) => g.id === reward.gloveId);
+      const imgUrl = gl ? getGlovePreviewUrl(gl) : '';
+      return imgUrl ? `<img src="${imgUrl}" alt="${reward.label || ''}" />` : '<span>🧤</span>';
+    }
+    if (reward.type === 'agent') {
+      const ag = AGENT_SKINS.find((a) => a.id === reward.agentId);
+      const imgUrl = ag ? getAgentPreviewUrl(ag) : '';
+      return imgUrl ? `<img src="${imgUrl}" alt="${reward.label || ''}" />` : '<span>🎖️</span>';
+    }
+    if (reward.type === 'bundle') {
+      const subWpn = reward.items?.find((x) => x.type === 'weapon_skin');
+      const subAg = reward.items?.find((x) => x.type === 'agent');
+      if (subAg) {
+        const ag = AGENT_SKINS.find((a) => a.id === subAg.agentId);
+        if (ag) return `<img src="${getAgentPreviewUrl(ag)}" alt="${reward.label || ''}" />`;
+      }
+      if (subWpn) {
+        return `<img src="${getWeaponPreviewUrl(subWpn.weaponId, subWpn.skinId, !!subWpn.statTrack)}" alt="${reward.label || ''}" />`;
+      }
+    }
+    return '<span>★</span>';
+  }
+
+  renderElitePassModal() {
+    const ep = ensureElitePassState(this.save);
+    const info = getElitePassTierInfo(this.save);
+
+    const tierPill = document.getElementById('ep-tier-pill');
+    const statusPill = document.getElementById('ep-status-pill');
+    const xpFill = document.getElementById('ep-xp-fill');
+    const xpText = document.getElementById('ep-xp-text');
+    const btn50 = document.getElementById('btn-ep-unlock-50');
+    const btn100 = document.getElementById('btn-ep-unlock-100');
+
+    if (tierPill) tierPill.textContent = `NÍVEL ${info.tier} / ${info.maxTiers}`;
+    if (statusPill) {
+      statusPill.className = `ep-status-pill ${ep.unlockedPct >= 100 ? 'pct100' : ep.unlockedPct >= 50 ? 'pct50' : ''}`;
+      statusPill.textContent = ep.unlockedPct >= 100
+        ? 'PASSE COMPLETO (100%)'
+        : ep.unlockedPct >= 50
+          ? '50% DESBLOQUEADO (NV. 1–10)'
+          : 'TRILHA GRATUITA';
+    }
+    if (xpFill) xpFill.style.width = `${info.pctInTier}%`;
+    if (xpText) {
+      xpText.textContent = info.tier >= info.maxTiers
+        ? `${info.xp.toLocaleString('pt-BR')} XP • NÍVEL MÁXIMO`
+        : `${info.currentTierXp} / ${info.xpPerTier} XP (Próx. Nv.${info.tier + 1})`;
+    }
+    if (btn50) {
+      btn50.disabled = ep.unlockedPct >= 50;
+      btn50.textContent = ep.unlockedPct >= 50 ? '50% DESBLOQUEADO ✓' : 'DESBLOQUEAR 50% • 500 GOLD';
+    }
+    if (btn100) {
+      btn100.disabled = ep.unlockedPct >= 100;
+      btn100.textContent = ep.unlockedPct >= 100
+        ? 'PASSE COMPLETO 100% ✓'
+        : ep.unlockedPct >= 50
+          ? 'COMPLETAR 100% • 1.100 GOLD'
+          : 'PASSE COMPLETO 100% • 1.600 GOLD';
+    }
+
+    const grid = document.getElementById('ep-tracks-grid');
+    if (grid) {
+      grid.innerHTML = '';
+      ELITE_PASS_TIERS.forEach((tObj) => {
+        const reached = info.tier >= tObj.tier;
+        const col = document.createElement('div');
+        col.className = `ep-tier-col ${reached ? 'reached' : ''}`;
+
+        const buildTrackCard = (reward, track) => {
+          const rConf = RARITY_CONFIG[reward?.rarity || 'Common'] || RARITY_CONFIG.Common;
+          const isPaid = track === 'paid';
+          const passOk = isEliteRewardTrackUnlocked(ep, tObj.tier, track);
+          const isClaimed = isPaid ? ep.claimedPaid.includes(tObj.tier) : ep.claimedFree.includes(tObj.tier);
+          const canClaim = reached && passOk && !isClaimed;
+
+          let btnLabel = 'BLOQUEADO';
+          let btnClass = '';
+          if (isClaimed) {
+            btnLabel = 'RESGATADO ✓';
+            btnClass = 'claimed';
+          } else if (canClaim) {
+            btnLabel = 'RESGATAR';
+            btnClass = 'claimable';
+          } else if (!passOk) {
+            btnLabel = tObj.tier <= 10 ? 'REQUER 500 GOLD' : 'REQUER 1.600 GOLD';
+          } else {
+            btnLabel = `NÍVEL ${tObj.tier}`;
+          }
+
+          return `
+            <div class="ep-reward-card ${track} ${isClaimed ? 'claimed' : ''} ${!reached || !passOk ? 'locked' : ''}" style="border-top-color:${rConf.color}">
+              <div class="ep-rc-tag" style="color:${rConf.color}">
+                <span>${isPaid ? 'ELITE' : 'GRÁTIS'}</span>
+                <span>${rConf.label.toUpperCase()}</span>
+              </div>
+              <div class="ep-rc-thumb">${this._buildPassRewardVisualHtml(reward)}</div>
+              <div class="ep-rc-name">${reward?.label || ''}</div>
+              <button type="button" class="ep-rc-btn ${btnClass}" data-eptier="${tObj.tier}" data-eptrack="${track}" ${canClaim ? '' : 'disabled'}>${btnLabel}</button>
+            </div>
+          `;
+        };
+
+        col.innerHTML = `
+          ${buildTrackCard(tObj.free, 'free')}
+          <div class="ep-tier-node">NÍVEL ${tObj.tier}${tObj.isHalfMilestone ? ' • 50%' : tObj.isFinalMilestone ? ' • 100% ★' : ''}</div>
+          ${buildTrackCard(tObj.paid, 'paid')}
+        `;
+
+        col.querySelectorAll('.ep-rc-btn.claimable').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const tierNum = Number(btn.dataset.eptier);
+            const track = btn.dataset.eptrack;
+            const res = claimElitePassReward(this.save, tierNum, track);
+            if (res.ok) {
+              this.audio.playCaseWin(res.reward?.rarity || 'Rare');
+              this.refreshAll();
+              this.renderElitePassModal();
+            }
+          });
+        });
+        grid.appendChild(col);
+
+        if (tObj.tier === ELITE_PASS_CONFIG.halfTier) {
+          const div = document.createElement('div');
+          div.className = 'ep-milestone-divider';
+          div.innerHTML = '<span>MARCO 50% (500 GOLD)</span>';
+          grid.appendChild(div);
+        }
+      });
+    }
+
+    const missionsRow = document.getElementById('ep-missions-row');
+    if (missionsRow) {
+      missionsRow.innerHTML = '';
+      ELITE_PASS_MISSIONS.forEach((m) => {
+        const cur = Number(ep.missions?.[m.stat] || 0);
+        const pct = Math.min(100, Math.round((cur / m.target) * 100));
+        const ready = cur >= m.target;
+        const card = document.createElement('div');
+        card.className = 'ep-mission-card';
+        card.innerHTML = `
+          <div class="ep-m-top">
+            <span>${m.title}</span>
+            <span class="ep-m-xp">+${m.xpReward} XP PASSE</span>
+          </div>
+          <div class="ep-m-desc">${m.desc}</div>
+          <div class="ep-m-bar-wrap">
+            <div class="ep-m-track"><div class="ep-m-fill" style="width:${pct}%"></div></div>
+            <span style="font-size:10px;font-weight:800;color:#cbd5e1;">${Math.min(cur, m.target)}/${m.target}</span>
+            <button type="button" class="ep-m-claim-btn ${ready ? 'ready' : ''}" ${ready ? '' : 'disabled'}>${ready ? 'RESGATAR' : 'EM PROGRESSO'}</button>
+          </div>
+        `;
+        card.querySelector('.ep-m-claim-btn.ready')?.addEventListener('click', () => {
+          const res = claimElitePassMission(this.save, m);
+          if (res.ok) {
+            this.audio.playDailyReward?.();
+            this.refreshAll();
+            this.renderElitePassModal();
+          }
+        });
+        missionsRow.appendChild(card);
+      });
+    }
   }
 
   openSettings(isInMatch = false, defaultTab = 'controls') {
@@ -2207,10 +2650,27 @@ export class LobbyUIController {
     if (fps) fps.checked = !!s.showFps;
     const gr = document.getElementById('set-graphics');
     if (gr) gr.value = s.graphicsQuality || 'high';
+    const tfps = document.getElementById('set-target-fps');
+    if (tfps) tfps.value = String(s.targetFps || 60);
     const tm = document.getElementById('set-touch-mode');
     if (tm) tm.value = s.touchMode || 'auto';
     const mu = document.getElementById('set-muted');
     if (mu) mu.checked = !!s.muted;
+
+    const hb = s.hudButtons || DEFAULT_HUD_BUTTONS;
+    const setHbtn = (id, key) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = hb[key] !== false;
+    };
+    setHbtn('set-hbtn-swap', 'swap');
+    setHbtn('set-hbtn-reload', 'reload');
+    setHbtn('set-hbtn-crouch', 'crouch');
+    setHbtn('set-hbtn-jump', 'jump');
+    setHbtn('set-hbtn-alt', 'alt');
+    setHbtn('set-hbtn-nade', 'nade');
+    setHbtn('set-hbtn-drop', 'drop');
+    setHbtn('set-hbtn-lean-left', 'leanLeft');
+    setHbtn('set-hbtn-lean-right', 'leanRight');
 
     this.renderProfile();
     document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.settab === defaultTab));

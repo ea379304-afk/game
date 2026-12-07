@@ -5,6 +5,10 @@ import {
   WEAPON_LIST_FOR_SKINS,
   RANKS_17,
 } from './skinsData.js';
+import {
+  ELITE_PASS_CONFIG,
+  ELITE_PASS_TIERS,
+} from './elitePassData.js';
 
 const STORAGE_KEY = 'standoff_dustops_v3_save';
 export const RENAME_COOLDOWN_MS = 5 * 60 * 60 * 1000;
@@ -28,7 +32,6 @@ export const DEFAULT_HUD_LAYOUT = {
   alt:      { xPct: 93, yPct: 50, scale: 0.95, opacity: 0.84 },
   jump:     { xPct: 92, yPct: 33, scale: 0.92, opacity: 0.82 },
   crouch:    { xPct: 81, yPct: 84, scale: 0.92, opacity: 0.82 },
-  sprint:    { xPct: 14, yPct: 48, scale: 0.94, opacity: 0.86 },
   leanLeft:  { xPct: 24, yPct: 48, scale: 0.88, opacity: 0.84 },
   leanRight: { xPct: 33, yPct: 48, scale: 0.88, opacity: 0.84 },
   reload:    { xPct: 75, yPct: 68, scale: 0.90, opacity: 0.82 },
@@ -40,9 +43,35 @@ export const DEFAULT_HUD_LAYOUT = {
   score:     { xPct: 50, yPct: 6,  scale: 1.0,  opacity: 0.95 },
 };
 
+export const DEFAULT_HUD_BUTTONS = {
+  swap: true,
+  reload: true,
+  crouch: true,
+  jump: true,
+  nade: true,
+  drop: true,
+  leanLeft: true,
+  leanRight: true,
+  alt: true,
+};
+
+export function createDefaultElitePass() {
+  return {
+    xp: 0,
+    unlockedPct: 0,
+    claimedFree: [],
+    claimedPaid: [],
+    missions: { kills: 0, headshots: 0, matches: 0, wins: 0 },
+    equippedAvatarKey: '',
+    unlockedAvatarIds: [],
+  };
+}
+
 function createDefaultSave() {
   return {
     version: 4,
+    accountUid: '',
+    updatedAtMs: 0,
     playerName: 'Operador',
     lastRenameMs: 0,
     avatarId: 0,
@@ -68,6 +97,9 @@ function createDefaultSave() {
     unlockedKitIds: [],
     equippedKnifeCT: 'karambit',
     equippedKnifeTR: 'karambit',
+    equippedLobbyWeaponCT: 'm4a1',
+    equippedLobbyWeaponTR: 'akr',
+    elitePass: createDefaultElitePass(),
     matchPrefs: {
       side: 'TR',
       mapId: 'sandstone',
@@ -80,6 +112,7 @@ function createDefaultSave() {
       graphicsQuality: 'high',
       shadowsEnabled: true,
       fov: 75,
+      targetFps: 60,
       showFps: false,
       masterVolume: 0.85,
       sfxVolume: 1.0,
@@ -89,6 +122,7 @@ function createDefaultSave() {
       touchSensitivity: 1.0,
       invertY: false,
       touchMode: 'auto',
+      hudButtons: { ...DEFAULT_HUD_BUTTONS },
     },
     hudLayout: structuredClone(DEFAULT_HUD_LAYOUT),
   };
@@ -107,12 +141,20 @@ export function loadSaveData() {
       ...parsed,
       version: 4,
       matchPrefs: { ...def.matchPrefs, ...(parsed.matchPrefs || {}) },
-      settings: { ...def.settings, ...(parsed.settings || {}) },
+      settings: {
+        ...def.settings,
+        ...(parsed.settings || {}),
+        hudButtons: {
+          ...DEFAULT_HUD_BUTTONS,
+          ...(parsed.settings?.hudButtons || {}),
+        },
+      },
       hudLayout: { ...def.hudLayout, ...(parsed.hudLayout || {}) },
       equippedWeaponSkins: {
         CT: { ...(parsed.equippedWeaponSkins?.CT || {}) },
         TR: { ...(parsed.equippedWeaponSkins?.TR || {}) },
       },
+      elitePass: normalizeElitePassObj(parsed.elitePass),
     };
     if (!Array.isArray(merged.unlockedWeaponSkins)) merged.unlockedWeaponSkins = [];
     if (!Array.isArray(merged.unlockedAgentIds)) merged.unlockedAgentIds = [];
@@ -120,11 +162,17 @@ export function loadSaveData() {
     if (!Array.isArray(merged.unlockedKitIds)) merged.unlockedKitIds = [];
     if (!Array.isArray(merged.claimedRankIndices)) merged.claimedRankIndices = [];
     if (merged.googleAccount && typeof merged.googleAccount !== 'object') merged.googleAccount = null;
+    if (typeof merged.accountUid !== 'string') merged.accountUid = merged.googleAccount?.uid || '';
+    if (typeof merged.updatedAtMs !== 'number') merged.updatedAtMs = 0;
     if (typeof merged.lastCloudSyncMs !== 'number') merged.lastCloudSyncMs = 0;
     if (!merged.equippedAgentCT) merged.equippedAgentCT = 'ct_default_patrol';
     if (!merged.equippedAgentTR) merged.equippedAgentTR = 'tr_default_raider';
     if (!merged.equippedGloveCT) merged.equippedGloveCT = 'glove_tactical_black';
     if (!merged.equippedGloveTR) merged.equippedGloveTR = 'glove_tactical_black';
+    if (!merged.equippedLobbyWeaponCT) merged.equippedLobbyWeaponCT = 'm4a1';
+    if (!merged.equippedLobbyWeaponTR) merged.equippedLobbyWeaponTR = 'akr';
+    if (![60, 90, 120].includes(Number(merged.settings.targetFps))) merged.settings.targetFps = 60;
+    merged.settings.targetFps = Number(merged.settings.targetFps);
     if (!KNIFE_WEAPON_IDS.includes(merged.equippedKnifeCT)) merged.equippedKnifeCT = 'karambit';
     if (!KNIFE_WEAPON_IDS.includes(merged.equippedKnifeTR)) merged.equippedKnifeTR = 'karambit';
     if (merged.equippedWeaponSkins.CT?.dagger) delete merged.equippedWeaponSkins.CT.dagger;
@@ -133,6 +181,7 @@ export function loadSaveData() {
     if (merged.matchPrefs.gameMode === 'battleroyale') merged.matchPrefs.gameMode = 'defuse';
     if (merged.matchPrefs.mapId === 'br_city') merged.matchPrefs.mapId = 'sandstone';
     if (typeof merged.lastDailyCrateMs !== 'number') merged.lastDailyCrateMs = 0;
+    delete merged.hudLayout.sprint;
 
     for (const k of Object.keys(DEFAULT_HUD_LAYOUT)) {
       if (!merged.hudLayout[k]) {
@@ -145,9 +194,65 @@ export function loadSaveData() {
   }
 }
 
-export function persistSaveData(save) {
+export function normalizeElitePassObj(raw) {
+  const base = createDefaultElitePass();
+  if (!raw || typeof raw !== 'object') return base;
+  const pct = Number(raw.unlockedPct || 0);
+  return {
+    xp: Math.max(0, Number(raw.xp || 0)),
+    unlockedPct: pct >= 100 ? 100 : pct >= 50 ? 50 : 0,
+    claimedFree: Array.isArray(raw.claimedFree) ? raw.claimedFree.map(Number).filter(Number.isFinite) : [],
+    claimedPaid: Array.isArray(raw.claimedPaid) ? raw.claimedPaid.map(Number).filter(Number.isFinite) : [],
+    missions: {
+      kills: Math.max(0, Number(raw.missions?.kills || 0)),
+      headshots: Math.max(0, Number(raw.missions?.headshots || 0)),
+      matches: Math.max(0, Number(raw.missions?.matches || 0)),
+      wins: Math.max(0, Number(raw.missions?.wins || 0)),
+    },
+    equippedAvatarKey: typeof raw.equippedAvatarKey === 'string' ? raw.equippedAvatarKey : '',
+    unlockedAvatarIds: Array.isArray(raw.unlockedAvatarIds) ? raw.unlockedAvatarIds.map(String) : [],
+  };
+}
+
+let _cloudSyncDebounce = null;
+
+export function flushCloudSync(save) {
+  if (_cloudSyncDebounce) {
+    clearTimeout(_cloudSyncDebounce);
+    _cloudSyncDebounce = null;
+  }
+  if (!save?.googleAccount?.uid || !window.AndroidBridge?.syncCloudSave) return false;
   try {
+    save.accountUid = save.googleAccount.uid;
+    save.lastCloudSyncMs = Date.now();
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    window.AndroidBridge.syncCloudSave(JSON.stringify(save));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function persistSaveData(save, opts = {}) {
+  try {
+    if (save && !opts.preserveTimestamp) {
+      save.updatedAtMs = Date.now();
+    }
+    if (save?.googleAccount?.uid && !save.accountUid) {
+      save.accountUid = save.googleAccount.uid;
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    if (save?.googleAccount?.uid && !opts.skipCloudSync && window.AndroidBridge?.syncCloudSave) {
+      if (opts.immediateCloud) {
+        flushCloudSync(save);
+      } else {
+        if (_cloudSyncDebounce) clearTimeout(_cloudSyncDebounce);
+        _cloudSyncDebounce = setTimeout(() => {
+          _cloudSyncDebounce = null;
+          flushCloudSync(save);
+        }, 650);
+      }
+    }
   } catch {
     // Ignore storage quota or restricted context errors safely
   }
@@ -303,4 +408,195 @@ export function claimRankReward(save, rankObj) {
   save.gold = (save.gold || 0) + gold;
   persistSaveData(save);
   return { claimed: true, coins, gold };
+}
+
+export function ensureElitePassState(save) {
+  if (!save) return createDefaultElitePass();
+  save.elitePass = normalizeElitePassObj(save.elitePass);
+  return save.elitePass;
+}
+
+export function getElitePassTierInfo(save) {
+  const ep = ensureElitePassState(save);
+  const xp = Math.max(0, Number(ep.xp || 0));
+  const perTier = ELITE_PASS_CONFIG.xpPerTier;
+  const maxTiers = ELITE_PASS_CONFIG.maxTiers;
+  const tier = Math.min(maxTiers, 1 + Math.floor(xp / perTier));
+  const currentTierFloor = (tier - 1) * perTier;
+  const nextTierXp = tier >= maxTiers ? (maxTiers - 1) * perTier : tier * perTier;
+  const pctInTier = tier >= maxTiers ? 100 : Math.min(100, Math.round(((xp - currentTierFloor) / perTier) * 100));
+  return {
+    xp,
+    tier,
+    maxTiers,
+    xpPerTier: perTier,
+    currentTierXp: xp - currentTierFloor,
+    nextTierXp,
+    pctInTier,
+    unlockedPct: ep.unlockedPct,
+  };
+}
+
+export function unlockElitePassTierPct(save, targetPct) {
+  const ep = ensureElitePassState(save);
+  const cur = ep.unlockedPct || 0;
+  if (targetPct === 50) {
+    if (cur >= 50) return { ok: false, reason: 'already_unlocked' };
+    const cost = ELITE_PASS_CONFIG.cost50Pct;
+    if ((save.gold || 0) < cost) return { ok: false, reason: 'insufficient_gold', cost };
+    save.gold -= cost;
+    ep.unlockedPct = 50;
+    persistSaveData(save, { immediateCloud: true });
+    return { ok: true, unlockedPct: 50, cost };
+  }
+  if (targetPct === 100) {
+    if (cur >= 100) return { ok: false, reason: 'already_unlocked' };
+    const cost = cur >= 50 ? ELITE_PASS_CONFIG.costUpgrade100Pct : ELITE_PASS_CONFIG.cost100Pct;
+    if ((save.gold || 0) < cost) return { ok: false, reason: 'insufficient_gold', cost };
+    save.gold -= cost;
+    ep.unlockedPct = 100;
+    persistSaveData(save, { immediateCloud: true });
+    return { ok: true, unlockedPct: 100, cost };
+  }
+  return { ok: false, reason: 'invalid_pct' };
+}
+
+function grantSingleEliteReward(save, reward) {
+  if (!reward || !save) return;
+  const ep = ensureElitePassState(save);
+  switch (reward.type) {
+    case 'coins':
+      save.silverCoins = (save.silverCoins || 0) + (reward.amount || 0);
+      break;
+    case 'gold':
+      save.gold = (save.gold || 0) + (reward.amount || 0);
+      break;
+    case 'avatar':
+      if (reward.avatarKey && !ep.unlockedAvatarIds.includes(reward.avatarKey)) {
+        ep.unlockedAvatarIds.push(reward.avatarKey);
+      }
+      break;
+    case 'glove':
+      if (reward.gloveId) {
+        if (!Array.isArray(save.unlockedGloveIds)) save.unlockedGloveIds = [];
+        if (!save.unlockedGloveIds.includes(reward.gloveId)) {
+          save.unlockedGloveIds.push(reward.gloveId);
+        } else {
+          save.silverCoins = (save.silverCoins || 0) + 750;
+        }
+      }
+      break;
+    case 'agent':
+      if (reward.agentId) {
+        if (!Array.isArray(save.unlockedAgentIds)) save.unlockedAgentIds = [];
+        if (!save.unlockedAgentIds.includes(reward.agentId)) {
+          save.unlockedAgentIds.push(reward.agentId);
+        } else {
+          save.silverCoins = (save.silverCoins || 0) + 1200;
+        }
+      }
+      break;
+    case 'weapon_skin':
+      if (reward.weaponId && reward.skinId != null) {
+        const uid = `sk_${reward.weaponId}_${reward.skinId}_${Date.now()}_${Math.floor(Math.random() * 9999)}`;
+        save.unlockedWeaponSkins.unshift({
+          uid,
+          weaponId: reward.weaponId,
+          skinId: Number(reward.skinId),
+          statTrack: !!reward.statTrack,
+          statKills: 0,
+        });
+      }
+      break;
+    case 'bundle':
+      if (Array.isArray(reward.items)) {
+        for (const sub of reward.items) grantSingleEliteReward(save, sub);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+export function isEliteRewardTrackUnlocked(ep, tierNum, track) {
+  if (track === 'free') return true;
+  if (track === 'paid') {
+    const pct = ep?.unlockedPct || 0;
+    if (tierNum <= ELITE_PASS_CONFIG.halfTier) return pct >= 50;
+    return pct >= 100;
+  }
+  return false;
+}
+
+export function claimElitePassReward(save, tierNum, track) {
+  const ep = ensureElitePassState(save);
+  const tierObj = ELITE_PASS_TIERS.find((t) => t.tier === Number(tierNum));
+  if (!tierObj) return { ok: false, reason: 'invalid_tier' };
+  const info = getElitePassTierInfo(save);
+  if (info.tier < tierObj.tier) return { ok: false, reason: 'tier_locked' };
+  if (!isEliteRewardTrackUnlocked(ep, tierObj.tier, track)) return { ok: false, reason: 'pass_locked' };
+
+  const claimedArr = track === 'paid' ? ep.claimedPaid : ep.claimedFree;
+  if (claimedArr.includes(tierObj.tier)) return { ok: false, reason: 'already_claimed' };
+
+  const reward = track === 'paid' ? tierObj.paid : tierObj.free;
+  if (!reward) return { ok: false, reason: 'no_reward' };
+
+  claimedArr.push(tierObj.tier);
+  grantSingleEliteReward(save, reward);
+  persistSaveData(save, { immediateCloud: true });
+  return { ok: true, reward, tier: tierObj.tier, track };
+}
+
+export function claimAllElitePassRewards(save) {
+  const ep = ensureElitePassState(save);
+  const info = getElitePassTierInfo(save);
+  const claimed = [];
+  for (const tierObj of ELITE_PASS_TIERS) {
+    if (info.tier < tierObj.tier) break;
+    if (!ep.claimedFree.includes(tierObj.tier) && tierObj.free) {
+      ep.claimedFree.push(tierObj.tier);
+      grantSingleEliteReward(save, tierObj.free);
+      claimed.push({ tier: tierObj.tier, track: 'free', reward: tierObj.free });
+    }
+    if (isEliteRewardTrackUnlocked(ep, tierObj.tier, 'paid') && !ep.claimedPaid.includes(tierObj.tier) && tierObj.paid) {
+      ep.claimedPaid.push(tierObj.tier);
+      grantSingleEliteReward(save, tierObj.paid);
+      claimed.push({ tier: tierObj.tier, track: 'paid', reward: tierObj.paid });
+    }
+  }
+  if (claimed.length > 0) {
+    persistSaveData(save, { immediateCloud: true });
+  }
+  return claimed;
+}
+
+export function addElitePassXp(save, amount) {
+  const ep = ensureElitePassState(save);
+  const add = Math.max(0, Math.round(Number(amount || 0)));
+  if (!add) return getElitePassTierInfo(save);
+  ep.xp = Math.max(0, (ep.xp || 0) + add);
+  persistSaveData(save);
+  return getElitePassTierInfo(save);
+}
+
+export function recordElitePassMissionEvent(save, { kills = 0, headshots = 0, matches = 0, wins = 0 } = {}) {
+  const ep = ensureElitePassState(save);
+  ep.missions.kills = Math.max(0, (ep.missions.kills || 0) + Math.max(0, kills));
+  ep.missions.headshots = Math.max(0, (ep.missions.headshots || 0) + Math.max(0, headshots));
+  ep.missions.matches = Math.max(0, (ep.missions.matches || 0) + Math.max(0, matches));
+  ep.missions.wins = Math.max(0, (ep.missions.wins || 0) + Math.max(0, wins));
+  persistSaveData(save);
+}
+
+export function claimElitePassMission(save, missionObj) {
+  if (!save || !missionObj) return { ok: false };
+  const ep = ensureElitePassState(save);
+  const stat = missionObj.stat;
+  const cur = Number(ep.missions?.[stat] || 0);
+  if (cur < missionObj.target) return { ok: false, reason: 'incomplete' };
+  ep.missions[stat] = Math.max(0, cur - missionObj.target);
+  ep.xp = (ep.xp || 0) + (missionObj.xpReward || 200);
+  persistSaveData(save, { immediateCloud: true });
+  return { ok: true, xpReward: missionObj.xpReward, info: getElitePassTierInfo(save) };
 }
