@@ -76,6 +76,9 @@ export class HudController {
     this.mmCtx = this.el.minimap.getContext('2d');
     this.hitTimer = null;
     this._autoSprinting = false;
+    this._hudCache = {};
+    this._radarFovGrad = null;
+    this._radarGradHalf = 0;
     this.touchInput = {
       moveX: 0,
       moveY: 0,
@@ -662,14 +665,28 @@ export class HudController {
     bombProgressLabel,
     skinName,
   }) {
-    this.el.scoreWrap?.classList.remove('hidden');
-    this.el.scoreT.textContent = scoreT;
-    this.el.scoreCt.textContent = scoreCT;
+    const c = this._hudCache;
+    const setText = (k, el, val) => {
+      if (!el) return;
+      const s = String(val);
+      if (c[k] !== s) {
+        c[k] = s;
+        el.textContent = s;
+      }
+    };
+
+    if (!c.scoreShown) {
+      c.scoreShown = true;
+      this.el.scoreWrap?.classList.remove('hidden');
+    }
+    setText('scoreT', this.el.scoreT, scoreT);
+    setText('scoreCT', this.el.scoreCt, scoreCT);
 
     const secs = Math.max(0, Math.ceil(roundTimer));
-    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
-    const ss = String(secs % 60).padStart(2, '0');
-    this.el.timer.textContent = c4 ? `${Math.ceil(c4.timer)}s` : `${mm}:${ss}`;
+    const timerStr = c4
+      ? `${Math.ceil(c4.timer)}s`
+      : `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;
+    setText('timer', this.el.timer, timerStr);
 
     const phaseMap = {
       BUY: 'COMPRA',
@@ -683,75 +700,146 @@ export class HudController {
       PISTOLS: 'PISTOLAS',
       TRAINING: 'TREINAMENTO',
     };
-    this.el.phase.textContent = phaseMap[roundPhase] || roundPhase;
+    setText('phase', this.el.phase, phaseMap[roundPhase] || roundPhase);
 
-    const aliveT = (playerState.team === 'T' && playerState.alive ? 1 : 0) +
-      bots.filter((b) => b.team === 'T' && b.alive).length;
-    const aliveCT = (playerState.team === 'CT' && playerState.alive ? 1 : 0) +
-      bots.filter((b) => b.team === 'CT' && b.alive).length;
-    this.el.aliveT.textContent = aliveT;
-    this.el.aliveCt.textContent = aliveCT;
+    let aliveT = playerState.team === 'T' && playerState.alive ? 1 : 0;
+    let aliveCT = playerState.team === 'CT' && playerState.alive ? 1 : 0;
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b.alive) continue;
+      if (b.team === 'T') aliveT++;
+      else aliveCT++;
+    }
+    setText('aliveT', this.el.aliveT, aliveT);
+    setText('aliveCT', this.el.aliveCt, aliveCT);
 
     const hpClamped = Math.max(0, Math.round(playerState.hp));
     const armorClamped = Math.max(0, Math.round(playerState.armor));
-    this.el.hp.textContent = hpClamped;
-    this.el.hpWrap.classList.toggle('low', playerState.hp <= 30);
-    if (this.el.hpFill) this.el.hpFill.style.width = `${Math.min(100, hpClamped)}%`;
-    this.el.armor.textContent = armorClamped;
-    if (this.el.armorFill) this.el.armorFill.style.width = `${Math.min(100, armorClamped)}%`;
-    this.el.kit.classList.toggle('hidden', !playerState.hasDefuseKit);
-    this.el.c4.classList.toggle('hidden', !playerState.hasC4);
-    this.el.money.textContent = `$${playerState.money}`;
-    this.el.zone.textContent = map.getZoneName(playerState.pos.x, playerState.pos.z);
+    setText('hp', this.el.hp, hpClamped);
+    const isLowHp = playerState.hp <= 30;
+    if (c.isLowHp !== isLowHp) {
+      c.isLowHp = isLowHp;
+      this.el.hpWrap.classList.toggle('low', isLowHp);
+    }
+    const hpW = `${Math.min(100, hpClamped)}%`;
+    if (this.el.hpFill && c.hpW !== hpW) {
+      c.hpW = hpW;
+      this.el.hpFill.style.width = hpW;
+    }
+    setText('armor', this.el.armor, armorClamped);
+    const armorW = `${Math.min(100, armorClamped)}%`;
+    if (this.el.armorFill && c.armorW !== armorW) {
+      c.armorW = armorW;
+      this.el.armorFill.style.width = armorW;
+    }
+    const hideKit = !playerState.hasDefuseKit;
+    if (c.hideKit !== hideKit) {
+      c.hideKit = hideKit;
+      this.el.kit.classList.toggle('hidden', hideKit);
+    }
+    const hideC4 = !playerState.hasC4;
+    if (c.hideC4 !== hideC4) {
+      c.hideC4 = hideC4;
+      this.el.c4.classList.toggle('hidden', hideC4);
+    }
+    setText('money', this.el.money, `$${playerState.money}`);
+    setText('zone', this.el.zone, map.getZoneName(playerState.pos.x, playerState.pos.z));
 
     const wId = playerState.slots[playerState.activeSlot] || 'karambit';
     const w = WEAPONS[wId] || WEAPONS.karambit;
-    this.el.weaponName.textContent = w.name;
+    setText('weaponName', this.el.weaponName, w.name);
     if (this.el.weaponSkinTag) {
-      this.el.weaponSkinTag.textContent = skinName || '';
-      this.el.weaponSkinTag.classList.toggle('hidden', !skinName);
+      const skText = skinName || '';
+      setText('weaponSkinTag', this.el.weaponSkinTag, skText);
+      const hideSkin = !skText;
+      if (c.hideSkin !== hideSkin) {
+        c.hideSkin = hideSkin;
+        this.el.weaponSkinTag.classList.toggle('hidden', hideSkin);
+      }
     }
 
     if (playerState.activeSlot === 3) {
-      this.el.ammoClip.textContent = '∞';
-      this.el.ammoReserve.textContent = '--';
+      setText('ammoClip', this.el.ammoClip, '∞');
+      setText('ammoReserve', this.el.ammoReserve, '--');
     } else if (playerState.activeSlot === 4) {
       const totalNades = playerState.nades.he + playerState.nades.smoke + playerState.nades.flash;
-      this.el.ammoClip.textContent = playerState.nades[playerState.activeNade] || 0;
-      this.el.ammoReserve.textContent = totalNades;
+      setText('ammoClip', this.el.ammoClip, playerState.nades[playerState.activeNade] || 0);
+      setText('ammoReserve', this.el.ammoReserve, totalNades);
     } else {
       const ammo = playerState.ammo[wId] || { clip: 0, reserve: 0 };
-      this.el.ammoClip.textContent = ammo.clip;
-      this.el.ammoReserve.textContent = ammo.reserve;
+      setText('ammoClip', this.el.ammoClip, ammo.clip);
+      setText('ammoReserve', this.el.ammoReserve, ammo.reserve);
     }
 
-    this.el.reloadBadge.classList.toggle('hidden', playerState.reloadTimer <= 0);
+    const hideReload = playerState.reloadTimer <= 0;
+    if (c.hideReload !== hideReload) {
+      c.hideReload = hideReload;
+      this.el.reloadBadge.classList.toggle('hidden', hideReload);
+    }
 
-    const gap = Math.max(4, Math.min(28, spreadPx));
-    this.el.crosshair.style.setProperty('--ch-gap', `${gap}px`);
-    const hideCrosshair = isScoped && scopeMode === '6x';
-    this.el.crosshair.classList.toggle('hidden', hideCrosshair);
-    this.el.scopeOverlay.classList.toggle('hidden', !(isScoped && scopeMode === '6x'));
-    this.el.rifleSightOverlay.classList.toggle('hidden', !(isScoped && scopeMode === '2x'));
+    const gapPx = `${Math.round(Math.max(4, Math.min(28, spreadPx)) * 10) / 10}px`;
+    if (c.gapPx !== gapPx) {
+      c.gapPx = gapPx;
+      this.el.crosshair.style.setProperty('--ch-gap', gapPx);
+    }
+    const hideCrosshair = !!(isScoped && scopeMode === '6x');
+    if (c.hideCrosshair !== hideCrosshair) {
+      c.hideCrosshair = hideCrosshair;
+      this.el.crosshair.classList.toggle('hidden', hideCrosshair);
+    }
+    const hideScope = !(isScoped && scopeMode === '6x');
+    if (c.hideScope !== hideScope) {
+      c.hideScope = hideScope;
+      this.el.scopeOverlay.classList.toggle('hidden', hideScope);
+    }
+    const hideSight2x = !(isScoped && scopeMode === '2x');
+    if (c.hideSight2x !== hideSight2x) {
+      c.hideSight2x = hideSight2x;
+      this.el.rifleSightOverlay.classList.toggle('hidden', hideSight2x);
+    }
 
-    this.el.flashOverlay.style.opacity = Math.min(1, flashAlpha);
-    this.el.damageOverlay.style.setProperty('--dmg-alpha', String(Math.min(0.75, damageAlpha)));
-    this.el.damageOverlay.classList.toggle('low-hp-pulse', playerState.alive && playerState.hp <= 30);
+    const flashOp = String(Math.round(Math.min(1, flashAlpha) * 100) / 100);
+    if (c.flashOp !== flashOp) {
+      c.flashOp = flashOp;
+      this.el.flashOverlay.style.opacity = flashOp;
+    }
+    const dmgAlphaStr = String(Math.round(Math.min(0.75, damageAlpha) * 100) / 100);
+    if (c.dmgAlphaStr !== dmgAlphaStr) {
+      c.dmgAlphaStr = dmgAlphaStr;
+      this.el.damageOverlay.style.setProperty('--dmg-alpha', dmgAlphaStr);
+    }
+    const lowHpPulse = !!(playerState.alive && playerState.hp <= 30);
+    if (c.lowHpPulse !== lowHpPulse) {
+      c.lowHpPulse = lowHpPulse;
+      this.el.damageOverlay.classList.toggle('low-hp-pulse', lowHpPulse);
+    }
 
     if (contextPrompt) {
-      this.el.contextPrompt.textContent = contextPrompt;
-      this.el.contextPrompt.classList.remove('hidden');
-      this.el.tbtnInteract.classList.remove('hidden');
-    } else {
+      setText('contextPrompt', this.el.contextPrompt, contextPrompt);
+      if (c.ctxVisible !== true) {
+        c.ctxVisible = true;
+        this.el.contextPrompt.classList.remove('hidden');
+        this.el.tbtnInteract.classList.remove('hidden');
+      }
+    } else if (c.ctxVisible !== false) {
+      c.ctxVisible = false;
       this.el.contextPrompt.classList.add('hidden');
       this.el.tbtnInteract.classList.add('hidden');
     }
 
     if (bombProgress > 0) {
-      this.el.bombProgressBox.classList.remove('hidden');
-      this.el.bombProgressLabel.textContent = bombProgressLabel;
-      this.el.bombProgressFill.style.width = `${Math.min(100, bombProgress * 100)}%`;
-    } else {
+      if (c.bombVis !== true) {
+        c.bombVis = true;
+        this.el.bombProgressBox.classList.remove('hidden');
+      }
+      setText('bombLabel', this.el.bombProgressLabel, bombProgressLabel);
+      const bW = `${Math.min(100, bombProgress * 100)}%`;
+      if (c.bW !== bW) {
+        c.bW = bW;
+        this.el.bombProgressFill.style.width = bW;
+      }
+    } else if (c.bombVis !== false) {
+      c.bombVis = false;
       this.el.bombProgressBox.classList.add('hidden');
     }
 
@@ -796,6 +884,28 @@ export class HudController {
       };
     };
 
+    // Subtle forward field-of-view cone on minimap
+    if (!this._radarFovGrad || this._radarGradHalf !== half) {
+      this._radarGradHalf = half;
+      const g = ctx.createRadialGradient(half, half, 4, half, half, half * 0.92);
+      g.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
+      g.addColorStop(1, 'rgba(56, 189, 248, 0.02)');
+      this._radarFovGrad = g;
+    }
+    ctx.fillStyle = this._radarFovGrad;
+    ctx.beginPath();
+    ctx.moveTo(half, half);
+    ctx.arc(half, half, half * 0.92, -Math.PI * 0.5 - 0.62, -Math.PI * 0.5 + 0.62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Very-close proximity ring (~9m radius)
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(half, half, 9.0 * scale, 0, Math.PI * 2);
+    ctx.stroke();
+
     Object.values(map.sites).forEach((s) => {
       const p = toRadar(s.x, s.z);
       ctx.fillStyle = s.id === 'A' ? 'rgba(245, 158, 11, 0.85)' : 'rgba(56, 189, 248, 0.85)';
@@ -813,16 +923,16 @@ export class HudController {
       ctx.fill();
     }
 
-    const nowSec = performance.now() * 0.001;
     for (const b of bots) {
-      if (!b.alive) continue;
-      const isMate = b.team === playerState.team;
-      if (!isMate && nowSec - b.lastSpottedTime > 1.8) continue;
+      if (!b.alive || !b._radarVisible) continue;
       const p = toRadar(b.pos.x, b.pos.z);
-      ctx.fillStyle = isMate ? (b.team === 'CT' ? '#38bdf8' : '#f59e0b') : '#ef4444';
+      ctx.fillStyle = b.team === 'T' ? '#facc15' : '#ef4444';
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.3, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
 
     ctx.fillStyle = '#22c55e';

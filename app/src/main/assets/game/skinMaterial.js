@@ -9,33 +9,80 @@ export const ANIMATED_RGB_MATERIALS = new Set();
 export const ANIMATED_PULSE_MATERIALS = new Set();
 export const ANIMATED_PEARL_MATERIALS = new Set();
 
+let _sharedWeaponBumpTex = null;
+function getSharedWeaponBumpTexture() {
+  if (_sharedWeaponBumpTex) return _sharedWeaponBumpTex;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 512, 512);
+  // Subtle CNC milled horizontal brushing
+  const r = seededRand(907);
+  for (let y = 0; y < 512; y += 2) {
+    const shade = 122 + Math.floor(r() * 14);
+    ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+    ctx.fillRect(0, y, 512, 1.4);
+  }
+  // Tactical grip micro-stippling band
+  for (let i = 0; i < 650; i++) {
+    const gx = r() * 512;
+    const gy = 320 + r() * 170;
+    const v = r() > 0.5 ? 148 : 104;
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(gx, gy, 2.2, 2.2);
+  }
+  // Machined receiver panel grooves & rivet recesses
+  ctx.strokeStyle = '#505050';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 18, 476, 476);
+  ctx.beginPath();
+  ctx.moveTo(0, 176); ctx.lineTo(512, 176);
+  ctx.moveTo(0, 316); ctx.lineTo(512, 316);
+  ctx.moveTo(192, 18); ctx.lineTo(192, 316);
+  ctx.moveTo(356, 18); ctx.lineTo(356, 316);
+  ctx.stroke();
+  for (const [rx, ry] of [[38, 38], [176, 38], [208, 38], [340, 38], [372, 38], [474, 38], [38, 298], [474, 298]]) {
+    ctx.fillStyle = '#484848';
+    ctx.beginPath(); ctx.arc(rx, ry, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#a8a8a8';
+    ctx.beginPath(); ctx.arc(rx - 1, ry - 1, 2.2, 0, Math.PI * 2); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.userData = { sharedTex: true };
+  _sharedWeaponBumpTex = tex;
+  return tex;
+}
+
 export function updateAnimatedSkinMaterials(elapsedSec = 0) {
   if (ANIMATED_RGB_MATERIALS.size > 0) {
-    const hue = (elapsedSec * 0.38) % 1.0;
-    const col = new THREE.Color().setHSL(hue, 0.95, 0.54);
+    const hue = (elapsedSec * 0.34) % 1.0;
+    const col = new THREE.Color().setHSL(hue, 0.92, 0.54);
     for (const mat of ANIMATED_RGB_MATERIALS) {
       if (mat && mat.emissive) {
         mat.emissive.copy(col);
-        if (mat.userData?.tintColor) mat.color.copy(col);
       }
     }
   }
   if (ANIMATED_PULSE_MATERIALS.size > 0) {
-    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.4);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.1);
     for (const mat of ANIMATED_PULSE_MATERIALS) {
       if (mat && mat.emissive) {
-        const baseI = mat.userData?.baseEmissiveIntensity ?? 0.35;
-        mat.emissiveIntensity = baseI * (0.55 + pulse * 0.85);
+        const baseI = mat.userData?.baseEmissiveIntensity ?? 0.55;
+        mat.emissiveIntensity = baseI * (0.62 + pulse * 0.72);
       }
     }
   }
   if (ANIMATED_PEARL_MATERIALS.size > 0) {
     const hue = (0.52 + 0.45 * Math.sin(elapsedSec * 1.15) + 1) % 1.0;
-    const pearlCol = new THREE.Color().setHSL(hue, 0.82, 0.62);
+    const pearlCol = new THREE.Color().setHSL(hue, 0.78, 0.60);
     for (const mat of ANIMATED_PEARL_MATERIALS) {
       if (mat && mat.emissive) {
         mat.emissive.copy(pearlCol);
-        mat.emissiveIntensity = 0.14 + 0.10 * Math.sin(elapsedSec * 2.2);
+        mat.emissiveIntensity = 0.24 + 0.14 * Math.sin(elapsedSec * 2.2);
       }
     }
   }
@@ -2134,6 +2181,37 @@ export function createProceduralWeaponMaterial(skinId, isStatTrack = false, stat
   }
 
   ctx.restore();
+
+  // Realism pass: subtle gunmetal panel seams, chamfer highlights & Torx fasteners so skins sit ON the weapon hardware
+  if (numericId >= 0) {
+    ctx.save();
+    ctx.scale(1.5, 1.5);
+    ctx.strokeStyle = 'rgba(10, 14, 20, 0.38)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 176); ctx.lineTo(512, 176);
+    ctx.moveTo(0, 316); ctx.lineTo(512, 316);
+    ctx.moveTo(192, 18); ctx.lineTo(192, 316);
+    ctx.moveTo(356, 18); ctx.lineTo(356, 316);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(0, 178.5); ctx.lineTo(512, 178.5);
+    ctx.moveTo(0, 318.5); ctx.lineTo(512, 318.5);
+    ctx.stroke();
+
+    for (const [rx, ry] of [[38, 38], [176, 38], [208, 38], [340, 38], [372, 38], [474, 38], [38, 298], [474, 298]]) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
+      ctx.beginPath(); ctx.arc(rx, ry, 5.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   if (isStatTrack) {
     ctx.fillStyle = '#090b0f';
     ctx.fillRect(30, 30, 240, 74);
@@ -2163,27 +2241,76 @@ export function createProceduralWeaponMaterial(skinId, isStatTrack = false, stat
     skin.hasToxicEffect || skin.hasHoloEffect || skin.hasSolarEffect ||
     skin.hasMusicEffect || skin.hasSakuraEffect || skin.hasDragonAuraEffect || skin.hasCyberMatrixEffect
   );
-  const baseEmissiveIntensity = isRgb ? 0.52
-    : isStorm ? 0.34
-    : skin.hasFireEffect ? 0.44
-    : skin.hasVoidEffect ? 0.44
-    : skin.hasSolarEffect ? 0.42
-    : skin.hasMusicEffect ? 0.36
-    : skin.hasDragonAuraEffect ? 0.38
-    : skin.hasCyberMatrixEffect ? 0.36
-    : skin.hasSakuraEffect ? 0.28
-    : skin.hasToxicEffect ? 0.40
-    : skin.hasGalaxyEffect ? 0.36
-    : skin.hasIceEffect ? 0.32
-    : isPulse ? 0.36
-    : skin.hasLightningEffect ? 0.30
-    : isPearl ? 0.22 : 0;
+
+  // Selective emissiveMap mask: ONLY crisp circuit traces, pinstripes & tactical nodes glow — never flood whole gun!
+  let emissiveMapTex = null;
+  if (hasSpecialGlow) {
+    const gCan = document.createElement('canvas');
+    gCan.width = 512;
+    gCan.height = 512;
+    const gCtx = gCan.getContext('2d');
+    gCtx.fillStyle = '#000000';
+    gCtx.fillRect(0, 0, 512, 512);
+
+    // Pinstripes along receiver panel seams & tactical edges
+    gCtx.strokeStyle = isRgb ? '#d8d8d8' : '#b8b8b8';
+    gCtx.lineWidth = 4;
+    gCtx.beginPath();
+    gCtx.moveTo(0, 176); gCtx.lineTo(512, 176);
+    gCtx.moveTo(0, 316); gCtx.lineTo(512, 316);
+    gCtx.stroke();
+
+    gCtx.strokeStyle = '#909090';
+    gCtx.lineWidth = 2.5;
+    gCtx.strokeRect(18, 18, 476, 476);
+
+    // Diagonal cyber/energy veins across middle panel (keeps top/bottom metal rich & matte)
+    gCtx.strokeStyle = '#ffffff';
+    gCtx.lineWidth = 3.2;
+    for (let x = 24; x < 480; x += 92) {
+      gCtx.beginPath();
+      gCtx.moveTo(x, 184);
+      gCtx.lineTo(x + 28, 224);
+      gCtx.lineTo(x + 56, 224);
+      gCtx.lineTo(x + 74, 298);
+      gCtx.stroke();
+      gCtx.fillStyle = '#e5e5e5';
+      gCtx.beginPath();
+      gCtx.arc(x + 28, 224, 3.6, 0, Math.PI * 2);
+      gCtx.fill();
+    }
+
+    emissiveMapTex = new THREE.CanvasTexture(gCan);
+    emissiveMapTex.wrapS = THREE.RepeatWrapping;
+    emissiveMapTex.wrapT = THREE.RepeatWrapping;
+    emissiveMapTex.minFilter = THREE.LinearMipmapLinearFilter;
+    emissiveMapTex.magFilter = THREE.LinearFilter;
+  }
+
+  const baseEmissiveIntensity = isRgb ? 0.85
+    : isStorm ? 0.62
+    : skin.hasFireEffect ? 0.78
+    : skin.hasVoidEffect ? 0.78
+    : skin.hasSolarEffect ? 0.76
+    : skin.hasMusicEffect ? 0.68
+    : skin.hasDragonAuraEffect ? 0.72
+    : skin.hasCyberMatrixEffect ? 0.70
+    : skin.hasSakuraEffect ? 0.56
+    : skin.hasToxicEffect ? 0.74
+    : skin.hasGalaxyEffect ? 0.68
+    : skin.hasIceEffect ? 0.62
+    : isPulse ? 0.66
+    : skin.hasLightningEffect ? 0.60
+    : isPearl ? 0.42 : 0;
 
   const mat = new THREE.MeshStandardMaterial({
     map: texture,
-    metalness: skin.metalness,
-    roughness: skin.roughness,
+    bumpMap: getSharedWeaponBumpTexture(),
+    bumpScale: 0.0042,
+    metalness: Math.min(0.92, Math.max(skin.metalness, numericId === 0 ? 0.82 : 0.45)),
+    roughness: Math.max(0.18, skin.roughness),
     emissive: hasSpecialGlow ? new THREE.Color(skin.accent) : new THREE.Color(0x000000),
+    emissiveMap: emissiveMapTex,
     emissiveIntensity: baseEmissiveIntensity,
   });
   mat.userData.baseEmissiveIntensity = baseEmissiveIntensity;
@@ -2203,6 +2330,7 @@ export function createProceduralWeaponMaterial(skinId, isStatTrack = false, stat
     ANIMATED_PULSE_MATERIALS.delete(oldMat);
     ANIMATED_PEARL_MATERIALS.delete(oldMat);
     oldMat.map?.dispose();
+    oldMat.emissiveMap?.dispose();
     oldMat.dispose();
     _materialCache.delete(firstKey);
   }
@@ -3504,19 +3632,79 @@ export function createArchetypeFaceTexture(archetype, palette) {
 
 export function createC4LcdTexture(digitsText = '*******', armed = false) {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
+  c.width = 384;
+  c.height = 144;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = armed ? '#7f1d1d' : '#84cc16';
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.strokeStyle = '#18181b';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(3, 3, 250, 90);
-  ctx.fillStyle = armed ? '#fecaca' : '#142605';
-  ctx.font = 'bold 42px monospace';
-  ctx.textAlign = 'center';
+
+  // Outer gunmetal bezel frame + corner hex bolts
+  ctx.fillStyle = '#11161d';
+  ctx.fillRect(0, 0, 384, 144);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 378, 138);
+  for (const [bx, by] of [[12, 12], [372, 12], [12, 132], [372, 132]]) {
+    ctx.fillStyle = '#64748b';
+    ctx.beginPath(); ctx.arc(bx, by, 4, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Backlit LCD window
+  const gx = 18;
+  const gy = 16;
+  const gw = 348;
+  const gh = 112;
+  const bg = ctx.createLinearGradient(gx, gy, gx, gy + gh);
+  if (armed) {
+    bg.addColorStop(0, '#450a0a');
+    bg.addColorStop(1, '#7f1d1d');
+  } else {
+    bg.addColorStop(0, '#4d7c0f');
+    bg.addColorStop(1, '#84cc16');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(gx, gy, gw, gh);
+  ctx.strokeStyle = armed ? '#f87171' : '#1a2e05';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(gx, gy, gw, gh);
+
+  // Header status bar
+  ctx.fillStyle = armed ? 'rgba(0,0,0,0.45)' : 'rgba(20,38,5,0.18)';
+  ctx.fillRect(gx + 3, gy + 3, gw - 6, 26);
+  ctx.fillStyle = armed ? '#fecaca' : '#0f1f04';
+  ctx.font = 'bold 15px monospace';
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(digitsText, 128, 50);
+  ctx.fillText('RAVEN-C4 // MK-IV', gx + 12, gy + 16);
+  ctx.textAlign = 'right';
+  ctx.fillText(armed ? 'ARMADO!' : 'ATIVAR PIN', gx + gw - 12, gy + 16);
+
+  // 7 crisp individual digit slots so each typed digit is unmistakably readable
+  const chars = String(digitsText || '*******').padEnd(7, '_').slice(0, 7).split('');
+  const slotW = 40;
+  const slotGap = 6;
+  const startX = gx + Math.floor((gw - (slotW * 7 + slotGap * 6)) * 0.5);
+  const slotY = gy + 38;
+  const slotH = 62;
+  for (let i = 0; i < 7; i++) {
+    const ch = chars[i];
+    const entered = ch !== '*' && ch !== '_';
+    const sx = startX + i * (slotW + slotGap);
+    ctx.fillStyle = armed
+      ? 'rgba(239, 68, 68, 0.24)'
+      : entered ? 'rgba(20, 38, 5, 0.16)' : 'rgba(20, 38, 5, 0.08)';
+    ctx.fillRect(sx, slotY, slotW, slotH);
+    ctx.strokeStyle = armed ? 'rgba(254, 202, 202, 0.5)' : 'rgba(20, 38, 5, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(sx, slotY, slotW, slotH);
+
+    ctx.fillStyle = armed
+      ? '#ffffff'
+      : entered ? '#091402' : 'rgba(20, 38, 5, 0.42)';
+    ctx.font = 'bold 40px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ch, sx + slotW * 0.5, slotY + slotH * 0.54);
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -3541,6 +3729,7 @@ export function disposeObject3D(root) {
         }
         if (!isCached) {
           if (m.map && !m.map.userData?.sharedTex && !m.userData?.sharedTex) m.map.dispose();
+          if (m.emissiveMap && !m.emissiveMap.userData?.sharedTex && !m.userData?.sharedTex) m.emissiveMap.dispose();
           m.dispose();
         }
       }

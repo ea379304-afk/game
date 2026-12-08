@@ -114,7 +114,10 @@ fun SettingsOverlayDialog(
     onReturnToLobby: () -> Unit,
 ) {
     var activeTab by remember { mutableIntStateOf(0) }
-    val tabs = SettingsTab.entries
+    val tabs = remember(isInMatch) {
+        if (isInMatch) SettingsTab.entries.filter { it != SettingsTab.PROFILE } else SettingsTab.entries
+    }
+    val safeTabIdx = activeTab.coerceIn(0, tabs.lastIndex)
     var draftName by remember(config.playerName) { mutableStateOf(config.playerName) }
     var nameStatusMsg by remember { mutableStateOf<String?>(null) }
 
@@ -166,7 +169,7 @@ fun SettingsOverlayDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     tabs.forEachIndexed { idx, tab ->
-                        val selected = activeTab == idx
+                        val selected = safeTabIdx == idx
                         Surface(
                             color = if (selected) TacticalAmber else SurfaceElevated,
                             shape = MaterialTheme.shapes.small,
@@ -208,7 +211,7 @@ fun SettingsOverlayDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    when (tabs[activeTab]) {
+                    when (tabs[safeTabIdx]) {
                         SettingsTab.GRAPHICS -> {
                             Text(
                                 text = "Qualidade Gráfica",

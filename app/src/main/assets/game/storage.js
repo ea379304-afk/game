@@ -61,7 +61,21 @@ export function createDefaultElitePass() {
     unlockedPct: 0,
     claimedFree: [],
     claimedPaid: [],
-    missions: { kills: 0, headshots: 0, matches: 0, wins: 0 },
+    missions: {
+      kills: 0,
+      headshots: 0,
+      damageDealt: 0,
+      rifleKills: 0,
+      smgKills: 0,
+      shotgunKills: 0,
+      sniperKills: 0,
+      pistolKills: 0,
+      knifeKills: 0,
+      grenadeKills: 0,
+      c4Actions: 0,
+      matches: 0,
+      wins: 0,
+    },
     equippedAvatarKey: '',
     unlockedAvatarIds: [],
   };
@@ -120,6 +134,10 @@ function createDefaultSave() {
       muted: false,
       mouseSensitivity: 1.0,
       touchSensitivity: 1.0,
+      generalSensitivity: 1.0,
+      hipfireSensitivity: 1.0,
+      scope2xSensitivity: 1.0,
+      scope6xSensitivity: 1.0,
       invertY: false,
       touchMode: 'auto',
       hudButtons: { ...DEFAULT_HUD_BUTTONS },
@@ -198,25 +216,71 @@ export function normalizeElitePassObj(raw) {
   const base = createDefaultElitePass();
   if (!raw || typeof raw !== 'object') return base;
   const pct = Number(raw.unlockedPct || 0);
+  const maxTier = ELITE_PASS_CONFIG.maxTiers;
+  const dedupeTiers = (arr) => Array.from(
+    new Set(
+      (Array.isArray(arr) ? arr : [])
+        .map((n) => Math.trunc(Number(n)))
+        .filter((n) => Number.isFinite(n) && n >= 1 && n <= maxTier)
+    )
+  ).sort((a, b) => a - b);
+
   return {
-    xp: Math.max(0, Number(raw.xp || 0)),
+    xp: Math.max(0, Math.round(Number(raw.xp || 0))),
     unlockedPct: pct >= 100 ? 100 : pct >= 50 ? 50 : 0,
-    claimedFree: Array.isArray(raw.claimedFree) ? raw.claimedFree.map(Number).filter(Number.isFinite) : [],
-    claimedPaid: Array.isArray(raw.claimedPaid) ? raw.claimedPaid.map(Number).filter(Number.isFinite) : [],
+    claimedFree: dedupeTiers(raw.claimedFree),
+    claimedPaid: dedupeTiers(raw.claimedPaid),
     missions: {
       kills: Math.max(0, Number(raw.missions?.kills || 0)),
       headshots: Math.max(0, Number(raw.missions?.headshots || 0)),
+      damageDealt: Math.max(0, Number(raw.missions?.damageDealt || 0)),
+      rifleKills: Math.max(0, Number(raw.missions?.rifleKills || 0)),
+      smgKills: Math.max(0, Number(raw.missions?.smgKills || 0)),
+      shotgunKills: Math.max(0, Number(raw.missions?.shotgunKills || 0)),
+      sniperKills: Math.max(0, Number(raw.missions?.sniperKills || 0)),
+      pistolKills: Math.max(0, Number(raw.missions?.pistolKills || 0)),
+      knifeKills: Math.max(0, Number(raw.missions?.knifeKills || 0)),
+      grenadeKills: Math.max(0, Number(raw.missions?.grenadeKills || 0)),
+      c4Actions: Math.max(0, Number(raw.missions?.c4Actions || 0)),
       matches: Math.max(0, Number(raw.missions?.matches || 0)),
       wins: Math.max(0, Number(raw.missions?.wins || 0)),
     },
     equippedAvatarKey: typeof raw.equippedAvatarKey === 'string' ? raw.equippedAvatarKey : '',
-    unlockedAvatarIds: Array.isArray(raw.unlockedAvatarIds) ? raw.unlockedAvatarIds.map(String) : [],
+    unlockedAvatarIds: Array.from(new Set((Array.isArray(raw.unlockedAvatarIds) ? raw.unlockedAvatarIds : []).map(String))),
   };
 }
 
 let _cloudSyncDebounce = null;
+let _localSaveDebounce = null;
+
+export function hasPendingCloudSync() {
+  return !!_cloudSyncDebounce;
+}
+
+export function mergeElitePassMonotonic(localEpRaw, remoteEpRaw) {
+  const localEp = normalizeElitePassObj(localEpRaw);
+  const remoteEp = normalizeElitePassObj(remoteEpRaw);
+  const unionTiers = (a, b) => Array.from(new Set([...a, ...b])).sort((x, y) => x - y);
+  const mergedMissions = {};
+  for (const k of Object.keys(localEp.missions)) {
+    mergedMissions[k] = Math.max(localEp.missions[k] || 0, remoteEp.missions[k] || 0);
+  }
+  return {
+    xp: Math.max(localEp.xp, remoteEp.xp),
+    unlockedPct: Math.max(localEp.unlockedPct, remoteEp.unlockedPct),
+    claimedFree: unionTiers(localEp.claimedFree, remoteEp.claimedFree),
+    claimedPaid: unionTiers(localEp.claimedPaid, remoteEp.claimedPaid),
+    missions: mergedMissions,
+    equippedAvatarKey: remoteEp.equippedAvatarKey || localEp.equippedAvatarKey || '',
+    unlockedAvatarIds: Array.from(new Set([...localEp.unlockedAvatarIds, ...remoteEp.unlockedAvatarIds])),
+  };
+}
 
 export function flushCloudSync(save) {
+  if (_localSaveDebounce) {
+    clearTimeout(_localSaveDebounce);
+    _localSaveDebounce = null;
+  }
   if (_cloudSyncDebounce) {
     clearTimeout(_cloudSyncDebounce);
     _cloudSyncDebounce = null;
@@ -241,6 +305,10 @@ export function persistSaveData(save, opts = {}) {
     if (save?.googleAccount?.uid && !save.accountUid) {
       save.accountUid = save.googleAccount.uid;
     }
+    if (_localSaveDebounce) {
+      clearTimeout(_localSaveDebounce);
+      _localSaveDebounce = null;
+    }
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
     if (save?.googleAccount?.uid && !opts.skipCloudSync && window.AndroidBridge?.syncCloudSave) {
       if (opts.immediateCloud) {
@@ -256,6 +324,14 @@ export function persistSaveData(save, opts = {}) {
   } catch {
     // Ignore storage quota or restricted context errors safely
   }
+}
+
+function scheduleDeferredLocalPersist(save) {
+  if (_localSaveDebounce) return;
+  _localSaveDebounce = setTimeout(() => {
+    _localSaveDebounce = null;
+    persistSaveData(save, { skipCloudSync: true });
+  }, 1800);
 }
 
 export function getRankForXp(xp) {
@@ -412,8 +488,31 @@ export function claimRankReward(save, rankObj) {
 
 export function ensureElitePassState(save) {
   if (!save) return createDefaultElitePass();
-  save.elitePass = normalizeElitePassObj(save.elitePass);
-  return save.elitePass;
+  if (!save.elitePass || typeof save.elitePass !== 'object') {
+    save.elitePass = createDefaultElitePass();
+    return save.elitePass;
+  }
+  const ep = save.elitePass;
+  if (typeof ep.xp !== 'number' || !Number.isFinite(ep.xp) || ep.xp < 0) {
+    ep.xp = Math.max(0, Math.round(Number(ep.xp || 0)));
+  }
+  const pct = Number(ep.unlockedPct || 0);
+  ep.unlockedPct = pct >= 100 ? 100 : pct >= 50 ? 50 : 0;
+  if (!Array.isArray(ep.claimedFree)) ep.claimedFree = [];
+  if (!Array.isArray(ep.claimedPaid)) ep.claimedPaid = [];
+  if (!ep.missions || typeof ep.missions !== 'object') ep.missions = {};
+  const missionKeys = [
+    'kills', 'headshots', 'damageDealt', 'rifleKills', 'smgKills', 'shotgunKills',
+    'sniperKills', 'pistolKills', 'knifeKills', 'grenadeKills', 'c4Actions', 'matches', 'wins',
+  ];
+  for (const k of missionKeys) {
+    if (typeof ep.missions[k] !== 'number' || !Number.isFinite(ep.missions[k]) || ep.missions[k] < 0) {
+      ep.missions[k] = Math.max(0, Number(ep.missions[k] || 0));
+    }
+  }
+  if (typeof ep.equippedAvatarKey !== 'string') ep.equippedAvatarKey = '';
+  if (!Array.isArray(ep.unlockedAvatarIds)) ep.unlockedAvatarIds = [];
+  return ep;
 }
 
 export function getElitePassTierInfo(save) {
@@ -529,10 +628,11 @@ export function isEliteRewardTrackUnlocked(ep, tierNum, track) {
 }
 
 export function claimElitePassReward(save, tierNum, track) {
-  const ep = ensureElitePassState(save);
-  const tierObj = ELITE_PASS_TIERS.find((t) => t.tier === Number(tierNum));
-  if (!tierObj) return { ok: false, reason: 'invalid_tier' };
   const info = getElitePassTierInfo(save);
+  const ep = ensureElitePassState(save);
+  const tInt = Math.trunc(Number(tierNum));
+  const tierObj = ELITE_PASS_TIERS.find((t) => t.tier === tInt);
+  if (!tierObj) return { ok: false, reason: 'invalid_tier' };
   if (info.tier < tierObj.tier) return { ok: false, reason: 'tier_locked' };
   if (!isEliteRewardTrackUnlocked(ep, tierObj.tier, track)) return { ok: false, reason: 'pass_locked' };
 
@@ -543,6 +643,11 @@ export function claimElitePassReward(save, tierNum, track) {
   if (!reward) return { ok: false, reason: 'no_reward' };
 
   claimedArr.push(tierObj.tier);
+  if (track === 'paid') {
+    ep.claimedPaid = Array.from(new Set(ep.claimedPaid)).sort((a, b) => a - b);
+  } else {
+    ep.claimedFree = Array.from(new Set(ep.claimedFree)).sort((a, b) => a - b);
+  }
   grantSingleEliteReward(save, reward);
   persistSaveData(save, { immediateCloud: true });
   return { ok: true, reward, tier: tierObj.tier, track };
@@ -565,6 +670,8 @@ export function claimAllElitePassRewards(save) {
       claimed.push({ tier: tierObj.tier, track: 'paid', reward: tierObj.paid });
     }
   }
+  ep.claimedFree = Array.from(new Set(ep.claimedFree)).sort((a, b) => a - b);
+  ep.claimedPaid = Array.from(new Set(ep.claimedPaid)).sort((a, b) => a - b);
   if (claimed.length > 0) {
     persistSaveData(save, { immediateCloud: true });
   }
@@ -580,13 +687,44 @@ export function addElitePassXp(save, amount) {
   return getElitePassTierInfo(save);
 }
 
-export function recordElitePassMissionEvent(save, { kills = 0, headshots = 0, matches = 0, wins = 0 } = {}) {
+export function recordElitePassMissionEvent(
+  save,
+  {
+    kills = 0,
+    headshots = 0,
+    damageDealt = 0,
+    rifleKills = 0,
+    smgKills = 0,
+    shotgunKills = 0,
+    sniperKills = 0,
+    pistolKills = 0,
+    knifeKills = 0,
+    grenadeKills = 0,
+    c4Actions = 0,
+    matches = 0,
+    wins = 0,
+  } = {},
+  opts = {}
+) {
   const ep = ensureElitePassState(save);
   ep.missions.kills = Math.max(0, (ep.missions.kills || 0) + Math.max(0, kills));
   ep.missions.headshots = Math.max(0, (ep.missions.headshots || 0) + Math.max(0, headshots));
+  ep.missions.damageDealt = Math.max(0, (ep.missions.damageDealt || 0) + Math.max(0, Math.round(damageDealt)));
+  ep.missions.rifleKills = Math.max(0, (ep.missions.rifleKills || 0) + Math.max(0, rifleKills));
+  ep.missions.smgKills = Math.max(0, (ep.missions.smgKills || 0) + Math.max(0, smgKills));
+  ep.missions.shotgunKills = Math.max(0, (ep.missions.shotgunKills || 0) + Math.max(0, shotgunKills));
+  ep.missions.sniperKills = Math.max(0, (ep.missions.sniperKills || 0) + Math.max(0, sniperKills));
+  ep.missions.pistolKills = Math.max(0, (ep.missions.pistolKills || 0) + Math.max(0, pistolKills));
+  ep.missions.knifeKills = Math.max(0, (ep.missions.knifeKills || 0) + Math.max(0, knifeKills));
+  ep.missions.grenadeKills = Math.max(0, (ep.missions.grenadeKills || 0) + Math.max(0, grenadeKills));
+  ep.missions.c4Actions = Math.max(0, (ep.missions.c4Actions || 0) + Math.max(0, c4Actions));
   ep.missions.matches = Math.max(0, (ep.missions.matches || 0) + Math.max(0, matches));
   ep.missions.wins = Math.max(0, (ep.missions.wins || 0) + Math.max(0, wins));
-  persistSaveData(save);
+  if (opts.deferred) {
+    scheduleDeferredLocalPersist(save);
+  } else {
+    persistSaveData(save);
+  }
 }
 
 export function claimElitePassMission(save, missionObj) {
@@ -596,7 +734,8 @@ export function claimElitePassMission(save, missionObj) {
   const cur = Number(ep.missions?.[stat] || 0);
   if (cur < missionObj.target) return { ok: false, reason: 'incomplete' };
   ep.missions[stat] = Math.max(0, cur - missionObj.target);
-  ep.xp = (ep.xp || 0) + (missionObj.xpReward || 200);
+  ep.xp = (ep.xp || 0) + (missionObj.xpReward || 120);
   persistSaveData(save, { immediateCloud: true });
   return { ok: true, xpReward: missionObj.xpReward, info: getElitePassTierInfo(save) };
 }
+

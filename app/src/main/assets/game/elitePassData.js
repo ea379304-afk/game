@@ -204,8 +204,60 @@ export const ELITE_PASS_TIERS = [
 ];
 
 export const ELITE_PASS_MISSIONS = [
-  { id: 'm_kills_25', title: 'Caçador Tático', desc: 'Elimine 25 inimigos em qualquer modo', target: 25, xpReward: 250, stat: 'kills' },
-  { id: 'm_hs_8', title: 'Mira Cirúrgica', desc: 'Consiga 8 tiros na cabeça (Headshots)', target: 8, xpReward: 300, stat: 'headshots' },
-  { id: 'm_matches_3', title: 'Linha de Frente', desc: 'Complete 3 partidas completas', target: 3, xpReward: 280, stat: 'matches' },
-  { id: 'm_wins_2', title: 'Vitória de Esquadrão', desc: 'Vença 2 partidas táticas', target: 2, xpReward: 360, stat: 'wins' },
+  { id: 'm_kills_5', title: 'Primeiro Contato', desc: 'Elimine 5 inimigos em qualquer modo', target: 5, xpReward: 90, stat: 'kills' },
+  { id: 'm_kills_15', title: 'Caçador Tático', desc: 'Elimine 15 inimigos em qualquer modo', target: 15, xpReward: 165, stat: 'kills' },
+  { id: 'm_kills_35', title: 'Domínio Letal', desc: 'Elimine 35 inimigos em combate', target: 35, xpReward: 250, stat: 'kills' },
+  { id: 'm_hs_3', title: 'Mira Cirúrgica', desc: 'Consiga 3 tiros na cabeça (Headshots)', target: 3, xpReward: 120, stat: 'headshots' },
+  { id: 'm_hs_10', title: 'Precisão Implacável', desc: 'Consiga 10 headshots em combate', target: 10, xpReward: 210, stat: 'headshots' },
+  { id: 'm_dmg_1500', title: 'Poder de Fogo', desc: 'Cause 1.500 de dano total aos inimigos', target: 1500, xpReward: 135, stat: 'damageDealt' },
+  { id: 'm_rifle_8', title: 'Domínio de Rifle', desc: 'Elimine 8 inimigos usando AKR, M4A1 ou M16', target: 8, xpReward: 145, stat: 'rifleKills' },
+  { id: 'm_smg_6', title: 'Pressão Curta', desc: 'Elimine 6 inimigos usando MP7 ou P90', target: 6, xpReward: 135, stat: 'smgKills' },
+  { id: 'm_shotgun_4', title: 'Impacto Brutal', desc: 'Consiga 4 abates com a Escopeta SM1014', target: 4, xpReward: 135, stat: 'shotgunKills' },
+  { id: 'm_sniper_4', title: 'Olho de Águia', desc: 'Consiga 4 abates de longa distância com AWM', target: 4, xpReward: 155, stat: 'sniperKills' },
+  { id: 'm_pistol_5', title: 'Saque Rápido', desc: 'Consiga 5 abates com Pistolas (G22, USP ou Deagle)', target: 5, xpReward: 130, stat: 'pistolKills' },
+  { id: 'm_knife_2', title: 'Lâmina Oculta', desc: 'Consiga 2 abates usando Facas em combate', target: 2, xpReward: 170, stat: 'knifeKills' },
+  { id: 'm_nade_2', title: 'Explosivo Tático', desc: 'Elimine 2 inimigos com Granada HE', target: 2, xpReward: 160, stat: 'grenadeKills' },
+  { id: 'm_c4_1', title: 'Operação Desarme', desc: 'Plante ou desarme a C4 no modo Desarme', target: 1, xpReward: 150, stat: 'c4Actions' },
+  { id: 'm_matches_2', title: 'Linha de Frente', desc: 'Complete 2 partidas em qualquer modo', target: 2, xpReward: 125, stat: 'matches' },
+  { id: 'm_wins_1', title: 'Vitória de Esquadrão', desc: 'Vença 1 partida tática completa', target: 1, xpReward: 165, stat: 'wins' },
+  { id: 'm_wins_3', title: 'Esquadrão Imparável', desc: 'Vença 3 partidas táticas completas', target: 3, xpReward: 240, stat: 'wins' },
 ];
+
+export function getElitePassGoldSummary() {
+  const sumRange = (minTier, maxTier, track) => {
+    let coins = 0;
+    let gold = 0;
+    let weaponSkins = 0;
+    let knives = 0;
+    let agents = 0;
+    let gloves = 0;
+    let avatars = 0;
+    const countReward = (r) => {
+      if (!r) return;
+      if (r.type === 'coins') coins += r.amount || 0;
+      else if (r.type === 'gold') gold += r.amount || 0;
+      else if (r.type === 'avatar') avatars++;
+      else if (r.type === 'agent') agents++;
+      else if (r.type === 'glove') gloves++;
+      else if (r.type === 'weapon_skin') {
+        weaponSkins++;
+        if (['karambit', 'm9_bayonet', 'm9', 'flip_knife', 'butterfly'].includes(r.weaponId)) knives++;
+      } else if (r.type === 'bundle' && Array.isArray(r.items)) {
+        r.items.forEach(countReward);
+      }
+    };
+    for (const t of ELITE_PASS_TIERS) {
+      if (t.tier >= minTier && t.tier <= maxTier) {
+        countReward(track === 'paid' ? t.paid : t.free);
+      }
+    }
+    return { coins, gold, weaponSkins, knives, agents, gloves, avatars };
+  };
+  return {
+    paidHalf: sumRange(1, ELITE_PASS_CONFIG.halfTier, 'paid'),
+    paidUpgrade: sumRange(ELITE_PASS_CONFIG.halfTier + 1, ELITE_PASS_CONFIG.maxTiers, 'paid'),
+    paidFull: sumRange(1, ELITE_PASS_CONFIG.maxTiers, 'paid'),
+    freeFull: sumRange(1, ELITE_PASS_CONFIG.maxTiers, 'free'),
+  };
+}
+

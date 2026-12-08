@@ -802,7 +802,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     } else {
       const builtKnife = buildKnifeMesh(weaponId, {
         bladeMat: skinId > 0 ? skinMat : null,
-        handleMat: (weaponId === 'butterfly' && skinId > 0) ? skinMat : polymer,
+        handleMat: polymer,
         guardMat: darkMetal,
       });
       const knifeHolder = new THREE.Group();
@@ -896,6 +896,9 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     const gBarrel = addLatheBarrel(weaponRoot, [[0.0085, 0.240], [0.0095, 0.256], [0.006, 0.256]], darkMetal, 20);
     gBarrel.position.set(0, 0.028, 0);
     addMuzzleBore(weaponRoot, 0.028, -0.256, 0.0052);
+    const gRailSlot = new THREE.Mesh(createWeaponBeveledBlock(0.022, 0.005, 0.010, 0.001, 2), darkMetal);
+    gRailSlot.position.set(0, -0.0065, -0.207);
+    weaponRoot.add(gRailSlot);
     muzzlePos.set(0, 0.028, -0.262);
     ejectPos.set(0.022, 0.042, -0.145);
     rightGripAnchor.set(0.015, -0.056, -0.082);
@@ -975,6 +978,9 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     ], darkMetal, 26);
     supMesh.position.set(0, 0.026, 0);
 
+    const supCollar = new THREE.Mesh(new THREE.TorusGeometry(0.0155, 0.0028, 8, 20), gunmetal);
+    supCollar.position.set(0, 0.026, -0.264);
+    weaponRoot.add(supCollar);
     const orangeCap = addLatheBarrel(weaponRoot, [
       [0.0174, 0.434], [0.0174, 0.452], [0.007, 0.452]
     ], orangeTipMat, 24);
@@ -1369,7 +1375,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
 
     // Rounded Top Stamped Dust Cover with AKM Transverse Strengthening Ribs
     const dustCover = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0205, 0.0215, 0.312, 20, 1, false, -Math.PI * 0.5, Math.PI),
+      new THREE.CylinderGeometry(0.0205, 0.0212, 0.312, 20, 1, false, -Math.PI * 0.5, Math.PI),
       skinMat
     );
     dustCover.rotation.z = Math.PI / 2;
@@ -1378,12 +1384,21 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     weaponRoot.add(dustCover);
     for (let r = 0; r < 5; r++) {
       const dcRib = new THREE.Mesh(
-        new THREE.TorusGeometry(0.0212, 0.0022, 8, 16, Math.PI),
+        new THREE.TorusGeometry(0.0218, 0.0020, 8, 16, Math.PI),
         darkMetal
       );
       dcRib.rotation.z = Math.PI * 0.0;
       dcRib.position.set(0, 0.032, -(0.048 + r * 0.036));
       weaponRoot.add(dcRib);
+    }
+
+    // Stamped AKM front & rear trunnion steel rivets
+    for (const rx of [-0.020, 0.020]) {
+      for (const rz of [-0.032, -0.056, -0.285, -0.308]) {
+        const rivet = new THREE.Mesh(new THREE.SphereGeometry(0.0026, 8, 8), steelTrim);
+        rivet.position.set(rx, 0.016, rz);
+        weaponRoot.add(rivet);
+      }
     }
 
     // Recessed Ejection Port + Brushed Steel Bolt Carrier Face + Brass Cartridge Glimpse
@@ -1420,7 +1435,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     ], 0.036, 0.0072);
     weaponRoot.add(new THREE.Mesh(stockGeo, akStockMat));
     const stockPlate = new THREE.Mesh(
-      createExtrudedProfile([[-0.252, -0.085], [-0.238, -0.085], [-0.236, -0.030], [-0.250, -0.030]], 0.038, 0.0035),
+      createExtrudedProfile([[-0.252, -0.085], [-0.241, -0.085], [-0.239, -0.030], [-0.250, -0.030]], 0.038, 0.0035),
       darkMetal
     );
     weaponRoot.add(stockPlate);
@@ -1651,7 +1666,21 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     weaponRoot.add(boltMesh);
 
     const hgEnd = isM16 ? 0.595 : 0.495;
-    addRibbedCylHandguard(weaponRoot, 0.295, hgEnd, isM16 ? 0.025 : 0.026, isM16 ? 14 : 9, skinId > 1 ? skinMat : polymer, darkMetal);
+    addRibbedCylHandguard(weaponRoot, 0.295, hgEnd, isM16 ? 0.025 : 0.026, isM16 ? 14 : 9, polymer, darkMetal);
+    // CNC Delta Ring collar + anodized side rail skin accent plates (preserves mechanical contrast)
+    const deltaRing = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.031, 0.020, 20), gunmetal);
+    deltaRing.rotation.x = Math.PI / 2;
+    deltaRing.position.set(0, 0.018, -0.295);
+    weaponRoot.add(deltaRing);
+    if (skinId > 1) {
+      const hgMid = (0.295 + hgEnd) * 0.5;
+      const hgSpan = (hgEnd - 0.295) * 0.72;
+      for (const sx of [-0.0265, 0.0265]) {
+        const panel = new THREE.Mesh(createWeaponBeveledBlock(0.004, 0.016, hgSpan, 0.0012, 2), skinMat);
+        panel.position.set(sx, 0.018, -hgMid);
+        weaponRoot.add(panel);
+      }
+    }
 
     const fsbStart = hgEnd + 0.008;
     const fsbEnd = fsbStart + 0.055;
@@ -1667,6 +1696,10 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     const fsbPost = new THREE.Mesh(new THREE.SphereGeometry(0.0024, 8, 8), tritiumMat);
     fsbPost.position.set(0, 0.086, -(fsbStart + 0.025));
     weaponRoot.add(fsbPost);
+    const fsbSling = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.002, 8, 14), steelTrim);
+    fsbSling.rotation.y = Math.PI / 2;
+    fsbSling.position.set(0, 0.001, -(fsbStart + 0.024));
+    weaponRoot.add(fsbSling);
 
     const muzzleEnd = isM16 ? 0.855 : 0.820;
     if (isM16) {
@@ -1816,6 +1849,12 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     sideTurret.rotation.z = Math.PI / 2;
     sideTurret.position.set(0.022, 0.096, -0.125);
     weaponRoot.add(sideTurret);
+    const zoomRing = new THREE.Mesh(new THREE.TorusGeometry(0.0245, 0.0032, 8, 24), gunmetal);
+    zoomRing.position.set(0, 0.096, -0.025);
+    weaponRoot.add(zoomRing);
+    const barrelCollar = new THREE.Mesh(new THREE.TorusGeometry(0.0158, 0.0024, 8, 22), gunmetal);
+    barrelCollar.position.set(0, 0.026, -0.482);
+    weaponRoot.add(barrelCollar);
 
     const ocularLens = new THREE.Mesh(new THREE.CircleGeometry(0.019, 24), lensMat);
     ocularLens.position.set(0, 0.096, 0.014);
@@ -3642,55 +3681,141 @@ export function createWeaponViewModel(
   };
 }
 
+function createKeypadKeyTexture(label, pressed = false) {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = pressed ? '#f59e0b' : '#1e293b';
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.strokeStyle = pressed ? '#fef08a' : '#475569';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 58, 58);
+  ctx.fillStyle = pressed ? '#090d14' : '#f8fafc';
+  ctx.font = 'bold 34px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 32, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /**
- * First-Person 3D C4 Bomb Viewmodel with glowing LCD ('7355608'), keypad, and colored wires.
+ * First-Person 3D C4 Bomb Viewmodel with dual packs, tactile labeled 4x3 keypad,
+ * real-time '7355608' LCD readout, blinking arm LED, and detonator wiring.
  */
 export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSkin = null) {
   const root = new THREE.Group();
   const c4Group = new THREE.Group();
   c4Group.position.set(0.02, -0.05, -0.28);
-  c4Group.rotation.set(-0.42, 0.12, 0.04);
+  c4Group.rotation.set(-0.46, 0.12, 0.04);
 
-  const packMat = new THREE.MeshStandardMaterial({ color: 0xc8b273, roughness: 0.72, metalness: 0.1 });
-  const tapeMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
-  const keyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0xc2ab6c, roughness: 0.76, metalness: 0.06 });
+  const tapeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.62, metalness: 0.18 });
+  const pcbMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.48 });
+  const metalClipMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.26, metalness: 0.88 });
+  const brassCapMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.88 });
 
+  // Dual stacked C4 explosive bricks
   const blockGeo = createExtrudedProfile([
-    [-0.08, -0.02], [-0.08, 0.022], [0.08, 0.022], [0.08, -0.02]
-  ], 0.14, 0.008);
-  c4Group.add(new THREE.Mesh(blockGeo, packMat));
+    [-0.082, -0.022], [-0.082, 0.020], [0.082, 0.020], [0.082, -0.022]
+  ], 0.068, 0.006);
+  for (const bx of [-0.036, 0.036]) {
+    const brick = new THREE.Mesh(blockGeo, packMat);
+    brick.position.set(bx, 0, 0);
+    c4Group.add(brick);
+  }
 
+  // Twin heavy tactical binding straps + metallic buckles
   const strapGeo = createExtrudedProfile([
-    [-0.03, -0.024], [-0.03, 0.025], [0.03, 0.025], [0.03, -0.024]
-  ], 0.146, 0.002);
-  c4Group.add(new THREE.Mesh(strapGeo, tapeMat));
+    [-0.086, -0.026], [-0.086, 0.024], [0.086, 0.024], [0.086, -0.026]
+  ], 0.020, 0.002);
+  for (const sx of [-0.046, 0.046]) {
+    const strap = new THREE.Mesh(strapGeo, tapeMat);
+    strap.position.set(sx, 0, 0);
+    c4Group.add(strap);
+    const buckle = new THREE.Mesh(createWeaponBeveledBlock(0.024, 0.008, 0.020, 0.0012, 2), metalClipMat);
+    buckle.position.set(sx, 0.026, -0.045);
+    c4Group.add(buckle);
+  }
 
+  // Top dark CNC/PCB detonator housing plate
+  const pcbPlate = new THREE.Mesh(createWeaponBeveledBlock(0.118, 0.012, 0.146, 0.0022, 2), pcbMat);
+  pcbPlate.position.set(0, 0.027, 0.002);
+  c4Group.add(pcbPlate);
+
+  // Brass blasting cap + compact receiver antenna on front edge
+  const blastingCap = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.032, 12), brassCapMat);
+  blastingCap.rotation.x = Math.PI / 2;
+  blastingCap.position.set(-0.046, 0.032, -0.056);
+  c4Group.add(blastingCap);
+  const antennaStub = new THREE.Mesh(new THREE.CylinderGeometry(0.0026, 0.0038, 0.048, 10), tapeMat);
+  antennaStub.position.set(0.048, 0.048, -0.060);
+  c4Group.add(antennaStub);
+
+  // Status arming LED dome next to screen
+  const armLedMat = new THREE.MeshStandardMaterial({
+    color: 0xef4444,
+    emissive: 0xef4444,
+    emissiveIntensity: 0.7,
+    roughness: 0.2,
+  });
+  const armLed = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 10, 10), armLedMat);
+  armLed.position.set(0.048, 0.035, -0.038);
+  c4Group.add(armLed);
+
+  // Backlit LCD Screen displaying entered digits ('*******' -> '7355608')
   const lcdScreenMat = new THREE.MeshBasicMaterial({ map: createC4LcdTexture('*******', false) });
-  const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.032), lcdScreenMat);
-  lcdScreen.position.set(0, 0.029, -0.042);
+  const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.098, 0.038), lcdScreenMat);
+  lcdScreen.position.set(-0.004, 0.0345, -0.038);
   lcdScreen.rotation.x = -Math.PI / 2;
   c4Group.add(lcdScreen);
 
+  // Tactile 4x3 Labeled Keypad Buttons ('1'..'9', '*', '0', '#')
+  const keyLabels = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
   const keyButtons = [];
+  const keypadTray = new THREE.Mesh(createWeaponBeveledBlock(0.068, 0.005, 0.074, 0.0012, 2), tapeMat);
+  keypadTray.position.set(0, 0.034, 0.032);
+  c4Group.add(keypadTray);
+
   for (let r = 0; r < 4; r++) {
     for (let c = 0; c < 3; c++) {
-      const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.008, 12), keyMat);
-      btn.position.set(-0.018 + c * 0.018, 0.027, 0.01 + r * 0.015);
+      const idx = r * 3 + c;
+      const lbl = keyLabels[idx];
+      const baseTex = createKeypadKeyTexture(lbl, false);
+      const hotTex = createKeypadKeyTexture(lbl, true);
+      const sideMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.35 });
+      const topMat = new THREE.MeshBasicMaterial({ map: baseTex });
+      const btn = new THREE.Mesh(
+        new THREE.BoxGeometry(0.0155, 0.0055, 0.0135),
+        [sideMat, sideMat, topMat, sideMat, sideMat, sideMat]
+      );
+      const bx = -0.020 + c * 0.020;
+      const bz = 0.005 + r * 0.018;
+      btn.position.set(bx, 0.038, bz);
+      btn.userData = { baseY: 0.038, lbl, baseTex, hotTex, topMat };
       c4Group.add(btn);
       keyButtons.push(btn);
     }
   }
 
-  const wireColors = [0xef4444, 0xfacc15, 0x3b82f6];
-  wireColors.forEach((col, i) => {
+  // 4 braided multi-color detonator wires looped across left/right sides into blasting cap
+  const wireDefs = [
+    { col: 0xef4444, x0: -0.056, x1: -0.064, x2: -0.050 },
+    { col: 0xfacc15, x0: -0.044, x1: -0.056, x2: -0.042 },
+    { col: 0x3b82f6, x0: 0.046, x1: 0.062, x2: 0.046 },
+    { col: 0x22c55e, x0: 0.036, x1: 0.054, x2: 0.038 },
+  ];
+  wireDefs.forEach((w, i) => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.045 + i * 0.045, 0.025, -0.065),
-      new THREE.Vector3(-0.055 + i * 0.05, 0.042, -0.02),
-      new THREE.Vector3(-0.04 + i * 0.04, 0.026, 0.035),
+      new THREE.Vector3(w.x0, 0.030, -0.056),
+      new THREE.Vector3(w.x1, 0.046 + (i % 2) * 0.006, -0.014),
+      new THREE.Vector3(w.x2, 0.030, 0.038),
     ]);
     const wire = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 12, 0.0028, 8, false),
-      new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 })
+      new THREE.TubeGeometry(curve, 14, 0.0026, 8, false),
+      new THREE.MeshStandardMaterial({ color: w.col, roughness: 0.42 })
     );
     c4Group.add(wire);
   });
@@ -3699,13 +3824,14 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
 
   const leftArm = buildArticulatedArm(charPalette, false, gloveSkin, agentSkin);
   const rightArm = buildArticulatedArm(charPalette, true, gloveSkin, agentSkin);
-  leftArm.poseToWrist(new THREE.Vector3(-0.065, -0.06, -0.29));
+  leftArm.poseToWrist(new THREE.Vector3(-0.068, -0.06, -0.29));
   rightArm.poseToWrist(new THREE.Vector3(0.045, -0.02, -0.25));
   root.add(leftArm.armRoot, rightArm.armRoot);
 
+  const code = '7355608';
   let lastShownCount = -1;
+  let lastActiveBtn = null;
   const setDigitsProgress = (ratio) => {
-    const code = '7355608';
     const count = Math.min(7, Math.floor(ratio * 7.2));
     if (count !== lastShownCount) {
       lastShownCount = count;
@@ -3714,15 +3840,33 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
       lcdScreenMat.map = createC4LcdTexture(str, count >= 7);
       lcdScreenMat.needsUpdate = true;
       oldTex?.dispose();
+      armLedMat.emissiveIntensity = count >= 7 ? 2.2 : 0.7 + (count % 2) * 0.9;
     }
-    const tap = Math.sin(ratio * Math.PI * 14);
-    const keyIdx = Math.min(keyButtons.length - 1, Math.floor((ratio * 14) % keyButtons.length));
-    const targetBtn = keyButtons[keyIdx];
+
+    // Press the ACTUAL digit key corresponding to current character in '7355608'
+    const digitIndex = Math.min(code.length - 1, Math.floor(ratio * code.length));
+    const currentChar = code[digitIndex];
+    const targetBtn = keyButtons.find((b) => b.userData.lbl === currentChar) || keyButtons[0];
+    const subPhase = (ratio * code.length) - digitIndex;
+    const isPressing = subPhase > 0.35 && subPhase < 0.85;
+
+    if (lastActiveBtn && lastActiveBtn !== targetBtn) {
+      lastActiveBtn.position.y = lastActiveBtn.userData.baseY;
+      lastActiveBtn.userData.topMat.map = lastActiveBtn.userData.baseTex;
+      lastActiveBtn.userData.topMat.needsUpdate = true;
+    }
+    targetBtn.position.y = targetBtn.userData.baseY - (isPressing ? 0.0026 : 0);
+    targetBtn.userData.topMat.map = isPressing ? targetBtn.userData.hotTex : targetBtn.userData.baseTex;
+    targetBtn.userData.topMat.needsUpdate = true;
+    lastActiveBtn = targetBtn;
+
+    c4Group.updateMatrix();
     const worldBtn = targetBtn.position.clone().applyMatrix4(c4Group.matrix);
+    const tapLift = Math.sin(subPhase * Math.PI);
     rightArm.poseToWrist(new THREE.Vector3(
-      worldBtn.x + 0.015,
-      worldBtn.y + 0.02 + Math.max(0, tap) * 0.025,
-      worldBtn.z + 0.02
+      worldBtn.x + 0.014,
+      worldBtn.y + 0.016 + (1.0 - tapLift) * 0.022,
+      worldBtn.z + 0.018
     ));
   };
 

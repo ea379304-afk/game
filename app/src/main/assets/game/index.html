@@ -147,6 +147,7 @@
           <button class="shop-tab-btn" data-shoptab="knives">FACAS</button>
           <button class="shop-tab-btn" data-shoptab="team_kits">KITS DE TIME</button>
         </div>
+        <button id="btn-shop-close" type="button" class="close-btn shop-close-btn">FECHAR</button>
       </div>
       <div id="shop-daily-banner" class="daily-crate-banner hidden"></div>
       <div id="shop-grid" class="shop-grid"></div>
@@ -240,25 +241,43 @@
           </div>
         </div>
         <div class="ep-header-actions">
-          <button id="btn-ep-unlock-50" type="button" class="ep-unlock-btn ep-unlock-50">DESBLOQUEAR 50% • 500 GOLD</button>
-          <button id="btn-ep-unlock-100" type="button" class="ep-unlock-btn ep-unlock-100">PASSE COMPLETO 100% • 1.600 GOLD</button>
-          <button id="btn-ep-claim-all" type="button" class="primary-action-btn">RESGATAR TUDO</button>
-          <button id="btn-close-elite-pass" type="button" class="close-btn">FECHAR</button>
+          <button id="btn-ep-unlock-50" type="button" class="ep-unlock-btn ep-unlock-50">Comprar por 500 golds • Passe 50%</button>
+          <button id="btn-ep-unlock-100" type="button" class="ep-unlock-btn ep-unlock-100">Comprar 1600 golds • Passe completo</button>
+          <button id="btn-ep-open-missions" type="button" class="ep-missions-btn">
+            <span>Missões</span>
+            <span id="ep-missions-dot" class="ep-missions-dot hidden"></span>
+          </button>
+          <button id="btn-close-elite-pass" type="button" class="close-btn">Fechar</button>
         </div>
       </div>
 
-      <div class="ep-tracks-legend">
-        <span class="ep-legend-pill free">▲ TRILHA GRATUITA (TOPO)</span>
-        <span class="ep-legend-hint">Arraste horizontalmente para explorar os 20 níveis • Divisão 50% no Nível 10</span>
-        <span class="ep-legend-pill paid">▼ PASSE DE ELITE PAGO (INFERIOR)</span>
+      <div id="ep-gold-detail-bar" class="ep-gold-detail-bar">
+        <span><strong>500 GOLDS (50%):</strong> Nv.1–10 • 4 Skins (c/ Baioneta M9), 1 Agente, 1 Luva, +300 Golds &amp; +1.800 Coins</span>
+        <span class="ep-gdb-sep">|</span>
+        <span><strong>1.600 GOLDS (100%):</strong> Nv.1–20 • 9 Skins (c/ Karambit Ápice), 3 Agentes, 3 Luvas, +560 Golds &amp; +4.800 Coins</span>
       </div>
 
-      <div id="ep-tracks-viewport" class="ep-tracks-viewport">
-        <div id="ep-tracks-grid" class="ep-tracks-grid"></div>
+      <div id="ep-tracks-view" class="ep-tracks-view">
+        <div class="ep-tracks-legend">
+          <span class="ep-legend-pill free">▲ GRATUITO (EM CIMA)</span>
+          <span class="ep-legend-hint">Deslize para os lados ← → (20 níveis)</span>
+          <button id="btn-ep-claim-all" type="button" class="ep-claim-all-mini">Resgatar disponíveis</button>
+          <span class="ep-legend-pill paid">▼ PAGO (EMBAIXO)</span>
+        </div>
+
+        <div id="ep-tracks-viewport" class="ep-tracks-viewport">
+          <div id="ep-tracks-grid" class="ep-tracks-grid"></div>
+        </div>
       </div>
 
-      <div class="ep-missions-section">
-        <div class="ep-missions-title">MISSÕES DO PASSE (JOGUE PARTIDAS PARA SUBIR DE NÍVEL)</div>
+      <div id="ep-missions-view" class="ep-missions-view hidden">
+        <div class="ep-missions-topbar">
+          <div>
+            <div class="ep-missions-title">MISSÕES DO PASSE DE ELITE</div>
+            <div class="ep-missions-subtitle">Complete missões táticas para subir de nível rapidamente</div>
+          </div>
+          <button id="btn-close-ep-missions" type="button" class="close-btn">Fechar</button>
+        </div>
         <div id="ep-missions-row" class="ep-missions-row"></div>
       </div>
     </div>
@@ -266,15 +285,21 @@
 
   <!-- Central de Golds Modal -->
   <div id="gold-hub-modal" class="modal-backdrop hidden">
-    <div class="confirm-panel" style="width:min(460px, 92vw); text-align:left;">
-      <div class="buy-header" style="margin-bottom:8px;">
+    <div class="confirm-panel" style="width:min(480px, 94vw); text-align:left;">
+      <div class="buy-header" style="margin-bottom:6px;">
         <div>
-          <div class="buy-title" style="color:#fbbf24;">OBTER GOLDS & COINS</div>
-          <div class="buy-subtitle">Formas ativas de conquistar Golds no Raven</div>
+          <div class="buy-title">OBTER GOLDS &amp; DETALHES DO PASSE</div>
+          <div class="buy-subtitle">Conquiste Golds jogando e confira o retorno do Passe de Elite</div>
         </div>
         <button id="btn-close-gold-hub" class="close-btn">FECHAR</button>
       </div>
       <div class="gold-hub-list">
+        <div class="gold-hub-card">
+          <div>
+            <strong>★ Retorno no Passe de Elite (500 / 1.600 Golds)</strong>
+            <div class="hint-text">Passe 50% (500G) devolve +300 Golds • Passe Completo (1.600G) devolve +560 Golds + 4.800 Coins (além de +320 Golds grátis)!</div>
+          </div>
+        </div>
         <div class="gold-hub-card">
           <div>
             <strong>🎁 Caixa Diária Grátis (24h)</strong>
@@ -345,6 +370,12 @@
       </div>
 
       <div id="set-pane-controls" class="set-pane">
+        <div class="set-sens-grid">
+          <div class="set-row"><label>Mira Geral (<span id="set-general-sens-val">100%</span>)</label><input id="set-general-sens" type="range" min="30" max="250" value="100" /></div>
+          <div class="set-row"><label>Sem Mirar / Hipfire (<span id="set-hipfire-sens-val">100%</span>)</label><input id="set-hipfire-sens" type="range" min="30" max="250" value="100" /></div>
+          <div class="set-row"><label>Mira 2x (<span id="set-scope2x-sens-val">100%</span>)</label><input id="set-scope2x-sens" type="range" min="20" max="220" value="100" /></div>
+          <div class="set-row"><label>Luneta 6x — AWM (<span id="set-scope6x-sens-val">100%</span>)</label><input id="set-scope6x-sens" type="range" min="15" max="200" value="100" /></div>
+        </div>
         <div class="set-row"><label>Sensibilidade Toque (<span id="set-touch-sens-val">100%</span>)</label><input id="set-touch-sens" type="range" min="30" max="240" value="100" /></div>
         <div class="set-row"><label>Sensibilidade Mouse (<span id="set-mouse-sens-val">100%</span>)</label><input id="set-mouse-sens" type="range" min="30" max="240" value="100" /></div>
         <div class="set-row"><label>Modo Botões Táteis</label>
@@ -698,24 +729,34 @@
     </div>
   </div>
 
-  <!-- Loading Overlay with Store Showcase & Tactical Tips -->
+  <!-- Dynamic Tactical Loading Overlay (Lobby <-> Match) -->
   <div id="loading-overlay" class="loading-overlay hidden">
-    <div class="loading-top-row">
-      <div class="loading-spinner"></div>
-      <div>
-        <div id="loading-title" class="loading-title">CARREGANDO PARTIDA...</div>
-        <div id="loading-sub" class="loading-sub">Preparando mapa, operadores 3D e arsenal...</div>
+    <div class="loading-grid-bg"></div>
+    <div class="loading-scanline"></div>
+    <div class="loading-hud-frame">
+      <div class="loading-top-bar">
+        <span class="loading-status-badge">RAVEN TACTICAL // CONEXÃO SEGURA</span>
+        <span id="loading-pct" class="loading-pct">0%</span>
       </div>
-    </div>
-    <div class="loading-progress-wrap">
-      <div class="loading-progress-track">
-        <div id="loading-bar-fill" class="loading-progress-fill"></div>
+      <div class="loading-top-row">
+        <div class="loading-radar-spinner">
+          <div class="loading-radar-sweep"></div>
+          <div class="loading-radar-core"></div>
+        </div>
+        <div class="loading-headings">
+          <div id="loading-title" class="loading-title">CARREGANDO PARTIDA...</div>
+          <div id="loading-sub" class="loading-sub">Preparando mapa, operadores 3D e arsenal...</div>
+        </div>
       </div>
-      <div id="loading-pct" class="loading-pct">0%</div>
+      <div class="loading-progress-wrap">
+        <div class="loading-progress-track">
+          <div id="loading-bar-fill" class="loading-progress-fill"></div>
+        </div>
+      </div>
+      <div class="loading-showcase-label">MOSTRUÁRIO DE ELITE &amp; ARSENAL EM DESTAQUE</div>
+      <div id="loading-showcase" class="loading-showcase"></div>
+      <div id="loading-tips" class="loading-tips-box">Dica tática: Use cobertura durante a recarga e mire na altura da cabeça.</div>
     </div>
-    <div class="loading-showcase-label">MOSTRUÁRIO DA LOJA EM DESTAQUE</div>
-    <div id="loading-showcase" class="loading-showcase"></div>
-    <div id="loading-tips" class="loading-tips-box">Dica tática: Use cobertura durante a recarga e mire na altura da cabeça.</div>
   </div>
 
   <!-- CDN Failure Fallback -->

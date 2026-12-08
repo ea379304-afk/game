@@ -17,3 +17,5 @@ val DangerRed = Color(0xFFEF4444)
 
 val SandstoneText = Color(0xFFF3EBDD)
 val MutedSteel = Color(0xFF94A3B8)
+val PitchBlack = Color(0xFF050608)
+val PureWhite = Color(0xFFFFFFFF)

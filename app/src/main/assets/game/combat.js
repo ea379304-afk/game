@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WEAPONS, createWeaponWorldMesh } from './weapons.js';
 import { SKINS_CATALOG_40, RARITY_CONFIG } from './skinsData.js';
-import { disposeObject3D } from './skinMaterial.js';
+import { disposeObject3D, createC4LcdTexture } from './skinMaterial.js';
 
 const _raycaster = new THREE.Raycaster();
 const _tmpVec = new THREE.Vector3();
@@ -942,22 +942,81 @@ export class CombatSystem {
 
   plantC4(site, pos) {
     const group = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.11, 0.22, 8, 14),
-      new THREE.MeshStandardMaterial({ color: 0xc2aa70, roughness: 0.68 })
-    );
-    body.rotation.z = Math.PI / 2;
-    body.castShadow = true;
-    group.add(body);
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xc2aa6c, roughness: 0.74, metalness: 0.08 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58, metalness: 0.22 });
+    const pcbMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.48 });
+    const keyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.15 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.88 });
+
+    // Dual explosive C4 bricks resting flat on ground
+    const brickGeo = new THREE.BoxGeometry(0.16, 0.085, 0.32);
+    for (const bx of [-0.085, 0.085]) {
+      const brick = new THREE.Mesh(brickGeo, packMat);
+      brick.position.set(bx, 0, 0);
+      brick.castShadow = true;
+      brick.receiveShadow = true;
+      group.add(brick);
+    }
+
+    // Binding straps
+    const strapGeo = new THREE.BoxGeometry(0.34, 0.095, 0.042);
+    for (const sz of [-0.09, 0.09]) {
+      const strap = new THREE.Mesh(strapGeo, strapMat);
+      strap.position.set(0, 0, sz);
+      strap.castShadow = true;
+      group.add(strap);
+    }
+
+    // Top PCB module + backlit armed LCD screen + 4x3 keypad keys
+    const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.024, 0.28), pcbMat);
+    pcb.position.set(0, 0.052, 0);
+    pcb.castShadow = true;
+    group.add(pcb);
+
+    const lcdMat = new THREE.MeshBasicMaterial({ map: createC4LcdTexture('7355608', true) });
+    const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.075), lcdMat);
+    lcd.position.set(0, 0.066, -0.075);
+    lcd.rotation.x = -Math.PI / 2;
+    group.add(lcd);
+
+    const keyGeo = new THREE.BoxGeometry(0.032, 0.014, 0.026);
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 3; c++) {
+        const key = new THREE.Mesh(keyGeo, keyMat);
+        key.position.set(-0.042 + c * 0.042, 0.068, 0.005 + r * 0.034);
+        group.add(key);
+      }
+    }
+
+    // Detonator blasting cap + 3 colored looped wires
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.065, 10), brassMat);
+    cap.rotation.x = Math.PI / 2;
+    cap.position.set(-0.095, 0.062, -0.105);
+    group.add(cap);
+
+    const wireColors = [0xef4444, 0xfacc15, 0x3b82f6];
+    wireColors.forEach((col, i) => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.09 + i * 0.08, 0.058, -0.11),
+        new THREE.Vector3(-0.11 + i * 0.10, 0.095, -0.01),
+        new THREE.Vector3(-0.08 + i * 0.08, 0.058, 0.085),
+      ]);
+      const wire = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 10, 0.0055, 6, false),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.42 })
+      );
+      group.add(wire);
+    });
 
     const ledMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), ledMat);
-    led.position.set(0.08, 0.11, 0);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.020, 10, 10), ledMat);
+    led.position.set(0.095, 0.072, -0.075);
     group.add(led);
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const groundY = getY(pos.x, pos.z, pos.y + 0.5);
-    group.position.set(pos.x, groundY + 0.10, pos.z);
+    group.position.set(pos.x, groundY + 0.045, pos.z);
+    group.rotation.y = (pos.x + pos.z) * 0.35;
     this.scene.add(group);
 
     this.c4 = {
@@ -968,6 +1027,7 @@ export class CombatSystem {
       ledMat,
       timer: 40.0,
       beepCooldown: 1.0,
+      blinkTimer: 0,
       defuseProgress: 0,
     };
   }
@@ -1187,15 +1247,21 @@ export class CombatSystem {
     if (this.c4) {
       this.c4.timer -= dt;
       this.c4.beepCooldown -= dt;
+      if (this.c4.blinkTimer > 0) {
+        this.c4.blinkTimer -= dt;
+        if (this.c4.blinkTimer <= 0) {
+          this.c4.ledMat.color.setHex(0xff1e1e);
+          this.c4.led.scale.setScalar(1.0);
+        }
+      }
       if (this.c4.beepCooldown <= 0) {
         const urgent = this.c4.timer < 10.0;
         const interval = Math.max(0.14, (this.c4.timer / 40.0) * 1.15);
         this.c4.beepCooldown = interval;
         this.audio.playBombBeep(urgent);
         this.c4.ledMat.color.setHex(0xffffff);
-        setTimeout(() => {
-          if (this.c4) this.c4.ledMat.color.setHex(0xff1e1e);
-        }, 70);
+        this.c4.led.scale.setScalar(1.45);
+        this.c4.blinkTimer = 0.08;
       }
       if (this.c4.timer <= 0) {
         const blastPos = this.c4.pos.clone();

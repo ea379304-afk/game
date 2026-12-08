@@ -632,9 +632,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       const sz = z + Math.sin(ang) * dist;
       const groundY = evalHillHeight(sx, sz);
 
-      const scaleX = largeCover ? 0.85 + rand() * 0.6 : 0.24 + rand() * 0.28;
-      const scaleY = largeCover ? 0.75 + rand() * 0.45 : 0.12 + rand() * 0.14;
-      const scaleZ = largeCover ? 0.80 + rand() * 0.55 : 0.22 + rand() * 0.26;
+      const scaleX = largeCover ? 0.85 + rand() * 0.6 : 0.26 + rand() * 0.30;
+      const scaleY = largeCover ? 0.75 + rand() * 0.45 : 0.14 + rand() * 0.15;
+      const scaleZ = largeCover ? 0.80 + rand() * 0.55 : 0.24 + rand() * 0.28;
 
       const stone = new THREE.Mesh(stoneGeo, mat);
       stone.scale.set(scaleX, scaleY, scaleZ);
@@ -643,6 +643,23 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       stone.castShadow = largeCover;
       stone.receiveShadow = true;
       group.add(stone);
+
+      // Cluster 2-3 smaller pebble/rock chips around each main rock for natural ground transition
+      const chipCount = largeCover ? 3 : 2;
+      for (let c = 0; c < chipCount; c++) {
+        const ca = ang + (c + 1) * 2.1 + rand() * 0.8;
+        const cd = (largeCover ? 0.9 : 0.35) + rand() * 0.55;
+        const cx = sx + Math.cos(ca) * cd;
+        const cz = sz + Math.sin(ca) * cd;
+        const cy = evalHillHeight(cx, cz);
+        const cs = 0.08 + rand() * 0.14;
+        const chip = new THREE.Mesh(stoneGeo, mat);
+        chip.scale.set(cs * 1.25, cs * 0.62, cs * 1.1);
+        chip.position.set(cx, cy + cs * 0.32, cz);
+        chip.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+        chip.receiveShadow = true;
+        group.add(chip);
+      }
 
       if (largeCover) {
         meshObstacles.push(stone);
@@ -665,9 +682,11 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         const offset = (i - (segments - 1) / 2) * segLen;
         const sx = alongX ? x + offset : x;
         const sz = alongX ? z : z + offset;
-        const w = alongX ? segLen : thickness;
-        const d = alongX ? thickness : segLen;
+        const w = alongX ? segLen - 0.02 : thickness;
+        const d = alongX ? thickness : segLen - 0.02;
         addBox({ x: sx, y: 0, z: sz, w, h: heights[i], d, mat: wallMat, addCover: i === 0 || i === segments - 1, tag: 'brick_wall', checkRampClearance: true });
+        // Base stone plinth on wall footer
+        addBox({ x: sx, y: 0, z: sz, w: w + 0.06, h: 0.28, d: d + 0.08, mat: capMat, solid: false, walkable: false, tag: 'wall_plinth', checkRampClearance: true });
         if (i === 0 || i === segments - 1) {
           addBox({ x: sx, y: heights[i], z: sz, w: w + 0.14, h: 0.16, d: d + 0.14, mat: capMat, walkable: false, tag: 'wall_cap', checkRampClearance: true });
         }
@@ -676,11 +695,16 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       const w = alongX ? length : thickness;
       const d = alongX ? thickness : length;
       addBox({ x, y: 0, z, w, h: height, d, mat: wallMat, addCover: true, tag: 'brick_wall', checkRampClearance: true });
+      // Stone plinth footer + mid-height stringcourse trim + beveled top coping
+      addBox({ x, y: 0, z, w: w + 0.04, h: 0.32, d: d + 0.08, mat: capMat, solid: false, walkable: false, tag: 'wall_plinth', checkRampClearance: true });
+      if (height >= 2.2) {
+        addBox({ x, y: height * 0.56, z, w: w + 0.02, h: 0.10, d: d + 0.06, mat: capMat, solid: false, walkable: false, tag: 'wall_trim', checkRampClearance: true });
+      }
       addBox({ x, y: height, z, w: w + 0.16, h: 0.18, d: d + 0.16, mat: capMat, walkable: false, tag: 'wall_cap', checkRampClearance: true });
       for (const end of [-1, 1]) {
-        const px = alongX ? x + end * (length / 2) : x;
-        const pz = alongX ? z : z + end * (length / 2);
-        addBox({ x: px, y: 0, z: pz, w: thickness + 0.24, h: height + 0.28, d: thickness + 0.24, mat: capMat, walkable: false, tag: 'wall_pilaster', checkRampClearance: true });
+        const px = alongX ? x + end * (length / 2 + thickness * 0.5 + 0.12) : x;
+        const pz = alongX ? z : z + end * (length / 2 + thickness * 0.5 + 0.12);
+        addBox({ x: px, y: 0, z: pz, w: thickness + 0.24, h: height + 0.24, d: thickness + 0.24, mat: capMat, walkable: false, tag: 'wall_pilaster', checkRampClearance: true });
       }
     }
   }
@@ -730,13 +754,16 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     carGroup.rotation.y = rotateY;
     group.add(carGroup);
 
-    const paintMat = getStdMat(bodyColor, 0.34, 0.48);
-    const glassMat = getStdMat(0x16222f, 0.14, 0.85);
+    const paintMat = getStdMat(bodyColor, 0.30, 0.52);
+    const glassMat = getStdMat(0x132232, 0.08, 0.90);
     const tireMat = getStdMat(0x141619, 0.88, 0.05);
-    const rimMat = getStdMat(0xcfd8dc, 0.26, 0.82);
-    const bumperMat = getStdMat(0x23272e, 0.65, 0.15);
-    const headMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    const rimMat = getStdMat(0xd6dfe6, 0.24, 0.85);
+    const chromeMat = getStdMat(0xe2e8f0, 0.16, 0.92);
+    const bumperMat = getStdMat(0x1f242c, 0.65, 0.18);
+    const plateMat = getStdMat(0xf1f5f9, 0.55, 0.08);
+    const headMat = track(new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
     const tailMat = track(new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+    const turnMat = track(new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
 
     const profileKey = `car_profile_${variant}`;
     if (!sharedGeo.has(profileKey)) {
@@ -779,15 +806,15 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         s.quadraticCurveTo(-2.24, 0.56, -2.16, 0.30);
       }
       const g = track(new THREE.ExtrudeGeometry(s, {
-        depth: 1.82,
+        depth: 1.78,
         bevelEnabled: true,
         bevelSegments: 3,
         steps: 1,
-        bevelSize: 0.08,
-        bevelThickness: 0.08,
+        bevelSize: 0.06,
+        bevelThickness: 0.06,
         curveSegments: 8,
       }));
-      g.translate(0, 0, -0.91);
+      g.translate(0, 0, -0.89);
       g.rotateY(-Math.PI / 2);
       g.computeVertexNormals();
       sharedGeo.set(profileKey, g);
@@ -799,14 +826,91 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     carGroup.add(body);
     meshObstacles.push(body);
 
-    const glassW = 1.66;
-    const glassLen = variant === 'suv' || variant === 'van' ? 2.55 : (variant === 'pickup' ? 1.32 : 1.98);
-    const glassZ = variant === 'suv' ? -0.35 : (variant === 'pickup' ? 0.25 : (variant === 'van' ? 0.1 : -0.22));
-    const glassMesh = new THREE.Mesh(getBoxGeo(glassW, 0.42, glassLen), glassMat);
-    glassMesh.position.set(0, variant === 'van' ? 1.44 : 1.18, glassZ);
-    carGroup.add(glassMesh);
+    // Front Windshield + Rear Window sloped accurately per vehicle body variant
+    const roofY = variant === 'van' ? 1.88 : variant === 'sedan' ? 1.38 : 1.48;
+    const frontWinZ = variant === 'van' ? 1.94 : variant === 'pickup' ? 0.96 : variant === 'suv' ? 1.02 : 0.86;
+    const frontWinTilt = variant === 'van' ? -0.46 : -0.78;
+    const frontWin = new THREE.Mesh(getBoxGeo(1.52, 0.52, 0.06), glassMat);
+    frontWin.position.set(0, roofY - 0.22, frontWinZ);
+    frontWin.rotation.x = frontWinTilt;
+    carGroup.add(frontWin);
 
-    const bGeo = getBoxGeo(1.94, 0.20, 0.26);
+    if (variant !== 'pickup') {
+      const rearWinZ = variant === 'van' ? -2.26 : variant === 'suv' ? -1.86 : -1.24;
+      const rearWinTilt = variant === 'van' ? 0.14 : variant === 'suv' ? 0.38 : 0.92;
+      const rearWin = new THREE.Mesh(getBoxGeo(1.50, variant === 'sedan' ? 0.58 : 0.48, 0.06), glassMat);
+      rearWin.position.set(0, roofY - 0.22, rearWinZ);
+      rearWin.rotation.x = rearWinTilt;
+      carGroup.add(rearWin);
+    } else {
+      // Pickup rear cab window
+      const cabRearWin = new THREE.Mesh(getBoxGeo(1.48, 0.42, 0.06), glassMat);
+      cabRearWin.position.set(0, roofY - 0.24, -0.44);
+      carGroup.add(cabRearWin);
+    }
+
+    // Side Cabin Door Windows + Black A/B/C Door Pillars + Door Frame Seams + Handles + Mirrors
+    const winTopY = roofY - 0.24;
+    const winSpanZ = variant === 'van' ? 2.85 : variant === 'suv' ? 2.25 : variant === 'pickup' ? 1.08 : 1.72;
+    const winCenterZ = variant === 'van' ? -0.05 : variant === 'suv' ? -0.35 : variant === 'pickup' ? 0.24 : -0.18;
+    for (const sx of [-1, 1]) {
+      const sideGlass = new THREE.Mesh(getBoxGeo(0.05, 0.36, winSpanZ), glassMat);
+      sideGlass.position.set(sx * 0.925, winTopY, winCenterZ);
+      carGroup.add(sideGlass);
+
+      // B-pillar separating front & rear side windows
+      if (variant !== 'pickup') {
+        const bPillar = new THREE.Mesh(getBoxGeo(0.065, 0.40, 0.10), bumperMat);
+        bPillar.position.set(sx * 0.928, winTopY, winCenterZ + 0.06);
+        carGroup.add(bPillar);
+      }
+      if (variant === 'suv' || variant === 'van') {
+        const cPillar = new THREE.Mesh(getBoxGeo(0.065, 0.40, 0.10), bumperMat);
+        cPillar.position.set(sx * 0.928, winTopY, winCenterZ - winSpanZ * 0.36);
+        carGroup.add(cPillar);
+      }
+
+      // Door seam lines & side protective molding strip
+      const molding = new THREE.Mesh(getBoxGeo(0.04, 0.06, 2.35), bumperMat);
+      molding.position.set(sx * 0.945, 0.56, 0.02);
+      carGroup.add(molding);
+
+      const seamXs = variant === 'pickup' ? [0.68, -0.36] : [0.76, -0.04, -0.92];
+      for (const sz of seamXs) {
+        const seam = new THREE.Mesh(getBoxGeo(0.025, 0.52, 0.025), bumperMat);
+        seam.position.set(sx * 0.952, 0.66, sz);
+        carGroup.add(seam);
+      }
+
+      // Exterior door handles (front + rear)
+      const handleZs = variant === 'pickup' ? [0.02] : [0.12, -0.72];
+      for (const hz of handleZs) {
+        const handle = new THREE.Mesh(getBoxGeo(0.05, 0.055, 0.17), chromeMat);
+        handle.position.set(sx * 0.96, 0.78, hz);
+        carGroup.add(handle);
+      }
+
+      // Wing Side-View Mirror
+      const mirrorArm = new THREE.Mesh(getBoxGeo(0.14, 0.05, 0.06), bumperMat);
+      mirrorArm.position.set(sx * 1.00, 0.98, variant === 'van' ? 1.45 : 0.72);
+      carGroup.add(mirrorArm);
+      const mirrorHousing = new THREE.Mesh(getBoxGeo(0.14, 0.11, 0.12), paintMat);
+      mirrorHousing.position.set(sx * 1.08, 1.01, variant === 'van' ? 1.43 : 0.70);
+      carGroup.add(mirrorHousing);
+    }
+
+    // Front Radiator Grille + Chrome Trim + License Plates + Bumpers
+    const grilleZ = variant === 'van' ? 2.35 : variant === 'pickup' ? 2.22 : 2.18;
+    const grille = new THREE.Mesh(getBoxGeo(0.86, 0.22, 0.07), bumperMat);
+    grille.position.set(0, 0.62, grilleZ);
+    carGroup.add(grille);
+    for (const gy of [0.56, 0.62, 0.68]) {
+      const slat = new THREE.Mesh(getBoxGeo(0.80, 0.022, 0.085), chromeMat);
+      slat.position.set(0, gy, grilleZ + 0.005);
+      carGroup.add(slat);
+    }
+
+    const bGeo = getBoxGeo(1.94, 0.22, 0.28);
     const fb = new THREE.Mesh(bGeo, bumperMat);
     fb.position.set(0, 0.36, 2.22);
     carGroup.add(fb);
@@ -814,7 +918,17 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     rb.position.set(0, 0.36, -2.20);
     carGroup.add(rb);
 
-    const lGeo = getBoxGeo(0.30, 0.13, 0.08);
+    // Front & Rear License Plates
+    const fPlate = new THREE.Mesh(getBoxGeo(0.42, 0.12, 0.03), plateMat);
+    fPlate.position.set(0, 0.38, 2.36);
+    carGroup.add(fPlate);
+    const rPlate = new THREE.Mesh(getBoxGeo(0.42, 0.12, 0.03), plateMat);
+    rPlate.position.set(0, 0.44, -2.33);
+    carGroup.add(rPlate);
+
+    // Headlights + Amber Turn Indicators + Red Taillights
+    const lGeo = getBoxGeo(0.32, 0.13, 0.08);
+    const indGeo = getBoxGeo(0.11, 0.11, 0.085);
     for (const lx of [-0.66, 0.66]) {
       const hl = new THREE.Mesh(lGeo, headMat);
       hl.position.set(lx, 0.66, 2.21);
@@ -822,19 +936,33 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       const tl = new THREE.Mesh(lGeo, tailMat);
       tl.position.set(lx, 0.68, -2.18);
       carGroup.add(tl);
+      const sigF = new THREE.Mesh(indGeo, turnMat);
+      sigF.position.set(lx * 1.24, 0.66, 2.18);
+      carGroup.add(sigF);
+      const sigR = new THREE.Mesh(indGeo, turnMat);
+      sigR.position.set(lx * 1.24, 0.68, -2.16);
+      carGroup.add(sigR);
     }
 
     if (!sharedGeo.has('car_tire')) {
-      const tg = track(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 16));
+      const tg = track(new THREE.CylinderGeometry(0.36, 0.36, 0.25, 18));
       tg.rotateZ(Math.PI / 2);
       sharedGeo.set('car_tire', tg);
-      const rg = track(new THREE.CylinderGeometry(0.21, 0.21, 0.26, 10));
+      const rg = track(new THREE.CylinderGeometry(0.22, 0.22, 0.27, 12));
       rg.rotateZ(Math.PI / 2);
       sharedGeo.set('car_rim', rg);
+      const hubG = track(new THREE.CylinderGeometry(0.07, 0.07, 0.29, 8));
+      hubG.rotateZ(Math.PI / 2);
+      sharedGeo.set('car_hub', hubG);
+      const archG = track(new THREE.TorusGeometry(0.43, 0.055, 8, 14, Math.PI));
+      archG.rotateY(Math.PI / 2);
+      sharedGeo.set('car_arch', archG);
     }
     const tireGeo = sharedGeo.get('car_tire');
     const rimGeo = sharedGeo.get('car_rim');
-    for (const wx of [-0.94, 0.94]) {
+    const hubGeo = sharedGeo.get('car_hub');
+    const archGeo = sharedGeo.get('car_arch');
+    for (const wx of [-0.93, 0.93]) {
       for (const wz of [-1.36, 1.36]) {
         const tire = new THREE.Mesh(tireGeo, tireMat);
         tire.position.set(wx, 0.36, wz);
@@ -842,6 +970,12 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         const rim = new THREE.Mesh(rimGeo, rimMat);
         rim.position.set(wx, 0.36, wz);
         carGroup.add(rim);
+        const hub = new THREE.Mesh(hubGeo, bumperMat);
+        hub.position.set(wx, 0.36, wz);
+        carGroup.add(hub);
+        const arch = new THREE.Mesh(archGeo, bumperMat);
+        arch.position.set(wx > 0 ? 0.94 : -0.94, 0.37, wz);
+        carGroup.add(arch);
       }
     }
 
@@ -1212,7 +1346,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const sideSegW = (w - doorW) / 2;
     const intM = interiorMat || wallMat;
 
-    // Paredes frontal & traseira com entradas amplas e batentes
+    // Paredes frontal & traseira com entradas amplas, batentes e rodapés arquitetônicos
     addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
     addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z + d / 2 - t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
     addBox({ x, y: doorH, z: z + d / 2 - t / 2, w: doorW, h: wallH - doorH, d: t, mat: trimMat, solid: false, tag: 'door_lintel' });
@@ -1221,15 +1355,46 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: z - d / 2 + t / 2, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'building_wall' });
     addBox({ x, y: doorH, z: z - d / 2 + t / 2, w: doorW, h: wallH - doorH, d: t, mat: trimMat, solid: false, tag: 'door_lintel' });
 
-    // Paredes laterais com janelas táticas
+    // Door jamb posts + baseboard plinths along front/rear walls
+    for (const dz of [z + d / 2 - t / 2, z - d / 2 + t / 2]) {
+      for (const jSide of [-1, 1]) {
+        addBox({ x: x + jSide * (doorW / 2 + 0.05), y: 0, z: dz, w: 0.12, h: doorH, d: t + 0.08, mat: trimMat, solid: false, walkable: false, tag: 'door_jamb' });
+        addBox({ x: x + jSide * (doorW / 2 + sideSegW / 2), y: 0, z: dz, w: sideSegW - 0.04, h: 0.34, d: t + 0.06, mat: trimMat, solid: false, walkable: false, tag: 'wall_plinth' });
+      }
+    }
+
+    // Corner architectural pilasters (zero overlap z-fighting)
+    for (const cx of [-1, 1]) {
+      for (const cz of [-1, 1]) {
+        addBox({
+          x: x + cx * (w / 2 - t / 2),
+          y: 0,
+          z: z + cz * (d / 2 - t / 2),
+          w: t + 0.14,
+          h: wallH,
+          d: t + 0.14,
+          mat: trimMat,
+          solid: false,
+          walkable: false,
+          tag: 'building_pilaster',
+        });
+      }
+    }
+
+    // Paredes laterais encaixadas entre as frontais/traseiras (sem z-fighting nos cantos!) com janelas detalhadas
     const winW = 2.8;
-    const sideWallD = (d - winW) / 2;
+    const innerSpanD = Math.max(0.8, (d - 2 * t - winW) / 2);
     for (const side of [-1, 1]) {
       const wx = x + side * (w / 2 - t / 2);
-      addBox({ x: wx, y: 0, z: z - (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'building_wall' });
-      addBox({ x: wx, y: 0, z: z + (winW / 2 + sideWallD / 2), w: t, h: wallH, d: sideWallD, mat: wallMat, addCover: true, tag: 'building_wall' });
+      addBox({ x: wx, y: 0, z: z - (winW / 2 + innerSpanD / 2), w: t, h: wallH, d: innerSpanD, mat: wallMat, addCover: true, tag: 'building_wall' });
+      addBox({ x: wx, y: 0, z: z + (winW / 2 + innerSpanD / 2), w: t, h: wallH, d: innerSpanD, mat: wallMat, addCover: true, tag: 'building_wall' });
+      addBox({ x: wx, y: 0, z: z - (winW / 2 + innerSpanD / 2), w: t + 0.06, h: 0.34, d: innerSpanD - 0.04, mat: trimMat, solid: false, walkable: false, tag: 'wall_plinth' });
+      addBox({ x: wx, y: 0, z: z + (winW / 2 + innerSpanD / 2), w: t + 0.06, h: 0.34, d: innerSpanD - 0.04, mat: trimMat, solid: false, walkable: false, tag: 'wall_plinth' });
       addBox({ x: wx, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
+      addBox({ x: wx, y: 1.12, z, w: t + 0.12, h: 0.10, d: winW + 0.12, mat: trimMat, solid: false, walkable: false, tag: 'window_ledge' });
       addBox({ x: wx, y: 2.65, z, w: t, h: wallH - 2.65, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
+      // Window vertical steel mullion bar
+      addBox({ x: wx, y: 1.22, z, w: 0.08, h: 1.43, d: 0.09, mat: trimMat, solid: false, walkable: false, tag: 'window_mullion' });
     }
 
     const roofY = wallH;
@@ -1244,15 +1409,16 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     if (upperDeck && stairMode === 'internal_side') {
       const holeW = 3.1;
       const holeLen = Math.min(6.2, d - 3.6);
-      const holeCx = x - w / 2 + t + holeW / 2;
+      const openingSpan = holeW + t;
+      const holeCx = x - w / 2 + openingSpan * 0.5;
       stairClearRightX = holeCx + holeW / 2 + 0.75;
 
-      const rightSlabW = w + 0.6 - (holeW + t);
-      addBox({ x: x + (holeW + t) / 2, y: roofY, z, w: rightSlabW, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
+      const rightSlabW = w + 0.6 - openingSpan;
+      addBox({ x: x + (openingSpan - 0.3) / 2, y: roofY, z, w: rightSlabW, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
       const remFrontD = (d + 0.6 - holeLen) / 2;
       if (remFrontD > 0.4) {
-        addBox({ x: holeCx, y: roofY, z: z + holeLen / 2 + remFrontD / 2, w: holeW + 0.3, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
-        addBox({ x: holeCx, y: roofY, z: z - holeLen / 2 - remFrontD / 2, w: holeW + 0.3, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+        addBox({ x: holeCx - 0.15, y: roofY, z: z + holeLen / 2 + remFrontD / 2, w: openingSpan + 0.3 - 0.02, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+        addBox({ x: holeCx - 0.15, y: roofY, z: z - holeLen / 2 - remFrontD / 2, w: openingSpan + 0.3 - 0.02, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
       }
       addRamp({ x: holeCx, z, width: holeW - 0.35, length: holeLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
     } else if (upperDeck) {
@@ -1285,8 +1451,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     if (!upperDeck) return;
 
-    // Parapeitos com aberturas exatas para escada e passarela
+    // Parapeitos com capeadura superior e aberturas exatas para escada e passarela (sem sobreposição de cantos)
     addBox({ x, y: railY, z: z + d / 2 + 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+    addBox({ x, y: railY + railH, z: z + d / 2 + 0.1, w: w + 0.64, h: 0.09, d: 0.34, mat: wallMat, solid: false, walkable: false, tag: 'roof_coping' });
 
     if (stairMode === 'external_back') {
       const rampCx = x - w * 0.26;
@@ -1299,13 +1466,15 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       addRamp({ x: rampCx, z: z - d / 2 - 3.35, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
     } else {
       addBox({ x, y: railY, z: z - d / 2 - 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x, y: railY + railH, z: z - d / 2 - 0.1, w: w + 0.64, h: 0.09, d: 0.34, mat: wallMat, solid: false, walkable: false, tag: 'roof_coping' });
     }
 
+    const sideRailMaxD = d - 0.04;
     if (stairMode === 'external_left' || catwalkSide === 'left') {
       const openCz = catwalkSide === 'left' ? z : z - d * 0.24;
       const openW = catwalkSide === 'left' ? 3.2 : rampW + 0.2;
-      const minRz = z - (d + 0.6) / 2;
-      const maxRz = z + (d + 0.6) / 2;
+      const minRz = z - sideRailMaxD / 2;
+      const maxRz = z + sideRailMaxD / 2;
       const gapF = openCz - openW / 2;
       const gapB = openCz + openW / 2;
       if (gapF - minRz > 0.4) addBox({ x: x - w / 2 - 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
@@ -1314,14 +1483,14 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         addRamp({ x: x - w / 2 - 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 15 });
       }
     } else {
-      addBox({ x: x - w / 2 - 0.1, y: railY, z, w: 0.28, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x: x - w / 2 - 0.1, y: railY, z, w: 0.28, h: railH, d: sideRailMaxD, mat: trimMat, walkable: false, tag: 'roof_rail' });
     }
 
     if (stairMode === 'external_right' || catwalkSide === 'right') {
       const openCz = catwalkSide === 'right' ? z : z + d * 0.24;
       const openW = catwalkSide === 'right' ? 3.2 : rampW + 0.2;
-      const minRz = z - (d + 0.6) / 2;
-      const maxRz = z + (d + 0.6) / 2;
+      const minRz = z - sideRailMaxD / 2;
+      const maxRz = z + sideRailMaxD / 2;
       const gapF = openCz - openW / 2;
       const gapB = openCz + openW / 2;
       if (gapF - minRz > 0.4) addBox({ x: x + w / 2 + 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
@@ -1330,8 +1499,25 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         addRamp({ x: x + w / 2 + 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '-x', mat: trimMat, railMat: trimMat, stepCount: 15 });
       }
     } else {
-      addBox({ x: x + w / 2 + 0.1, y: railY, z, w: 0.28, h: railH, d: d + 0.6, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x: x + w / 2 + 0.1, y: railY, z, w: 0.28, h: railH, d: sideRailMaxD, mat: trimMat, walkable: false, tag: 'roof_rail' });
     }
+
+    // Rooftop tactical details: HVAC unit, vent stack & mast antenna placed cleanly in safe corner
+    const hvacMat = getStdMat(0x64748b, 0.46, 0.55);
+    const fanMat = getStdMat(0x1e293b, 0.35, 0.75);
+    const roofPropX = x + w * 0.28;
+    const roofPropZ = z + d * 0.28;
+    addBox({ x: roofPropX, y: topTarget, z: roofPropZ, w: 1.55, h: 0.88, d: 1.15, mat: hvacMat, tag: 'roof_hvac' });
+    const fanRim = new THREE.Mesh(track(new THREE.CylinderGeometry(0.40, 0.40, 0.08, 14)), fanMat);
+    fanRim.position.set(roofPropX - 0.28, topTarget + 0.92, roofPropZ);
+    group.add(fanRim);
+    const ventPipe = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.18, 0.72, 10)), fanMat);
+    ventPipe.position.set(roofPropX + 0.55, topTarget + 0.36, roofPropZ - 0.32);
+    ventPipe.castShadow = true;
+    group.add(ventPipe);
+    const antennaPole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.055, 2.1, 8)), fanMat);
+    antennaPole.position.set(x + w / 2 - 0.55, topTarget + 1.05, z + d / 2 - 0.55);
+    group.add(antennaPole);
   }
 
   function addShootingTarget(x, z, rotY = 0) {
@@ -1459,6 +1645,35 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     ground.receiveShadow = true;
     group.add(ground);
     meshObstacles.push(ground);
+
+    // Lightweight GPU-instanced surface pebbles & small ground rocks across playable floor
+    const pebbleGeo = sharedGeo.get('stone_unit') || track(new THREE.IcosahedronGeometry(1, 0));
+    if (!sharedGeo.has('stone_unit')) sharedGeo.set('stone_unit', pebbleGeo);
+    const pebbleColor = mapId === 'dust_mirage' || mapId === 'coastal_port' ? 0x9b825b : 0x575b61;
+    const pebbleMat = getStdMat(pebbleColor, 0.92, 0.04);
+    const pebbleCount = 210;
+    const pebbles = new THREE.InstancedMesh(pebbleGeo, pebbleMat, pebbleCount);
+    const dummy = new THREE.Object3D();
+    const pr = seededRand(mapId.length * 131 + 409);
+    let placed = 0;
+    for (let i = 0; i < pebbleCount * 2 && placed < pebbleCount; i++) {
+      const px = (pr() - 0.5) * 108;
+      const pz = (pr() - 0.5) * 108;
+      if (mapId === 'coastal_port' && px > 39 && Math.abs(pz) < 27) continue;
+      const py = evalHillHeight(px, pz);
+      const sx = 0.09 + pr() * 0.18;
+      const sy = 0.04 + pr() * 0.07;
+      const sz = 0.08 + pr() * 0.16;
+      dummy.position.set(px, py + sy * 0.35, pz);
+      dummy.rotation.set(pr() * 0.5, pr() * Math.PI * 2, pr() * 0.5);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      pebbles.setMatrixAt(placed++, dummy.matrix);
+    }
+    pebbles.count = placed;
+    pebbles.instanceMatrix.needsUpdate = true;
+    pebbles.receiveShadow = true;
+    group.add(pebbles);
   };
 
   // =========================================================================

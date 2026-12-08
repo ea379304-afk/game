@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/raven_shooter_logo_1796649060713"
+        android:drawable="@drawable/raven_logo"
         android:gravity="center" />
 </layer-list>

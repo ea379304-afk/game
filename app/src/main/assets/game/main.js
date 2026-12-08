@@ -101,6 +101,8 @@ class StandoffEngine {
     this.mouseDown = false;
     this._triggerLatched = false;
     this._leanProbe = new THREE.Vector3();
+    this._aimPtVec = new THREE.Vector3();
+    this._toBotVec = new THREE.Vector3();
     this._hudStanceCache = { lean: 0, sprint: false, crouch: false };
     this.matchRewardsSent = false;
 
@@ -156,10 +158,18 @@ class StandoffEngine {
     this.knifeEquipAnimator = new KnifeEquipAnimator();
     this.weaponShowcase = null;
     this._lastMatchRewards = null;
+    this._highlightBuffer = [];
+    this.highlightClips = [];
+    this._highlightSampleAccum = 0;
+    this._currentStreak = 0;
+    this._bestStreak = 0;
+    this._lastSummaryStats = null;
+    this.replayState = null;
     this.csLoadingOverlay = createCSLoadingScreenOverlay();
     this.endMatchOverlay = createEndMatchSummaryOverlay({
       onPlayAgain: () => this.startMatchFromPrefs(),
       onBackToLobby: () => this.returnToLobby(),
+      onWatchReplay: () => this.startHighlightReplay(),
     });
 
     this.hud = new HudController({
@@ -247,7 +257,7 @@ class StandoffEngine {
   }
 
   _setupLobbyStage() {
-    this._lobbyBgColor = new THREE.Color(0x1b120c);
+    this._lobbyBgColor = new THREE.Color(0x090b10);
     this._lobbyBgTex = null;
     this.lobbyScene.background = this._lobbyBgColor;
     this.lobbyScene.fog = null;
@@ -261,21 +271,21 @@ class StandoffEngine {
         cvs.height = img.height;
         const ctx = cvs.getContext('2d');
         if (ctx) {
-          ctx.fillStyle = '#06080e';
+          ctx.fillStyle = '#07090d';
           ctx.fillRect(0, 0, cvs.width, cvs.height);
-          ctx.globalAlpha = 0.28; // Fundo bem mais transparente para destacar o operador central 3D
+          ctx.globalAlpha = 0.62;
           ctx.drawImage(img, 0, 0);
           ctx.globalAlpha = 1.0;
           const vig = ctx.createRadialGradient(
             cvs.width * 0.5,
             cvs.height * 0.45,
-            cvs.height * 0.14,
+            cvs.height * 0.16,
             cvs.width * 0.5,
             cvs.height * 0.5,
             Math.max(cvs.width, cvs.height) * 0.72
           );
-          vig.addColorStop(0, 'rgba(10, 14, 24, 0.08)');
-          vig.addColorStop(1, 'rgba(4, 6, 12, 0.62)');
+          vig.addColorStop(0, 'rgba(8, 10, 14, 0.06)');
+          vig.addColorStop(1, 'rgba(5, 7, 11, 0.62)');
           ctx.fillStyle = vig;
           ctx.fillRect(0, 0, cvs.width, cvs.height);
           const compTex = new THREE.CanvasTexture(cvs);
@@ -296,18 +306,17 @@ class StandoffEngine {
       }
     });
 
-    this.lobbyHemi = new THREE.HemisphereLight(0xffedd5, 0x2b1810, 1.35);
-    this.lobbySun = new THREE.DirectionalLight(0xffe4b5, 2.25);
+    this.lobbyHemi = new THREE.HemisphereLight(0xe2e8f0, 0x161b24, 1.3);
+    this.lobbySun = new THREE.DirectionalLight(0xf8fafc, 2.2);
     this.lobbySun.position.set(4.2, 6.8, 4.5);
     this.lobbySun.castShadow = true;
     this.lobbySun.shadow.mapSize.set(1024, 1024);
-    this.lobbyRim = new THREE.DirectionalLight(0xf97316, 1.25);
+    this.lobbyRim = new THREE.DirectionalLight(0x94a3b8, 1.15);
     this.lobbyRim.position.set(-3.8, 2.6, -3.5);
     this.lobbyLightning = new THREE.DirectionalLight(0xa5b4fc, 0);
     this.lobbyLightning.position.set(-2.5, 9.0, 2.0);
     this.lobbyScene.add(this.lobbyHemi, this.lobbySun, this.lobbyRim, this.lobbyLightning);
 
-    // Clean transparent shadow-catcher ground so the fiery background image shines unobstructed behind the 3D operator
     const shadowFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(18, 18),
       new THREE.ShadowMaterial({ opacity: 0.48 })
@@ -316,8 +325,7 @@ class StandoffEngine {
     shadowFloor.receiveShadow = true;
     this.lobbyScene.add(shadowFloor);
 
-    // Subtle rising warm ember sparks matching the lobby backdrop
-    const moteCount = 55;
+    const moteCount = 40;
     const pos = new Float32Array(moteCount * 3);
     for (let i = 0; i < moteCount; i++) {
       pos[i * 3] = (Math.random() - 0.5) * 6.5;
@@ -328,7 +336,7 @@ class StandoffEngine {
     moteGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.lobbyMotes = new THREE.Points(
       moteGeo,
-      new THREE.PointsMaterial({ color: 0xfb923c, size: 0.024, transparent: true, opacity: 0.52 })
+      new THREE.PointsMaterial({ color: 0xcbd5e1, size: 0.022, transparent: true, opacity: 0.34 })
     );
     this.lobbyScene.add(this.lobbyMotes);
   }
@@ -349,13 +357,13 @@ class StandoffEngine {
     } else {
       this.lobbyScene.background = this._lobbyBgTex || this._lobbyBgColor;
       this.lobbyScene.fog = null;
-      this.lobbyHemi.color.setHex(0xffedd5);
-      this.lobbyHemi.groundColor.setHex(0x2b1810);
-      this.lobbyHemi.intensity = 1.35;
-      this.lobbySun.color.setHex(0xffe4b5);
-      this.lobbySun.intensity = 2.25;
-      this.lobbyRim.color.setHex(0xf97316);
-      this.lobbyRim.intensity = 1.25;
+      this.lobbyHemi.color.setHex(0xe2e8f0);
+      this.lobbyHemi.groundColor.setHex(0x161b24);
+      this.lobbyHemi.intensity = 1.3;
+      this.lobbySun.color.setHex(0xf8fafc);
+      this.lobbySun.intensity = 2.2;
+      this.lobbyRim.color.setHex(0x94a3b8);
+      this.lobbyRim.intensity = 1.15;
       this.lobbyLightning.intensity = 0;
     }
   }
@@ -619,7 +627,8 @@ class StandoffEngine {
 
   applySavedSettings() {
     const s = this.save.settings;
-    const ratio = s.graphicsQuality === 'low' ? 1.0 : s.graphicsQuality === 'medium' ? 1.4 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = window.devicePixelRatio || 1;
+    const ratio = s.graphicsQuality === 'low' ? 1.0 : s.graphicsQuality === 'medium' ? Math.min(dpr, 1.35) : Math.min(dpr, 1.65);
     this.renderer.setPixelRatio(ratio);
     this.renderer.shadowMap.enabled = !!s.shadowsEnabled;
     this.camera.fov = s.fov || 75;
@@ -758,6 +767,13 @@ class StandoffEngine {
     this.ctLossStreak = 0;
     this.matchRewardsSent = false;
     this._lastMatchRewards = null;
+    this._highlightBuffer = [];
+    this.highlightClips = [];
+    this._highlightSampleAccum = 0;
+    this._currentStreak = 0;
+    this._bestStreak = 0;
+    this._lastSummaryStats = null;
+    this._stopHighlightReplay(false);
     this.externalPaused = false;
     this.buyMenuOpen = false;
     this.scoreboardOpen = false;
@@ -808,6 +824,7 @@ class StandoffEngine {
   }
 
   returnToLobby() {
+    this._stopHighlightReplay(false);
     this.endMatchOverlay?.close();
     this.lobbyUI.showLoading('RETORNANDO AO LOBBY...', 'Salvando progresso, XP, patente e moedas...');
     this.lobbyUI.setLoadingProgress(25, 'Sincronizando estatísticas e conquistas...');
@@ -1019,16 +1036,17 @@ class StandoffEngine {
     this.weaponRig.magRestPos = this.weaponRig.magMesh ? this.weaponRig.magMesh.position.clone() : new THREE.Vector3();
     this.weaponRig.magRestRot = this.weaponRig.magMesh ? this.weaponRig.magMesh.rotation.clone() : new THREE.Euler();
     this.viewmodelScene.add(this.weaponRig.group);
-    this._drawDuration = wId === 'butterfly' ? 0.56 : 0.28;
-    this.weaponAnim.draw = this._drawDuration;
     this._cockPlayedInDraw = false;
     this._butterflySnapPlayed = false;
     this.adsLerp = 0;
     if (this.weaponRig.knifeRig) {
       this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode);
+      this._drawDuration = this.knifeEquipAnimator.duration || 1.55;
     } else {
       this.knifeEquipAnimator.active = false;
+      this._drawDuration = 0.28;
     }
+    this.weaponAnim.draw = this._drawDuration;
     if (this.weaponRig.specialFx) {
       this.weaponRig.specialFx.trigger?.();
       if (this.weaponRig.lightningFx) this.audio.playThunderEquip?.();
@@ -1259,16 +1277,23 @@ class StandoffEngine {
     const accuracyPercent = shotsFired > 0 ? Math.min(100, Math.round((shotsHit / shotsFired) * 100)) : 0;
     const mapMeta = MAPS_META.find((m) => m.id === this.save.matchPrefs.mapId);
     this.hud.hideBanner();
-    this.endMatchOverlay.open({
+    this._lastSummaryStats = {
       victory,
       mapName: mapMeta?.name || 'ARENA',
+      scoreT: this.scoreT,
+      scoreCT: this.scoreCT,
+      scoreText: `TR ${this.scoreT} × ${this.scoreCT} CT`,
       scoreEarned: rewards.scoreEarned,
-      coinsEarned: rewards.coinsEarned,
+      coinsEarned: rewards.silverEarned ?? rewards.coinsEarned,
+      goldEarned: rewards.goldEarned || 0,
       kills: this.player?.kills || 0,
       deaths: this.player?.deaths || 0,
       headshots: this.player?.headshots || 0,
       accuracyPercent,
-    });
+      bestStreak: Math.max(this._bestStreak || 0, this.player?.kills > 0 ? 1 : 0),
+      highlights: this.highlightClips || [],
+    };
+    this.endMatchOverlay.open(this._lastSummaryStats);
     document.exitPointerLock?.();
   }
 
@@ -1556,6 +1581,13 @@ class StandoffEngine {
       if (isHeadshot) {
         this.player.headshots = (this.player.headshots || 0) + 1;
       }
+      if (!killed) {
+        recordElitePassMissionEvent(
+          this.save,
+          { damageDealt: Math.max(1, Math.round(dmg || 0)) },
+          { deferred: true }
+        );
+      }
       this.audio.playHit(isHeadshot, killed);
       this.hud.triggerHitmarker(dmg, isHeadshot, killed);
     }
@@ -1568,7 +1600,31 @@ class StandoffEngine {
     if (shooter.isPlayer) {
       this.player.money = Math.min(16000, this.player.money + (weapon.killReward || 300));
       incrementStatTrackKill(this.save, weapon.id, this._getCosmeticTeam());
-      recordElitePassMissionEvent(this.save, { kills: 1, headshots: isHeadshot ? 1 : 0 });
+
+      this._currentStreak = (this._currentStreak || 0) + 1;
+      if (this._currentStreak > (this._bestStreak || 0)) {
+        this._bestStreak = this._currentStreak;
+      }
+      const isKnifeKill = weapon.slot === 3 || weapon.id === 'gold_knife';
+      const isSniperKill = weapon.id === 'awm';
+      const isPistolKill = weapon.slot === 2;
+      const isRifleKill = weapon.id === 'akr' || weapon.id === 'm4a1' || weapon.id === 'm16';
+      const isSmgKill = weapon.id === 'mp7' || weapon.id === 'p90';
+      const isShotgunKill = weapon.id === 'sm1014';
+      const isGrenadeKill = weapon.id === 'he' || weapon.name === 'HE';
+      recordElitePassMissionEvent(this.save, {
+        kills: 1,
+        damageDealt: Math.max(1, Math.round(dmg || 0)),
+        headshots: isHeadshot ? 1 : 0,
+        knifeKills: isKnifeKill ? 1 : 0,
+        sniperKills: isSniperKill ? 1 : 0,
+        pistolKills: isPistolKill ? 1 : 0,
+        rifleKills: isRifleKill ? 1 : 0,
+        smgKills: isSmgKill ? 1 : 0,
+        shotgunKills: isShotgunKill ? 1 : 0,
+        grenadeKills: isGrenadeKill ? 1 : 0,
+      });
+      this._captureHighlightClip(bot, weapon, isHeadshot);
 
       if (mode === 'armsrace') {
         this.player.armsRaceStepKills++;
@@ -1626,6 +1682,7 @@ class StandoffEngine {
       this.player.hp = 0;
       this.player.alive = false;
       this.player.deaths++;
+      this._currentStreak = 0;
       this.player.scoped = false;
       this.player.sprinting = false;
       this.player.leanTarget = 0;
@@ -1819,9 +1876,22 @@ class StandoffEngine {
       document.getElementById('shop-showcase-modal')?.classList.add('hidden');
       return true;
     }
+    if (this.replayState?.active) {
+      this._stopHighlightReplay(true);
+      return true;
+    }
     if (this.endMatchOverlay?.element?.style.display === 'flex') {
       this.endMatchOverlay.close();
       this.returnToLobby();
+      return true;
+    }
+    if (!document.getElementById('elite-pass-modal')?.classList.contains('hidden')) {
+      const missionsView = document.getElementById('ep-missions-view');
+      if (missionsView && !missionsView.classList.contains('hidden')) {
+        this.lobbyUI?._setElitePassSubView?.('tracks');
+      } else {
+        document.getElementById('elite-pass-modal')?.classList.add('hidden');
+      }
       return true;
     }
     if (!document.getElementById('settings-modal')?.classList.contains('hidden')) {
@@ -1893,12 +1963,19 @@ class StandoffEngine {
 
     document.addEventListener('mousemove', (e) => {
       if (this.mode !== 'MATCH' || document.pointerLockElement !== this.canvas) return;
-      if (this.externalPaused || this.buyMenuOpen) return;
+      if (this.externalPaused || this.buyMenuOpen || this.replayState?.active) return;
       const w = WEAPONS[this.player.slots[this.player.activeSlot]];
-      const zoomScale = this.player.scoped ? (w?.scopeMode === '6x' ? 0.25 : w?.scopeMode === '2x' ? 0.55 : 0.78) : 1.0;
-      const sens = 0.0022 * this.save.settings.mouseSensitivity * zoomScale;
+      const s = this.save.settings;
+      const general = s.generalSensitivity ?? 1.0;
+      const hipfire = s.hipfireSensitivity ?? 1.0;
+      const s2x = s.scope2xSensitivity ?? 1.0;
+      const s6x = s.scope6xSensitivity ?? 1.0;
+      const aimScale = this.player.scoped
+        ? (w?.scopeMode === '6x' ? 0.25 * s6x : w?.scopeMode === '2x' ? 0.55 * s2x : 0.78 * hipfire)
+        : hipfire;
+      const sens = 0.0022 * s.mouseSensitivity * general * aimScale;
       this.player.yaw -= e.movementX * sens;
-      const ySign = this.save.settings.invertY ? 1 : -1;
+      const ySign = s.invertY ? 1 : -1;
       this.player.pitch = Math.max(-1.45, Math.min(1.45, this.player.pitch + e.movementY * sens * ySign));
     });
 
@@ -2043,6 +2120,13 @@ class StandoffEngine {
       this.hud.setFps(this.fpsCurrent, !!this.save.settings.showFps);
     }
 
+    if (this.replayState?.active) {
+      this._updateHighlightReplay(dt);
+      this.renderer.clear();
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (!this.externalPaused) {
       this._updateMatch(dt);
     }
@@ -2130,10 +2214,17 @@ class StandoffEngine {
     const tIn = this.hud.touchInput;
     if (tIn.lookDX !== 0 || tIn.lookDY !== 0) {
       const w = WEAPONS[this.player.slots[this.player.activeSlot]];
-      const zoomScale = this.player.scoped ? (w?.scopeMode === '6x' ? 0.25 : w?.scopeMode === '2x' ? 0.55 : 0.78) : 1.0;
-      const tSens = 0.005 * this.save.settings.touchSensitivity * zoomScale;
+      const s = this.save.settings;
+      const general = s.generalSensitivity ?? 1.0;
+      const hipfire = s.hipfireSensitivity ?? 1.0;
+      const s2x = s.scope2xSensitivity ?? 1.0;
+      const s6x = s.scope6xSensitivity ?? 1.0;
+      const aimScale = this.player.scoped
+        ? (w?.scopeMode === '6x' ? 0.25 * s6x : w?.scopeMode === '2x' ? 0.55 * s2x : 0.78 * hipfire)
+        : hipfire;
+      const tSens = 0.005 * s.touchSensitivity * general * aimScale;
       this.player.yaw -= tIn.lookDX * tSens;
-      const ySign = this.save.settings.invertY ? 1 : -1;
+      const ySign = s.invertY ? 1 : -1;
       this.player.pitch = Math.max(-1.45, Math.min(1.45, this.player.pitch + tIn.lookDY * tSens * ySign));
       tIn.lookDX = 0;
       tIn.lookDY = 0;
@@ -2234,6 +2325,9 @@ class StandoffEngine {
     const equippedSk = getEquippedSkinForWeapon(this.save, activeWId, cosmeticTeam);
     const skinMeta = getSkinMeta(equippedSk.skinId);
 
+    this._updateTacticalVisibility(dt);
+    this._recordHighlightSnapshot(dt);
+
     const modalBlocking = this.buyMenuOpen || this.scoreboardOpen || this.externalPaused;
     this.hud.updateTouchVisibility(this.save.settings.touchMode, modalBlocking);
     this.hud.updateDroppedWeaponLabels(this.combat.getDroppedWeaponLabels(this.camera, window.innerWidth, window.innerHeight, this.player.pos));
@@ -2261,8 +2355,8 @@ class StandoffEngine {
   _updatePlayerPhysics(dt) {
     this.player.flashAlpha = Math.max(0, this.player.flashAlpha - dt * 0.42);
     this.player.damageAlpha = Math.max(0, this.player.damageAlpha - dt * 2.1);
-    this.player.shakeIntensity = Math.max(0, this.player.shakeIntensity - dt * 0.35);
-    this.player.recoilAccum = Math.max(0, this.player.recoilAccum - dt * 0.36);
+    this.player.shakeIntensity = Math.max(0, this.player.shakeIntensity - dt * 0.38);
+    this.player.recoilAccum = Math.max(0, this.player.recoilAccum - dt * 0.44);
     this.player.fireCooldown = Math.max(0, this.player.fireCooldown - dt);
     this.player.slideCooldown = Math.max(0, (this.player.slideCooldown || 0) - dt);
 
@@ -2379,8 +2473,8 @@ class StandoffEngine {
     }
 
     const accelRate = isSliding
-      ? 24.0
-      : (mag > 0.001 ? (this.player.grounded ? 19.5 : 7.0) : (this.player.grounded ? 16.0 : 2.6));
+      ? 24.5
+      : (mag > 0.001 ? (this.player.grounded ? 21.5 : 7.8) : (this.player.grounded ? 22.5 : 3.2));
     const blend = 1 - Math.exp(-accelRate * dt);
     this.player.velX = (this.player.velX || 0) + (targetVX - (this.player.velX || 0)) * blend;
     this.player.velZ = (this.player.velZ || 0) + (targetVZ - (this.player.velZ || 0)) * blend;
@@ -2464,19 +2558,21 @@ class StandoffEngine {
     let bestTargetPitch = null;
     let bestAngle = isSnapShot ? 0.095 : 0.11; // ~5.5-6.3 deg cone around crosshair
 
+    const aimPt = this._aimPtVec;
+    const toBot = this._toBotVec;
     for (const b of this.botManager.bots) {
       if (!b.alive || b.team === this.player.team) continue;
-      const aimPt = new THREE.Vector3(b.pos.x, b.pos.y + 1.38, b.pos.z);
-      const toBot = aimPt.clone().sub(eye);
+      aimPt.set(b.pos.x, b.pos.y + 1.38, b.pos.z);
+      toBot.subVectors(aimPt, eye);
       const dist = toBot.length();
       if (dist < 1.2 || dist > 58) continue;
 
-      const desiredDir = toBot.clone().divideScalar(dist);
-      const ang = Math.acos(Math.max(-1, Math.min(1, this.player.lookDir.dot(desiredDir))));
+      toBot.divideScalar(dist);
+      const ang = Math.acos(Math.max(-1, Math.min(1, this.player.lookDir.dot(toBot))));
       if (ang < bestAngle && hasLineOfSight(eye, aimPt, this.map.meshObstacles, this.combat.smokeVolumes, this.map.colliders)) {
         bestAngle = ang;
-        bestTargetYaw = Math.atan2(-desiredDir.x, -desiredDir.z);
-        bestTargetPitch = Math.asin(Math.max(-0.98, Math.min(0.98, desiredDir.y)));
+        bestTargetYaw = Math.atan2(-toBot.x, -toBot.z);
+        bestTargetPitch = Math.asin(Math.max(-0.98, Math.min(0.98, toBot.y)));
       }
     }
 
@@ -2512,7 +2608,7 @@ class StandoffEngine {
     const bobY = Math.abs(Math.sin(this.weaponAnim.bobPhase)) * 0.009 * Math.min(1, this.player.lastMoveSpeed / 5);
     const drawDur = this._drawDuration || 0.28;
     const drawNorm = Math.min(1, this.weaponAnim.draw / drawDur);
-    const drawOffset = drawNorm * (activeW.id === 'butterfly' ? -0.14 : -0.18);
+    const drawOffset = drawNorm * (activeW.slot === 3 ? -0.05 : -0.18);
     const recoilZ = (this.weaponAnim.recoil / 0.14) * 0.062;
     const slashZ = this.weaponAnim.slash > 0 ? -Math.sin((this.weaponAnim.slash / 0.24) * Math.PI) * 0.18 : 0;
 
@@ -2698,7 +2794,7 @@ class StandoffEngine {
 
     // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols visible & centered
     const wantsAds = this.player.scoped && activeW.scopeMode !== '6x' && activeW.scopeMode !== 'none' && this.player.reloadTimer <= 0;
-    this.adsLerp += ((wantsAds ? 1 : 0) - this.adsLerp) * Math.min(1, dt * 16);
+    this.adsLerp += ((wantsAds ? 1 : 0) - this.adsLerp) * Math.min(1, dt * 18);
     const pose = this.weaponRig.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
     const baseX = 0.22 + (pose.x - 0.22) * this.adsLerp;
     const baseY = -0.20 + (pose.y - (-0.20)) * this.adsLerp;
@@ -2835,6 +2931,7 @@ class StandoffEngine {
             this.roundPhase = 'PLANTED';
             this.audio.playPlantStart();
             this.player.money = Math.min(16000, this.player.money + 300);
+            recordElitePassMissionEvent(this.save, { c4Actions: 1 });
             this.hud.addKillfeed(this.save.playerName, `SITE ${site.id}`, 'C4 PLANTADA', false);
           }
         } else {
@@ -2863,6 +2960,7 @@ class StandoffEngine {
             this.scene.remove(this.combat.c4.group);
             disposeObject3D(this.combat.c4.group);
             this.combat.c4 = null;
+            recordElitePassMissionEvent(this.save, { c4Actions: 1 });
             this.hud.addKillfeed(this.save.playerName, 'C4', 'DESARMADA', false);
             this._finishRound('CT', 'Bomba C4 desarmada a tempo!');
           }
@@ -2877,6 +2975,247 @@ class StandoffEngine {
     if (!showC4Vm) this._ensureC4ViewModel(false);
     if (!showDefuseVm) this._ensureDefuserViewModel(false);
     return { contextPrompt, bombProgress, bombProgressLabel };
+  }
+
+  /**
+   * Controls Red/Yellow overhead team arrows AND top-left radar visibility:
+   * - Arrows appear ONLY when a bot is alive, within 28m, inside player's forward FOV, and unobstructed by walls.
+   * - Radar shows bots ONLY if very close (<= 9m) OR in front of the player with clear line of sight.
+   */
+  _updateTacticalVisibility(dt) {
+    if (!this.player || !this.map) return;
+    const eye = this.camera.position;
+    const bots = this.botManager?.bots || [];
+    const targetPt = new THREE.Vector3();
+    const toBot = new THREE.Vector3();
+
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      if (!b.alive || !this.player.alive) {
+        if (b.teamArrow) b.teamArrow.visible = false;
+        b._radarVisible = false;
+        continue;
+      }
+
+      targetPt.set(b.pos.x, b.pos.y + 1.48, b.pos.z);
+      toBot.copy(targetPt).sub(eye);
+      const dist = toBot.length();
+      if (dist > 0.001) toBot.divideScalar(dist);
+      const dot = this.player.lookDir.dot(toBot);
+
+      const inArrowFov = dist <= 28.0 && dot >= 0.56;
+      const inRadarFov = dist <= 30.0 && dot >= 0.42;
+      const veryClose = dist <= 9.0;
+
+      if (inArrowFov || inRadarFov) {
+        b._losCheckTimer = (b._losCheckTimer || 0) - dt;
+        if (b._losCheckTimer <= 0) {
+          b._losCheckTimer = 0.065;
+          b._cachedLos = hasLineOfSight(
+            eye,
+            targetPt,
+            this.map.meshObstacles,
+            this.combat.smokeVolumes,
+            this.map.colliders
+          );
+        }
+      } else {
+        b._cachedLos = false;
+      }
+
+      if (b.teamArrow) {
+        const showArrow = inArrowFov && b._cachedLos;
+        b.teamArrow.visible = showArrow;
+        if (showArrow) {
+          b.teamArrow.rotation.y = this.player.yaw;
+          b.teamArrow.position.y = 2.22 + Math.sin(this.elapsedTime * 4.2 + i) * 0.035;
+        }
+      }
+
+      b._radarVisible = veryClose || (inRadarFov && b._cachedLos);
+    }
+  }
+
+  _recordHighlightSnapshot(dt) {
+    if (!this.player || !this.player.alive || this.roundPhase === 'BUY' || this.roundPhase === 'MATCH_END') return;
+    this._highlightSampleAccum += dt;
+    if (this._highlightSampleAccum < 0.05) return;
+    this._highlightSampleAccum = 0;
+
+    const snap = {
+      camX: this.camera.position.x,
+      camY: this.camera.position.y,
+      camZ: this.camera.position.z,
+      yaw: this.player.yaw,
+      pitch: this.player.pitch,
+      bots: this.botManager.bots.map((b) => ({
+        id: b.id,
+        x: b.pos.x,
+        y: b.pos.y,
+        z: b.pos.z,
+        yaw: b.group.rotation.y,
+        alive: b.alive,
+      })),
+    };
+    this._highlightBuffer.push(snap);
+    if (this._highlightBuffer.length > 44) {
+      this._highlightBuffer.shift();
+    }
+  }
+
+  _captureHighlightClip(victimBot, weapon, isHeadshot) {
+    if (!this._highlightBuffer.length) return;
+    const frames = this._highlightBuffer.slice(-34).map((f) => ({
+      ...f,
+      bots: f.bots.map((b) => ({ ...b })),
+    }));
+    // Append final impact hold frames so the elimination moment reads clearly
+    const last = frames[frames.length - 1];
+    if (last) {
+      for (let k = 0; k < 6; k++) {
+        frames.push({
+          ...last,
+          bots: last.bots.map((b) => ({ ...b })),
+        });
+      }
+    }
+    const score = (isHeadshot ? 120 : 60) + (weapon?.slot === 3 ? 80 : 0) + (this._currentStreak || 1) * 25;
+    const clip = {
+      score,
+      headshot: !!isHeadshot,
+      title: `${weapon?.name || 'Arma'} • ${victimBot?.name || 'Adversário'}`,
+      subtitle: `${isHeadshot ? 'Eliminação na cabeça' : 'Eliminação em combate'} • Seq. ${this._currentStreak || 1}x`,
+      frames,
+    };
+    this.highlightClips.push(clip);
+    this.highlightClips.sort((a, b) => b.score - a.score);
+    if (this.highlightClips.length > 3) this.highlightClips.length = 3;
+  }
+
+  startHighlightReplay() {
+    if (!this.highlightClips?.length) return;
+    this.endMatchOverlay?.close();
+    this.hud.setInMatchVisible(false);
+    document.exitPointerLock?.();
+
+    let hudEl = document.getElementById('cs-replay-hud');
+    if (hudEl) hudEl.remove();
+    hudEl = document.createElement('div');
+    hudEl.id = 'cs-replay-hud';
+    hudEl.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(18px, env(safe-area-inset-top)) 24px max(22px, env(safe-area-inset-bottom));
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    `;
+    hudEl.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div style="display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:10px;background:rgba(7,11,19,0.85);border:1px solid rgba(56,189,248,0.45);color:#f8fafc;">
+          <span style="width:9px;height:9px;border-radius:99px;background:#ef4444;"></span>
+          <span id="cs-replay-label" style="font-size:12px;font-weight:900;letter-spacing:1.5px;">REPLAY • MELHOR JOGADA 1/1</span>
+        </div>
+        <button id="btn-exit-replay" style="pointer-events:auto;padding:9px 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.28);background:rgba(15,23,42,0.9);color:#f8fafc;font-weight:800;font-size:12px;cursor:pointer;">
+          VOLTAR AO RESUMO
+        </button>
+      </div>
+      <div style="align-self:center;padding:8px 18px;border-radius:99px;background:rgba(7,11,19,0.86);border:1px solid rgba(240,165,0,0.42);color:#fde047;font-size:12px;font-weight:800;" id="cs-replay-sub">
+        Câmera Lenta Tática
+      </div>
+    `;
+    document.body.appendChild(hudEl);
+    hudEl.querySelector('#btn-exit-replay')?.addEventListener('click', () => {
+      this._stopHighlightReplay(true);
+    });
+
+    this.replayState = {
+      active: true,
+      clipIdx: 0,
+      framePos: 0,
+      hudEl,
+    };
+    this._syncReplayLabels();
+  }
+
+  _syncReplayLabels() {
+    if (!this.replayState?.active) return;
+    const clip = this.highlightClips[this.replayState.clipIdx];
+    const lbl = document.getElementById('cs-replay-label');
+    const sub = document.getElementById('cs-replay-sub');
+    if (lbl) lbl.textContent = `REPLAY • MELHOR JOGADA ${this.replayState.clipIdx + 1}/${this.highlightClips.length}`;
+    if (sub && clip) sub.textContent = `${clip.title} — ${clip.subtitle}`;
+  }
+
+  _updateHighlightReplay(dt) {
+    const rs = this.replayState;
+    if (!rs?.active) return;
+    const clip = this.highlightClips[rs.clipIdx];
+    if (!clip || !clip.frames.length) {
+      this._stopHighlightReplay(true);
+      return;
+    }
+
+    // Smooth slow-motion replay (~0.55x speed at 20 samples/s)
+    rs.framePos += dt * 11.5;
+    if (rs.framePos >= clip.frames.length - 1) {
+      rs.clipIdx += 1;
+      rs.framePos = 0;
+      if (rs.clipIdx >= this.highlightClips.length) {
+        this._stopHighlightReplay(true);
+        return;
+      }
+      this._syncReplayLabels();
+    }
+
+    const activeClip = this.highlightClips[rs.clipIdx];
+    const i0 = Math.min(activeClip.frames.length - 1, Math.floor(rs.framePos));
+    const i1 = Math.min(activeClip.frames.length - 1, i0 + 1);
+    const alpha = rs.framePos - i0;
+    const f0 = activeClip.frames[i0];
+    const f1 = activeClip.frames[i1];
+
+    this.camera.position.set(
+      THREE.MathUtils.lerp(f0.camX, f1.camX, alpha),
+      THREE.MathUtils.lerp(f0.camY, f1.camY, alpha),
+      THREE.MathUtils.lerp(f0.camZ, f1.camZ, alpha)
+    );
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y = THREE.MathUtils.lerp(f0.yaw, f1.yaw, alpha);
+    this.camera.rotation.x = THREE.MathUtils.lerp(f0.pitch, f1.pitch, alpha);
+    this.camera.rotation.z = 0;
+    this.camera.fov = this.save.settings.fov || 75;
+    this.camera.updateProjectionMatrix();
+
+    for (const b of this.botManager.bots) {
+      if (b.teamArrow) b.teamArrow.visible = false;
+      const b0 = f0.bots.find((x) => x.id === b.id);
+      const b1 = f1.bots.find((x) => x.id === b.id);
+      if (b0 && b1) {
+        b.group.position.set(
+          THREE.MathUtils.lerp(b0.x, b1.x, alpha),
+          THREE.MathUtils.lerp(b0.y, b1.y, alpha),
+          THREE.MathUtils.lerp(b0.z, b1.z, alpha)
+        );
+        b.group.rotation.y = THREE.MathUtils.lerp(b0.yaw, b1.yaw, alpha);
+        b.group.rotation.x = b0.alive ? 0 : Math.PI * 0.45;
+      }
+    }
+  }
+
+  _stopHighlightReplay(reopenSummary = false) {
+    if (this.replayState?.hudEl) {
+      this.replayState.hudEl.remove();
+    } else {
+      document.getElementById('cs-replay-hud')?.remove();
+    }
+    this.replayState = null;
+    if (reopenSummary && this._lastSummaryStats) {
+      this.endMatchOverlay?.open(this._lastSummaryStats);
+    }
   }
 }
 

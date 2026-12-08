@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,13 +59,22 @@ fun LoadingOverlay(
 ) {
     val transition = rememberInfiniteTransition(label = "loading_bar")
     val progress by transition.animateFloat(
-        initialValue = 0.15f,
+        initialValue = 0.18f,
         targetValue = 0.96f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = 850, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "bar_progress",
+    )
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulse_alpha",
     )
 
     Box(
@@ -75,7 +86,7 @@ fun LoadingOverlay(
             painter = painterResource(id = R.drawable.img_dustops_hero_1796322345927),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alpha = 0.35f,
+            alpha = 0.32f,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -84,8 +95,9 @@ fun LoadingOverlay(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            ObsidianBg.copy(alpha = 0.72f),
-                            ObsidianBg.copy(alpha = 0.95f),
+                            ObsidianBg.copy(alpha = 0.65f),
+                            ObsidianBg.copy(alpha = 0.88f),
+                            ObsidianBg.copy(alpha = 0.98f),
                         )
                     )
                 )
@@ -102,39 +114,67 @@ fun LoadingOverlay(
             Surface(
                 color = GunmetalSurface.copy(alpha = 0.94f),
                 shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, SteelBorder),
+                border = BorderStroke(1.dp, TacticalAmber.copy(alpha = 0.42f)),
                 modifier = Modifier
-                    .widthIn(max = 500.dp)
+                    .widthIn(max = 520.dp)
                     .fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = TacticalAmber,
-                        )
-                        Text(
-                            text = "${mapId.codeName.uppercase()} • ${gameMode.labelPt.uppercase()}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedSteel,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.raven_logo),
+                                contentDescription = "Logo Raven",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, TacticalAmber.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "RAVEN // TRANSPORTE TÁTICO",
+                                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
+                                    color = TacticalAmber.copy(alpha = pulseAlpha),
+                                )
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black),
+                                    color = SandstoneText,
+                                )
+                            }
+                        }
+                        Surface(
+                            color = ObsidianBg.copy(alpha = 0.8f),
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, SteelBorder),
+                        ) {
+                            Text(
+                                text = "${mapId.codeName.uppercase()} • ${gameMode.labelPt.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TacticalAmber,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
                     }
 
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = SandstoneText,
+                        color = SandstoneText.copy(alpha = 0.92f),
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
                     Box(
                         modifier = Modifier
@@ -148,12 +188,19 @@ fun LoadingOverlay(
                                 .fillMaxHeight()
                                 .fillMaxWidth(progress)
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(TacticalAmber),
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            TacticalAmber.copy(alpha = 0.78f),
+                                            TacticalAmber,
+                                        )
+                                    )
+                                ),
                         )
                     }
 
                     Text(
-                        text = "DICA: Pressione Recarregar com pente cheio para inspecionar sua skin.",
+                        text = "DICA: Ajuste sensibilidade 2x, 6x, geral e sem mira nos Ajustes durante ou antes da partida.",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                         color = MutedSteel,
                     )

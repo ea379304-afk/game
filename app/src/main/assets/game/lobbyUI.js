@@ -24,6 +24,8 @@ import {
 import {
   persistSaveData,
   flushCloudSync,
+  hasPendingCloudSync,
+  mergeElitePassMonotonic,
   DEFAULT_HUD_LAYOUT,
   DEFAULT_HUD_BUTTONS,
   KNIFE_WEAPON_IDS,
@@ -54,6 +56,7 @@ import {
   AVATARS_CATALOG,
   resolveAvatarInfo,
   renderAvatarContentHtml,
+  getElitePassGoldSummary,
 } from './elitePassData.js';
 import { WEAPONS } from './weapons.js';
 
@@ -221,6 +224,7 @@ export class LobbyUIController {
     this._dailyTimerHandle = null;
     this._pendingConfirmAction = null;
     this._showcaseConfirmAction = null;
+    this._epClaimBusy = false;
 
     this.el = {
       lobbyRoot: document.getElementById('lobby-root'),
@@ -277,9 +281,20 @@ export class LobbyUIController {
       this.openElitePassModal();
     });
     document.getElementById('btn-close-elite-pass')?.addEventListener('click', () => {
+      this._setElitePassSubView('tracks');
       this.el.elitePassModal?.classList.add('hidden');
     });
+    document.getElementById('btn-ep-open-missions')?.addEventListener('click', () => {
+      this._setElitePassSubView('missions');
+    });
+    document.getElementById('btn-close-ep-missions')?.addEventListener('click', () => {
+      this._setElitePassSubView('tracks');
+    });
+    document.getElementById('btn-shop-close')?.addEventListener('click', () => {
+      this.switchTab('home');
+    });
     document.getElementById('btn-ep-unlock-50')?.addEventListener('click', () => {
+      if (this._epClaimBusy) return;
       const ep = ensureElitePassState(this.save);
       if (ep.unlockedPct >= 50) return;
       const cost = ELITE_PASS_CONFIG.cost50Pct;
@@ -287,50 +302,93 @@ export class LobbyUIController {
         this.el.goldHubModal?.classList.remove('hidden');
         return;
       }
+      const sum = getElitePassGoldSummary().paidHalf;
+      const netGold = Math.max(0, cost - sum.gold);
       this._requestPurchaseConfirm({
         title: 'DESBLOQUEAR 50% DO PASSE DE ELITE',
-        desc: 'Desbloqueia toda a Trilha Paga do Nível 1 ao Nível 10 (inclui USP-S Rubi Dracônico, Avatar Oni, Luvas Carbono Âmbar, Valquíria Prime, M4A1-S Cromo Neon e Baioneta M9!).',
-        priceText: `Preço: ${cost.toLocaleString('pt-BR')} GOLD`,
+        desc: 'Desbloqueia a Trilha Paga do Nível 1 ao Nível 10 com retorno imediato em moeda e skins exclusivas:',
+        extraHtml: `
+          <ul class="confirm-breakdown-list">
+            <li><strong>Níveis liberados:</strong> 1 ao 10 (Trilha Paga)</li>
+            <li><strong>Skins &amp; Faca:</strong> ${sum.weaponSkins} skins (inclui Baioneta M9 &amp; M4A1-S)</li>
+            <li><strong>Operadores &amp; Luvas:</strong> ${sum.agents} Agente + ${sum.gloves} Luva + ${sum.avatars} Avatares</li>
+            <li><strong>Retorno em Moedas:</strong> +${sum.gold} Golds e +${sum.coins.toLocaleString('pt-BR')} Coins</li>
+            <li><strong>Custo líquido estimado:</strong> ${netGold} Golds após resgatar tudo</li>
+          </ul>
+        `,
+        priceText: `Investimento: ${cost.toLocaleString('pt-BR')} GOLD (Saldo: ${(this.save.gold || 0).toLocaleString('pt-BR')})`,
         onConfirm: () => {
-          const res = unlockElitePassTierPct(this.save, 50);
-          if (res.ok) {
-            this.audio.playCaseWin('Legendary');
-            this.refreshAll();
-            this.renderElitePassModal();
+          if (this._epClaimBusy) return;
+          this._epClaimBusy = true;
+          try {
+            const res = unlockElitePassTierPct(this.save, 50);
+            if (res.ok) {
+              this.audio.playCaseWin('Legendary');
+              this.refreshAll();
+              this.renderElitePassModal();
+            }
+          } finally {
+            this._epClaimBusy = false;
           }
         },
       });
     });
     document.getElementById('btn-ep-unlock-100')?.addEventListener('click', () => {
+      if (this._epClaimBusy) return;
       const ep = ensureElitePassState(this.save);
       if (ep.unlockedPct >= 100) return;
-      const cost = ep.unlockedPct >= 50 ? ELITE_PASS_CONFIG.costUpgrade100Pct : ELITE_PASS_CONFIG.cost100Pct;
+      const isUpgrade = ep.unlockedPct >= 50;
+      const cost = isUpgrade ? ELITE_PASS_CONFIG.costUpgrade100Pct : ELITE_PASS_CONFIG.cost100Pct;
       if ((this.save.gold || 0) < cost) {
         this.el.goldHubModal?.classList.remove('hidden');
         return;
       }
+      const summaryAll = getElitePassGoldSummary();
+      const sum = isUpgrade ? summaryAll.paidUpgrade : summaryAll.paidFull;
+      const netGold = Math.max(0, cost - sum.gold);
       this._requestPurchaseConfirm({
-        title: 'DESBLOQUEAR PASSE DE ELITE COMPLETO (100%)',
-        desc: ep.unlockedPct >= 50
-          ? 'Completa o Passe do Nível 11 ao 20 (Oni Samurai, Phantom Specter, AWM Relíquia Imperial, Luvas Dragão e AKR/Karambit Corvo Ápice!).'
-          : 'Desbloqueia 100% da Trilha Paga (Níveis 1 a 20), todas as 3 skins exclusivas de personagem, luvas detalhadas, avatares SVG e armas míticas!',
-        priceText: `Preço: ${cost.toLocaleString('pt-BR')} GOLD`,
+        title: isUpgrade ? 'COMPLETAR PASSE DE ELITE (100%)' : 'PASSE DE ELITE COMPLETO (100%)',
+        desc: isUpgrade
+          ? 'Libera os Níveis 11 ao 20 da Trilha Paga para concluir 100% da temporada:'
+          : 'Libera 100% da Trilha Paga (Níveis 1 a 20) com todos os itens míticos da temporada:',
+        extraHtml: `
+          <ul class="confirm-breakdown-list">
+            <li><strong>Níveis liberados:</strong> ${isUpgrade ? '11 ao 20 (Trilha Paga)' : '1 ao 20 (Temporada Completa)'}</li>
+            <li><strong>Skins &amp; Facas:</strong> ${sum.weaponSkins} skins (inclui ${sum.knives} ${sum.knives > 1 ? 'facas' : 'faca'} míticas)</li>
+            <li><strong>Operadores &amp; Luvas:</strong> ${sum.agents} Agentes + ${sum.gloves} Luvas + ${sum.avatars} Avatar${sum.avatars > 1 ? 'es' : ''}</li>
+            <li><strong>Retorno em Moedas:</strong> +${sum.gold} Golds e +${sum.coins.toLocaleString('pt-BR')} Coins</li>
+            <li><strong>Custo líquido estimado:</strong> ${netGold} Golds após resgatar tudo</li>
+          </ul>
+        `,
+        priceText: `Investimento: ${cost.toLocaleString('pt-BR')} GOLD (Saldo: ${(this.save.gold || 0).toLocaleString('pt-BR')})`,
         onConfirm: () => {
-          const res = unlockElitePassTierPct(this.save, 100);
-          if (res.ok) {
-            this.audio.playCaseWin('Arcane');
-            this.refreshAll();
-            this.renderElitePassModal();
+          if (this._epClaimBusy) return;
+          this._epClaimBusy = true;
+          try {
+            const res = unlockElitePassTierPct(this.save, 100);
+            if (res.ok) {
+              this.audio.playCaseWin('Arcane');
+              this.refreshAll();
+              this.renderElitePassModal();
+            }
+          } finally {
+            this._epClaimBusy = false;
           }
         },
       });
     });
     document.getElementById('btn-ep-claim-all')?.addEventListener('click', () => {
-      const claimed = claimAllElitePassRewards(this.save);
-      if (claimed.length > 0) {
-        this.audio.playCaseWin('Legendary');
-        this.refreshAll();
-        this.renderElitePassModal();
+      if (this._epClaimBusy) return;
+      this._epClaimBusy = true;
+      try {
+        const claimed = claimAllElitePassRewards(this.save);
+        if (claimed.length > 0) {
+          this.audio.playCaseWin('Legendary');
+          this.refreshAll();
+          this.renderElitePassModal();
+        }
+      } finally {
+        this._epClaimBusy = false;
       }
     });
 
@@ -490,6 +548,18 @@ export class LobbyUIController {
       });
     };
 
+    bindRange('set-general-sens', 'set-general-sens-val', () => Math.round((this.save.settings.generalSensitivity ?? 1.0) * 100), (v) => {
+      this.save.settings.generalSensitivity = v / 100;
+    }, '%');
+    bindRange('set-hipfire-sens', 'set-hipfire-sens-val', () => Math.round((this.save.settings.hipfireSensitivity ?? 1.0) * 100), (v) => {
+      this.save.settings.hipfireSensitivity = v / 100;
+    }, '%');
+    bindRange('set-scope2x-sens', 'set-scope2x-sens-val', () => Math.round((this.save.settings.scope2xSensitivity ?? 1.0) * 100), (v) => {
+      this.save.settings.scope2xSensitivity = v / 100;
+    }, '%');
+    bindRange('set-scope6x-sens', 'set-scope6x-sens-val', () => Math.round((this.save.settings.scope6xSensitivity ?? 1.0) * 100), (v) => {
+      this.save.settings.scope6xSensitivity = v / 100;
+    }, '%');
     bindRange('set-touch-sens', 'set-touch-sens-val', () => Math.round(this.save.settings.touchSensitivity * 100), (v) => {
       this.save.settings.touchSensitivity = v / 100;
     }, '%');
@@ -660,25 +730,39 @@ export class LobbyUIController {
       if (remote && typeof remote === 'object' && Object.keys(remote).length > 0) {
         const localUid = this.save.accountUid || '';
         const remoteUid = remote.accountUid || remote.googleAccount?.uid || '';
+        const sameAccount = !!localUid && (!remoteUid || remoteUid === localUid);
         const remoteTs = Number(remote.updatedAtMs || remote.lastCloudSyncMs || 0);
         const localTs = Number(this.save.updatedAtMs || 0);
         const remoteXp = Number(remote.xp || 0);
         const localXp = Number(this.save.xp || 0);
+        const blockedByPending = sameAccount && hasPendingCloudSync();
         const shouldRestore =
-          !localUid ||
-          (remoteUid && remoteUid !== localUid) ||
-          localTs === 0 ||
-          remoteTs > localTs ||
-          (remoteTs === 0 && remoteXp > localXp);
+          !blockedByPending && (
+            !localUid ||
+            (remoteUid && remoteUid !== localUid) ||
+            localTs === 0 ||
+            remoteTs > localTs ||
+            (remoteTs === 0 && remoteXp > localXp)
+          );
 
         if (shouldRestore) {
           const currentGoogle = this.save.googleAccount;
+          const localEpBefore = sameAccount ? normalizeElitePassObj(this.save.elitePass) : null;
+          const localRanks = sameAccount && Array.isArray(this.save.claimedRankIndices) ? [...this.save.claimedRankIndices] : [];
+          const localAgents = sameAccount && Array.isArray(this.save.unlockedAgentIds) ? [...this.save.unlockedAgentIds] : [];
+          const localGloves = sameAccount && Array.isArray(this.save.unlockedGloveIds) ? [...this.save.unlockedGloveIds] : [];
+          const localKits = sameAccount && Array.isArray(this.save.unlockedKitIds) ? [...this.save.unlockedKitIds] : [];
+
           Object.assign(this.save, remote);
           if (currentGoogle?.uid) {
             this.save.googleAccount = currentGoogle;
             this.save.accountUid = currentGoogle.uid;
           }
           this.save.settings = {
+            generalSensitivity: 1.0,
+            hipfireSensitivity: 1.0,
+            scope2xSensitivity: 1.0,
+            scope6xSensitivity: 1.0,
             ...(this.save.settings || {}),
             hudButtons: {
               ...DEFAULT_HUD_BUTTONS,
@@ -692,11 +776,24 @@ export class LobbyUIController {
           delete this.save.hudLayout.sprint;
           if (!this.save.equippedLobbyWeaponCT) this.save.equippedLobbyWeaponCT = 'm4a1';
           if (!this.save.equippedLobbyWeaponTR) this.save.equippedLobbyWeaponTR = 'akr';
-          this.save.elitePass = normalizeElitePassObj(remote.elitePass || this.save.elitePass);
+
+          if (sameAccount) {
+            this.save.elitePass = mergeElitePassMonotonic(localEpBefore, remote.elitePass);
+            this.save.claimedRankIndices = Array.from(new Set([...localRanks, ...(this.save.claimedRankIndices || [])]));
+            this.save.unlockedAgentIds = Array.from(new Set([...localAgents, ...(this.save.unlockedAgentIds || [])]));
+            this.save.unlockedGloveIds = Array.from(new Set([...localGloves, ...(this.save.unlockedGloveIds || [])]));
+            this.save.unlockedKitIds = Array.from(new Set([...localKits, ...(this.save.unlockedKitIds || [])]));
+          } else {
+            this.save.elitePass = normalizeElitePassObj(remote.elitePass || this.save.elitePass);
+          }
+
           this.save.lastCloudSyncMs = Date.now();
           persistSaveData(this.save, { skipCloudSync: true, preserveTimestamp: true });
           this.cb.onApplySettings?.();
           this.refreshAll();
+          if (!this.el.elitePassModal?.classList.contains('hidden')) {
+            this.renderElitePassModal();
+          }
           this.cb.onRefreshStage?.();
           appliedRemote = true;
         } else {
@@ -1729,7 +1826,7 @@ export class LobbyUIController {
     modal.classList.remove('hidden');
   }
 
-  _requestPurchaseConfirm({ title, previewUrl = null, desc, priceText, onConfirm }) {
+  _requestPurchaseConfirm({ title, previewUrl = null, desc, extraHtml = '', priceText, onConfirm }) {
     const modal = this.el.confirmModal;
     if (!modal) return;
     const tEl = document.getElementById('confirm-purchase-title');
@@ -1746,7 +1843,20 @@ export class LobbyUIController {
         pWrap.classList.add('hidden');
       }
     }
-    if (dEl) dEl.textContent = desc || 'Deseja confirmar esta compra?';
+    if (dEl) {
+      if (extraHtml) {
+        dEl.innerHTML = '';
+        const lead = document.createElement('div');
+        lead.className = 'confirm-desc-lead';
+        lead.textContent = desc || 'Deseja confirmar esta compra?';
+        dEl.appendChild(lead);
+        const box = document.createElement('div');
+        box.innerHTML = extraHtml;
+        while (box.firstChild) dEl.appendChild(box.firstChild);
+      } else {
+        dEl.textContent = desc || 'Deseja confirmar esta compra?';
+      }
+    }
     if (pEl) pEl.textContent = priceText || '';
     this._pendingConfirmAction = onConfirm;
     modal.classList.remove('hidden');
@@ -2437,52 +2547,101 @@ export class LobbyUIController {
     this._renderGoogleAuthStatus();
   }
 
+  _setElitePassSubView(view = 'tracks') {
+    const showMissions = view === 'missions';
+    document.getElementById('ep-tracks-view')?.classList.toggle('hidden', showMissions);
+    document.getElementById('ep-missions-view')?.classList.toggle('hidden', !showMissions);
+  }
+
   openElitePassModal() {
+    this._setElitePassSubView('tracks');
     this.renderElitePassModal();
     this.el.elitePassModal?.classList.remove('hidden');
   }
 
-  _buildPassRewardVisualHtml(reward) {
-    if (!reward) return '<span>—</span>';
+  _buildPassRewardVisualData(reward) {
+    if (!reward) return { html: '<span>—</span>', lazy: null };
     if (reward.type === 'coins') {
-      return `<div style="font-size:15px;font-weight:900;color:#e2e8f0;">+${reward.amount.toLocaleString('pt-BR')} <span style="font-size:10px;color:#94a3b8;">COINS</span></div>`;
+      return {
+        html: `<div class="ep-cur-amt coins">+${reward.amount.toLocaleString('pt-BR')}<span>COINS</span></div>`,
+        lazy: null,
+      };
     }
     if (reward.type === 'gold') {
-      return `<div style="font-size:15px;font-weight:900;color:#fde047;">+${reward.amount} <span style="font-size:10px;color:#fbbf24;">GOLD</span></div>`;
+      return {
+        html: `<div class="ep-cur-amt gold">+${reward.amount}<span>GOLD</span></div>`,
+        lazy: null,
+      };
     }
     if (reward.type === 'avatar') {
       const av = AVATARS_CATALOG.find((a) => a.key === reward.avatarKey);
-      return av ? renderAvatarContentHtml(av) : '<span>★</span>';
+      return { html: av ? renderAvatarContentHtml(av) : '<span>★</span>', lazy: null };
     }
+    const rConf = RARITY_CONFIG[reward.rarity || 'Common'] || RARITY_CONFIG.Common;
     if (reward.type === 'weapon_skin') {
-      const imgUrl = getWeaponPreviewUrl(reward.weaponId, reward.skinId, !!reward.statTrack);
-      return `<img src="${imgUrl}" alt="${reward.label || ''}" />`;
+      const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(reward.skinId));
+      const c1 = skinMeta?.colors?.[0] || '#12161f';
+      const c2 = skinMeta?.colors?.[1] || rConf.color || '#cbd5e1';
+      const fallbackUrl = buildFallbackGradientUrl(c1, c2, String(reward.weaponId || 'ARMA').toUpperCase());
+      const cacheKey = `wpn:${reward.weaponId}:${reward.skinId}:${reward.statTrack ? 1 : 0}`;
+      return {
+        html: `<img class="ep-lazy-img" src="${fallbackUrl}" alt="${reward.label || ''}" />`,
+        lazy: {
+          cacheKey,
+          fallbackUrl,
+          renderFn: () => getWeaponPreviewUrl(reward.weaponId, reward.skinId, !!reward.statTrack),
+        },
+      };
     }
     if (reward.type === 'glove') {
       const gl = GLOVE_SKINS.find((g) => g.id === reward.gloveId);
-      const imgUrl = gl ? getGlovePreviewUrl(gl) : '';
-      return imgUrl ? `<img src="${imgUrl}" alt="${reward.label || ''}" />` : '<span>🧤</span>';
+      const fallbackUrl = buildFallbackGradientUrl(gl?.primary || '#181d26', gl?.accent || rConf.color || '#cbd5e1', 'LUVA');
+      const cacheKey = `glove:${gl?.id || 'default'}`;
+      return {
+        html: `<img class="ep-lazy-img" src="${fallbackUrl}" alt="${reward.label || ''}" />`,
+        lazy: gl ? { cacheKey, fallbackUrl, renderFn: () => getGlovePreviewUrl(gl) } : null,
+      };
     }
     if (reward.type === 'agent') {
       const ag = AGENT_SKINS.find((a) => a.id === reward.agentId);
-      const imgUrl = ag ? getAgentPreviewUrl(ag) : '';
-      return imgUrl ? `<img src="${imgUrl}" alt="${reward.label || ''}" />` : '<span>🎖️</span>';
+      const pal = ag?.palette || { suit: '#1e2430', visor: '#cbd5e1' };
+      const fallbackUrl = buildFallbackGradientUrl(pal.suit, pal.visor, ag?.name || 'AGENTE');
+      const cacheKey = `agent:${ag?.id || 'default'}:std:std`;
+      return {
+        html: `<img class="ep-lazy-img" src="${fallbackUrl}" alt="${reward.label || ''}" />`,
+        lazy: ag ? { cacheKey, fallbackUrl, renderFn: () => getAgentPreviewUrl(ag) } : null,
+      };
     }
     if (reward.type === 'bundle') {
-      const subWpn = reward.items?.find((x) => x.type === 'weapon_skin');
       const subAg = reward.items?.find((x) => x.type === 'agent');
+      const subWpn = reward.items?.find((x) => x.type === 'weapon_skin');
       if (subAg) {
         const ag = AGENT_SKINS.find((a) => a.id === subAg.agentId);
-        if (ag) return `<img src="${getAgentPreviewUrl(ag)}" alt="${reward.label || ''}" />`;
+        if (ag) {
+          const pal = ag.palette || { suit: '#1e2430', visor: '#f8fafc' };
+          const fallbackUrl = buildFallbackGradientUrl(pal.suit, pal.visor, ag.name || 'AGENTE');
+          const cacheKey = `agent:${ag.id}:std:std`;
+          return {
+            html: `<img class="ep-lazy-img" src="${fallbackUrl}" alt="${reward.label || ''}" />`,
+            lazy: { cacheKey, fallbackUrl, renderFn: () => getAgentPreviewUrl(ag) },
+          };
+        }
       }
       if (subWpn) {
-        return `<img src="${getWeaponPreviewUrl(subWpn.weaponId, subWpn.skinId, !!subWpn.statTrack)}" alt="${reward.label || ''}" />`;
+        const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(subWpn.skinId));
+        const fallbackUrl = buildFallbackGradientUrl(skinMeta?.colors?.[0] || '#12161f', skinMeta?.colors?.[1] || '#f8fafc', String(subWpn.weaponId || '').toUpperCase());
+        const cacheKey = `wpn:${subWpn.weaponId}:${subWpn.skinId}:${subWpn.statTrack ? 1 : 0}`;
+        return {
+          html: `<img class="ep-lazy-img" src="${fallbackUrl}" alt="${reward.label || ''}" />`,
+          lazy: { cacheKey, fallbackUrl, renderFn: () => getWeaponPreviewUrl(subWpn.weaponId, subWpn.skinId, !!subWpn.statTrack) },
+        };
       }
     }
-    return '<span>★</span>';
+    return { html: '<span>★</span>', lazy: null };
   }
 
   renderElitePassModal() {
+    clearPreviewQueue();
     const ep = ensureElitePassState(this.save);
     const info = getElitePassTierInfo(this.save);
 
@@ -2492,6 +2651,10 @@ export class LobbyUIController {
     const xpText = document.getElementById('ep-xp-text');
     const btn50 = document.getElementById('btn-ep-unlock-50');
     const btn100 = document.getElementById('btn-ep-unlock-100');
+    const goldDetailBar = document.getElementById('ep-gold-detail-bar');
+    const missionsBtn = document.getElementById('btn-ep-open-missions');
+    const missionsDot = document.getElementById('ep-missions-dot');
+    const claimAllBtn = document.getElementById('btn-ep-claim-all');
 
     if (tierPill) tierPill.textContent = `NÍVEL ${info.tier} / ${info.maxTiers}`;
     if (statusPill) {
@@ -2499,8 +2662,8 @@ export class LobbyUIController {
       statusPill.textContent = ep.unlockedPct >= 100
         ? 'PASSE COMPLETO (100%)'
         : ep.unlockedPct >= 50
-          ? '50% DESBLOQUEADO (NV. 1–10)'
-          : 'TRILHA GRATUITA';
+          ? 'PASSE 50% ATIVO'
+          : 'GRATUITO';
     }
     if (xpFill) xpFill.style.width = `${info.pctInTier}%`;
     if (xpText) {
@@ -2510,17 +2673,46 @@ export class LobbyUIController {
     }
     if (btn50) {
       btn50.disabled = ep.unlockedPct >= 50;
-      btn50.textContent = ep.unlockedPct >= 50 ? '50% DESBLOQUEADO ✓' : 'DESBLOQUEAR 50% • 500 GOLD';
+      btn50.textContent = ep.unlockedPct >= 50 ? 'Passe 50% Ativo ✓' : 'Comprar por 500 golds • Passe 50%';
     }
     if (btn100) {
       btn100.disabled = ep.unlockedPct >= 100;
       btn100.textContent = ep.unlockedPct >= 100
-        ? 'PASSE COMPLETO 100% ✓'
+        ? 'Passe Completo ✓'
         : ep.unlockedPct >= 50
-          ? 'COMPLETAR 100% • 1.100 GOLD'
-          : 'PASSE COMPLETO 100% • 1.600 GOLD';
+          ? 'Completar 1100 golds • Passe completo'
+          : 'Comprar 1600 golds • Passe completo';
+    }
+    if (goldDetailBar) {
+      if (ep.unlockedPct >= 100) {
+        goldDetailBar.innerHTML = '<span><strong>PASSE COMPLETO ATIVO:</strong> Toda a Trilha Gratuita e Trilha Paga (Nv.1–20) liberadas conforme seu nível.</span>';
+      } else if (ep.unlockedPct >= 50) {
+        goldDetailBar.innerHTML = '<span><strong>PASSE 50% ATIVO (Nv.1–10):</strong> Complete por <strong>1.100 Golds</strong> para liberar Nv.11–20 (+260 Golds, +3.000 Coins, 5 Skins, Karambit Corvo Ápice, Oni &amp; Phantom).</span>';
+      } else {
+        goldDetailBar.innerHTML = `
+          <span><strong>500 GOLDS (50%):</strong> Nv.1–10 • 4 Skins (Baioneta M9), 1 Agente, 1 Luva, +300G &amp; +1.800C</span>
+          <span class="ep-gdb-sep">|</span>
+          <span><strong>1.600 GOLDS (100%):</strong> Nv.1–20 • 9 Skins (Karambit Ápice), 3 Agentes, 3 Luvas, +560G &amp; +4.800C</span>
+        `;
+      }
     }
 
+    const readyMissionsCount = ELITE_PASS_MISSIONS.filter((m) => Number(ep.missions?.[m.stat] || 0) >= m.target).length;
+    missionsDot?.classList.toggle('hidden', readyMissionsCount === 0);
+    if (missionsBtn) {
+      const lbl = missionsBtn.querySelector('span:first-child');
+      if (lbl) lbl.textContent = readyMissionsCount > 0 ? `Missões (${readyMissionsCount})` : 'Missões';
+    }
+
+    const hasClaimableTier = ELITE_PASS_TIERS.some(
+      (t) =>
+        info.tier >= t.tier &&
+        (!ep.claimedFree.includes(t.tier) || (isEliteRewardTrackUnlocked(ep, t.tier, 'paid') && !ep.claimedPaid.includes(t.tier)))
+    );
+    if (claimAllBtn) claimAllBtn.disabled = !hasClaimableTier;
+
+    const viewport = document.getElementById('ep-tracks-viewport');
+    const prevScrollLeft = viewport ? viewport.scrollLeft : 0;
     const grid = document.getElementById('ep-tracks-grid');
     if (grid) {
       grid.innerHTML = '';
@@ -2529,7 +2721,10 @@ export class LobbyUIController {
         const col = document.createElement('div');
         col.className = `ep-tier-col ${reached ? 'reached' : ''}`;
 
-        const buildTrackCard = (reward, track) => {
+        const freeVisual = this._buildPassRewardVisualData(tObj.free);
+        const paidVisual = this._buildPassRewardVisualData(tObj.paid);
+
+        const buildTrackCard = (reward, track, visual) => {
           const rConf = RARITY_CONFIG[reward?.rarity || 'Common'] || RARITY_CONFIG.Common;
           const isPaid = track === 'paid';
           const passOk = isEliteRewardTrackUnlocked(ep, tObj.tier, track);
@@ -2539,45 +2734,67 @@ export class LobbyUIController {
           let btnLabel = 'BLOQUEADO';
           let btnClass = '';
           if (isClaimed) {
-            btnLabel = 'RESGATADO ✓';
+            btnLabel = 'JÁ RESGATADO ✓';
             btnClass = 'claimed';
           } else if (canClaim) {
             btnLabel = 'RESGATAR';
             btnClass = 'claimable';
           } else if (!passOk) {
-            btnLabel = tObj.tier <= 10 ? 'REQUER 500 GOLD' : 'REQUER 1.600 GOLD';
+            btnLabel = tObj.tier <= ELITE_PASS_CONFIG.halfTier ? '500 GOLD' : '1.600 GOLD';
           } else {
             btnLabel = `NÍVEL ${tObj.tier}`;
           }
 
           return `
-            <div class="ep-reward-card ${track} ${isClaimed ? 'claimed' : ''} ${!reached || !passOk ? 'locked' : ''}" style="border-top-color:${rConf.color}">
-              <div class="ep-rc-tag" style="color:${rConf.color}">
-                <span>${isPaid ? 'ELITE' : 'GRÁTIS'}</span>
-                <span>${rConf.label.toUpperCase()}</span>
+            <div class="ep-reward-card ${track} ${isClaimed ? 'claimed' : ''} ${!reached || !passOk ? 'locked' : ''}" data-eptrackcard="${track}" style="border-top-color:${rConf.color}">
+              <div class="ep-rc-tag">
+                <span class="ep-rc-track-lbl">${isPaid ? 'PAGO' : 'GRÁTIS'}</span>
+                <span class="ep-rc-rar" style="color:${rConf.color}">${rConf.label.toUpperCase()}</span>
               </div>
-              <div class="ep-rc-thumb">${this._buildPassRewardVisualHtml(reward)}</div>
-              <div class="ep-rc-name">${reward?.label || ''}</div>
+              <div class="ep-rc-mid">
+                <div class="ep-rc-thumb">${visual.html}</div>
+                <div class="ep-rc-name">${reward?.label || ''}</div>
+              </div>
               <button type="button" class="ep-rc-btn ${btnClass}" data-eptier="${tObj.tier}" data-eptrack="${track}" ${canClaim ? '' : 'disabled'}>${btnLabel}</button>
             </div>
           `;
         };
 
         col.innerHTML = `
-          ${buildTrackCard(tObj.free, 'free')}
-          <div class="ep-tier-node">NÍVEL ${tObj.tier}${tObj.isHalfMilestone ? ' • 50%' : tObj.isFinalMilestone ? ' • 100% ★' : ''}</div>
-          ${buildTrackCard(tObj.paid, 'paid')}
+          ${buildTrackCard(tObj.free, 'free', freeVisual)}
+          <div class="ep-tier-node">NV.${tObj.tier}${tObj.isHalfMilestone ? ' • 50%' : tObj.isFinalMilestone ? ' • 100% ★' : ''}</div>
+          ${buildTrackCard(tObj.paid, 'paid', paidVisual)}
         `;
+
+        if (freeVisual.lazy) {
+          const imgEl = col.querySelector('[data-eptrackcard="free"] img.ep-lazy-img');
+          if (imgEl) bindLazyPreview(imgEl, freeVisual.lazy.cacheKey, freeVisual.lazy.renderFn, freeVisual.lazy.fallbackUrl);
+        }
+        if (paidVisual.lazy) {
+          const imgEl = col.querySelector('[data-eptrackcard="paid"] img.ep-lazy-img');
+          if (imgEl) bindLazyPreview(imgEl, paidVisual.lazy.cacheKey, paidVisual.lazy.renderFn, paidVisual.lazy.fallbackUrl);
+        }
 
         col.querySelectorAll('.ep-rc-btn.claimable').forEach((btn) => {
           btn.addEventListener('click', () => {
-            const tierNum = Number(btn.dataset.eptier);
-            const track = btn.dataset.eptrack;
-            const res = claimElitePassReward(this.save, tierNum, track);
-            if (res.ok) {
-              this.audio.playCaseWin(res.reward?.rarity || 'Rare');
-              this.refreshAll();
-              this.renderElitePassModal();
+            if (this._epClaimBusy || btn.disabled) return;
+            this._epClaimBusy = true;
+            btn.disabled = true;
+            btn.textContent = 'JÁ RESGATADO ✓';
+            btn.className = 'ep-rc-btn claimed';
+            try {
+              const tierNum = Number(btn.dataset.eptier);
+              const track = btn.dataset.eptrack;
+              const res = claimElitePassReward(this.save, tierNum, track);
+              if (res.ok) {
+                this.audio.playCaseWin(res.reward?.rarity || 'Rare');
+                this.refreshAll();
+                this.renderElitePassModal();
+              } else {
+                this.renderElitePassModal();
+              }
+            } finally {
+              this._epClaimBusy = false;
             }
           });
         });
@@ -2586,10 +2803,14 @@ export class LobbyUIController {
         if (tObj.tier === ELITE_PASS_CONFIG.halfTier) {
           const div = document.createElement('div');
           div.className = 'ep-milestone-divider';
-          div.innerHTML = '<span>MARCO 50% (500 GOLD)</span>';
+          div.innerHTML = '<span>50% (500G)</span>';
           grid.appendChild(div);
         }
       });
+
+      if (viewport && prevScrollLeft > 0) {
+        viewport.scrollLeft = prevScrollLeft;
+      }
     }
 
     const missionsRow = document.getElementById('ep-missions-row');
@@ -2604,21 +2825,29 @@ export class LobbyUIController {
         card.innerHTML = `
           <div class="ep-m-top">
             <span>${m.title}</span>
-            <span class="ep-m-xp">+${m.xpReward} XP PASSE</span>
+            <span class="ep-m-xp">+${m.xpReward} XP</span>
           </div>
           <div class="ep-m-desc">${m.desc}</div>
           <div class="ep-m-bar-wrap">
             <div class="ep-m-track"><div class="ep-m-fill" style="width:${pct}%"></div></div>
-            <span style="font-size:10px;font-weight:800;color:#cbd5e1;">${Math.min(cur, m.target)}/${m.target}</span>
-            <button type="button" class="ep-m-claim-btn ${ready ? 'ready' : ''}" ${ready ? '' : 'disabled'}>${ready ? 'RESGATAR' : 'EM PROGRESSO'}</button>
+            <span class="ep-m-prog">${Math.min(cur, m.target)}/${m.target}</span>
+            <button type="button" class="ep-m-claim-btn ${ready ? 'ready' : ''}" ${ready ? '' : 'disabled'}>${ready ? 'RESGATAR' : 'ATIVO'}</button>
           </div>
         `;
-        card.querySelector('.ep-m-claim-btn.ready')?.addEventListener('click', () => {
-          const res = claimElitePassMission(this.save, m);
-          if (res.ok) {
-            this.audio.playDailyReward?.();
-            this.refreshAll();
-            this.renderElitePassModal();
+        card.querySelector('.ep-m-claim-btn.ready')?.addEventListener('click', (e) => {
+          const btn = e.currentTarget;
+          if (this._epClaimBusy || btn.disabled) return;
+          this._epClaimBusy = true;
+          btn.disabled = true;
+          try {
+            const res = claimElitePassMission(this.save, m);
+            if (res.ok) {
+              this.audio.playDailyReward?.();
+              this.refreshAll();
+              this.renderElitePassModal();
+            }
+          } finally {
+            this._epClaimBusy = false;
           }
         });
         missionsRow.appendChild(card);
@@ -2635,6 +2864,10 @@ export class LobbyUIController {
       if (lbl) lbl.textContent = `${val}${suffix}`;
     };
 
+    setVal('set-general-sens', 'set-general-sens-val', Math.round((s.generalSensitivity ?? 1.0) * 100), '%');
+    setVal('set-hipfire-sens', 'set-hipfire-sens-val', Math.round((s.hipfireSensitivity ?? 1.0) * 100), '%');
+    setVal('set-scope2x-sens', 'set-scope2x-sens-val', Math.round((s.scope2xSensitivity ?? 1.0) * 100), '%');
+    setVal('set-scope6x-sens', 'set-scope6x-sens-val', Math.round((s.scope6xSensitivity ?? 1.0) * 100), '%');
     setVal('set-touch-sens', 'set-touch-sens-val', Math.round(s.touchSensitivity * 100), '%');
     setVal('set-mouse-sens', 'set-mouse-sens-val', Math.round(s.mouseSensitivity * 100), '%');
     setVal('set-fov', 'set-fov-val', s.fov, '°');
@@ -2672,9 +2905,24 @@ export class LobbyUIController {
     setHbtn('set-hbtn-lean-left', 'leanLeft');
     setHbtn('set-hbtn-lean-right', 'leanRight');
 
-    this.renderProfile();
-    document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.settab === defaultTab));
-    document.querySelectorAll('.set-pane').forEach((p) => p.classList.toggle('hidden', p.id !== `set-pane-${defaultTab}`));
+    const profileTabBtn = document.querySelector('.set-tab-btn[data-settab="profile"]');
+    profileTabBtn?.classList.toggle('hidden', !!isInMatch);
+    const safeTab = (isInMatch && defaultTab === 'profile') ? 'controls' : defaultTab;
+
+    if (!isInMatch) {
+      this.renderProfile();
+    } else {
+      document.getElementById('set-pane-profile')?.classList.add('hidden');
+    }
+
+    document.querySelectorAll('.set-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.settab === safeTab));
+    document.querySelectorAll('.set-pane').forEach((p) => {
+      if (isInMatch && p.id === 'set-pane-profile') {
+        p.classList.add('hidden');
+      } else {
+        p.classList.toggle('hidden', p.id !== `set-pane-${safeTab}`);
+      }
+    });
 
     document.getElementById('set-match-actions')?.classList.toggle('hidden', !isInMatch);
     this.el.settingsModal?.classList.remove('hidden');

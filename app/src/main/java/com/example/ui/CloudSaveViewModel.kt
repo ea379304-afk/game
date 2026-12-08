@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface CloudUiState {
     data object Loading : CloudUiState
@@ -26,6 +28,8 @@ class CloudSaveViewModel(
     private val userId: String,
     private val repository: CloudSaveRepository,
 ) : ViewModel() {
+
+    private val syncMutex = Mutex()
 
     val cloudState: StateFlow<CloudUiState> = repository.observeUserProfile(userId)
         .map<UserSaveProfile?, CloudUiState> { profile ->
@@ -51,19 +55,21 @@ class CloudSaveViewModel(
 
     fun syncSaveJson(rawJson: String, onComplete: ((Boolean, String) -> Unit)? = null) {
         viewModelScope.launch {
-            val result = repository.saveUserProfileFromJson(rawJson)
-            result.fold(
-                onSuccess = {
-                    val msg = "Progresso salvo na nuvem!"
-                    _syncMessage.value = msg
-                    onComplete?.invoke(true, msg)
-                },
-                onFailure = { err ->
-                    val msg = err.localizedMessage ?: "Erro ao salvar na nuvem."
-                    _syncMessage.value = msg
-                    onComplete?.invoke(false, msg)
-                },
-            )
+            syncMutex.withLock {
+                val result = repository.saveUserProfileFromJson(rawJson)
+                result.fold(
+                    onSuccess = {
+                        val msg = "Progresso salvo na nuvem!"
+                        _syncMessage.value = msg
+                        onComplete?.invoke(true, msg)
+                    },
+                    onFailure = { err ->
+                        val msg = err.localizedMessage ?: "Erro ao salvar na nuvem."
+                        _syncMessage.value = msg
+                        onComplete?.invoke(false, msg)
+                    },
+                )
+            }
         }
     }
 

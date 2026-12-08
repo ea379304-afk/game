@@ -143,6 +143,32 @@ export function createCSLoadingScreenOverlay() {
   let el = document.getElementById('cs-match-loading-overlay');
   if (el) el.remove();
 
+  if (!document.getElementById('cs-match-loading-keyframes')) {
+    const st = document.createElement('style');
+    st.id = 'cs-match-loading-keyframes';
+    st.textContent = `
+      @keyframes csLoadSweep {
+        0% { transform: translateY(-100%); opacity: 0.0; }
+        25% { opacity: 0.55; }
+        75% { opacity: 0.55; }
+        100% { transform: translateY(100vh); opacity: 0.0; }
+      }
+      @keyframes csLoadSpin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+      @keyframes csLoadPulse {
+        0%, 100% { opacity: 0.45; transform: scale(0.97); }
+        50% { opacity: 1; transform: scale(1.03); }
+      }
+      @keyframes csBarShimmer {
+        0% { background-position: 0% 50%; }
+        100% { background-position: 200% 50%; }
+      }
+    `;
+    document.head.appendChild(st);
+  }
+
   el = document.createElement('div');
   el.id = 'cs-match-loading-overlay';
   el.style.cssText = `
@@ -153,50 +179,95 @@ export function createCSLoadingScreenOverlay() {
     flex-direction: column;
     justify-content: space-between;
     pointer-events: auto;
+    overflow: hidden;
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     color: #f8fafc;
-    background: radial-gradient(circle at 50% 45%, rgba(8,12,20,0.04) 0%, rgba(10,14,22,0.48) 58%, rgba(5,8,13,0.92) 100%);
+    background: radial-gradient(circle at 50% 45%, rgba(8,12,20,0.03) 0%, rgba(8,13,22,0.52) 56%, rgba(4,7,12,0.95) 100%);
   `;
 
   el.innerHTML = `
     <div id="cs-load-tint" style="
       position: absolute;
       inset: 0;
-      opacity: 0.30;
+      opacity: 0.36;
       pointer-events: none;
       z-index: 0;
     "></div>
 
     <div style="
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(56,189,248,0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56,189,248,0.05) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at 50% 48%, rgba(0,0,0,0.92), transparent 82%);
+    "></div>
+
+    <div style="
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 110px;
+      pointer-events: none;
+      z-index: 0;
+      background: linear-gradient(180deg, transparent 0%, rgba(240,165,0,0.12) 50%, transparent 100%);
+      animation: csLoadSweep 4.2s linear infinite;
+    "></div>
+
+    <div style="
       position: relative;
       z-index: 1;
-      padding: 16px 26px 10px;
+      padding: 16px 26px 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      background: linear-gradient(180deg, rgba(4,7,12,0.88) 0%, rgba(4,7,12,0) 100%);
+      gap: 12px;
+      background: linear-gradient(180deg, rgba(4,7,12,0.92) 0%, rgba(4,7,12,0) 100%);
+      border-bottom: 1px solid rgba(255,255,255,0.06);
     ">
-      <div style="display:flex;align-items:center;gap:12px;">
-        <img src="./logo_raven.png" alt="Raven" style="width:46px;height:46px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.24);object-fit:cover;box-shadow:0 4px 14px rgba(0,0,0,0.6);" />
+      <div style="display:flex;align-items:center;gap:14px;">
+        <div style="position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;">
+          <div style="position:absolute;inset:-3px;border-radius:14px;border:1.5px dashed rgba(240,165,0,0.65);animation:csLoadSpin 10s linear infinite;"></div>
+          <img src="./logo_raven.png" alt="Raven" style="width:46px;height:46px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.28);object-fit:cover;box-shadow:0 4px 16px rgba(0,0,0,0.75);" />
+        </div>
         <div>
-          <div id="cs-load-tag" style="font-size: 11px; letter-spacing: 2.2px; font-weight: 800; color: #f0a500; text-transform: uppercase;">
+          <div id="cs-load-tag" style="font-size: 11px; letter-spacing: 2.4px; font-weight: 900; color: #f0a500; text-transform: uppercase;">
             RAVEN // OPERAÇÃO TÁTICA
           </div>
-          <div id="cs-load-map" style="font-size: 24px; font-weight: 900; letter-spacing: 1px; margin-top: 1px; text-shadow: 0 2px 12px rgba(0,0,0,0.8);">
+          <div id="cs-load-map" style="font-size: 25px; font-weight: 900; letter-spacing: 1.2px; margin-top: 1px; text-shadow: 0 3px 16px rgba(0,0,0,0.85);">
             CARREGANDO MAPA
           </div>
         </div>
       </div>
-      <div id="cs-load-mode" style="
-        padding: 6px 14px;
-        border-radius: 6px;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 1.4px;
-        background: rgba(15,23,42,0.78);
-        border: 1px solid rgba(255,255,255,0.22);
-        text-transform: uppercase;
-      ">COMPETITIVO</div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="
+          display:flex;align-items:center;gap:6px;
+          padding: 6px 11px;
+          border-radius: 6px;
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 1px;
+          background: rgba(16,185,129,0.14);
+          border: 1px solid rgba(16,185,129,0.42);
+          color: #6ee7b7;
+        ">
+          <span style="width:7px;height:7px;border-radius:99px;background:#34d399;animation:csLoadPulse 1.4s ease-in-out infinite;"></span>
+          SERVIDOR TÁTICO ONLINE
+        </div>
+        <div id="cs-load-mode" style="
+          padding: 7px 14px;
+          border-radius: 6px;
+          font-size: 11px;
+          font-weight: 900;
+          letter-spacing: 1.5px;
+          background: rgba(15,23,42,0.84);
+          border: 1px solid rgba(255,255,255,0.24);
+          text-transform: uppercase;
+        ">COMPETITIVO</div>
+      </div>
     </div>
 
     <div style="
@@ -207,35 +278,47 @@ export function createCSLoadingScreenOverlay() {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 4px 22px;
+      padding: 6px 22px;
       gap: 16px;
       pointer-events: none;
     ">
       <!-- Left Panel: Featured Skins -->
       <div style="
-        width: clamp(195px, 26vw, 275px);
+        width: clamp(200px, 26vw, 280px);
         max-height: 100%;
         overflow: hidden;
-        background: rgba(9, 14, 24, 0.78);
+        background: rgba(8, 13, 23, 0.82);
         border: 1px solid rgba(255, 255, 255, 0.14);
         border-left: 3px solid #f0a500;
         border-radius: 10px;
-        padding: 10px 11px;
-        backdrop-filter: blur(8px);
-        box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+        padding: 11px 12px;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 14px 34px rgba(0,0,0,0.52);
       ">
-        <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.2px; color: #f0a500; margin-bottom: 7px;">
-          SKINS EM DESTAQUE
+        <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #f0a500; margin-bottom: 8px; display:flex; justify-content:space-between;">
+          <span>ARSENAL EM DESTAQUE</span>
+          <span style="color:#94a3b8;">3D</span>
         </div>
         <div id="cs-load-skins-list" style="display:flex;flex-direction:column;gap:6px;"></div>
       </div>
 
       <!-- Center intentionally open for 3D shoulder-pose operator -->
-      <div style="flex:1;min-width:120px;"></div>
+      <div style="flex:1;min-width:120px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;padding-bottom:10px;">
+        <div style="
+          padding: 4px 12px;
+          border-radius: 999px;
+          background: rgba(8, 13, 23, 0.72);
+          border: 1px solid rgba(255,255,255,0.14);
+          font-size: 10px;
+          font-weight: 800;
+          letter-spacing: 1.6px;
+          color: #e2e8f0;
+        ">OPERADOR PRONTO PARA IMPLANTAÇÃO</div>
+      </div>
 
       <!-- Right Panel: Featured Characters & How To Play -->
       <div style="
-        width: clamp(205px, 27vw, 285px);
+        width: clamp(210px, 27vw, 290px);
         max-height: 100%;
         overflow: hidden;
         display: flex;
@@ -243,36 +326,36 @@ export function createCSLoadingScreenOverlay() {
         gap: 8px;
       ">
         <div style="
-          background: rgba(9, 14, 24, 0.78);
+          background: rgba(8, 13, 23, 0.82);
           border: 1px solid rgba(255, 255, 255, 0.14);
           border-right: 3px solid #38bdf8;
           border-radius: 10px;
-          padding: 9px 11px;
-          backdrop-filter: blur(8px);
-          box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+          padding: 10px 12px;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 14px 34px rgba(0,0,0,0.52);
         ">
-          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.2px; color: #38bdf8; margin-bottom: 6px;">
-            PERSONAGENS NA ARENA
+          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #38bdf8; margin-bottom: 6px;">
+            ESQUADRÃO NA ARENA
           </div>
           <div id="cs-load-agents-list" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
 
         <div style="
-          background: rgba(9, 14, 24, 0.80);
+          background: rgba(8, 13, 23, 0.84);
           border: 1px solid rgba(255, 255, 255, 0.14);
           border-right: 3px solid #10b981;
           border-radius: 10px;
-          padding: 9px 11px;
-          backdrop-filter: blur(8px);
-          box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+          padding: 10px 12px;
+          backdrop-filter: blur(10px);
+          box-shadow: 0 14px 34px rgba(0,0,0,0.52);
         ">
-          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.2px; color: #10b981; margin-bottom: 5px;">
-            COMO JOGAR
+          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #10b981; margin-bottom: 5px;">
+            BRIEFING RÁPIDO
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;font-size:10.5px;line-height:1.35;color:#cbd5e1;">
-            <div><strong style="color:#f8fafc;">• Corrida e Slide:</strong> Empurre o analógico p/ cima para correr na hora e aperte Agachar para escorregar!</div>
-            <div><strong style="color:#f8fafc;">• Mira Tática:</strong> Use ADS 2x ou luneta 6x p/ precisão total.</div>
-            <div><strong style="color:#f8fafc;">• Compra 10s:</strong> Adquira armas, colete e Kit Médico antes do retângulo abrir.</div>
+            <div><strong style="color:#f8fafc;">• Radar Tático:</strong> Detecta inimigos próximos ou em campo de visão direto.</div>
+            <div><strong style="color:#f8fafc;">• Sensibilidade Dual:</strong> Ajuste mira 2x, 6x, geral e sem mira nos Ajustes.</div>
+            <div><strong style="color:#f8fafc;">• Compra 10s:</strong> Equipe armamento, colete e utilitários antes do portão abrir.</div>
           </div>
         </div>
       </div>
@@ -282,32 +365,39 @@ export function createCSLoadingScreenOverlay() {
       position: relative;
       z-index: 1;
       padding: 14px 26px 20px;
-      background: linear-gradient(0deg, rgba(5,8,13,0.95) 0%, rgba(5,8,13,0.74) 72%, rgba(5,8,13,0) 100%);
+      background: linear-gradient(0deg, rgba(4,7,12,0.97) 0%, rgba(4,7,12,0.78) 72%, rgba(4,7,12,0) 100%);
     ">
-      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
-        <span id="cs-load-status" style="font-size: 12px; font-weight: 700; color: #cbd5e1;">
-          Preparando operadores e texturas...
-        </span>
-        <span id="cs-load-percent" style="font-size: 17px; font-weight: 900; color: #f0a500;">0%</span>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="width:14px;height:14px;border-radius:50%;border:2px solid rgba(240,165,0,0.3);border-top-color:#f0a500;display:inline-block;animation:csLoadSpin 0.85s linear infinite;"></span>
+          <span id="cs-load-status" style="font-size: 12px; font-weight: 700; color: #e2e8f0; letter-spacing: 0.4px;">
+            Preparando operadores e texturas...
+          </span>
+        </div>
+        <span id="cs-load-percent" style="font-size: 18px; font-weight: 900; color: #f0a500; font-variant-numeric: tabular-nums;">0%</span>
       </div>
 
       <div style="
         width: 100%;
-        height: 8px;
-        background: rgba(255,255,255,0.14);
+        height: 10px;
+        background: rgba(255,255,255,0.12);
+        border: 1px solid rgba(255,255,255,0.12);
         border-radius: 999px;
         overflow: hidden;
-        box-shadow: inset 0 1px 3px rgba(0,0,0,0.6);
+        box-shadow: inset 0 1px 4px rgba(0,0,0,0.75);
       ">
         <div id="cs-load-bar-fill" style="
           width: 0%;
           height: 100%;
-          background: #f0a500;
-          transition: width 0.12s linear;
+          background: linear-gradient(90deg, #f59e0b, #fde047, #f59e0b);
+          background-size: 200% 100%;
+          animation: csBarShimmer 1.6s linear infinite;
+          box-shadow: 0 0 14px rgba(240,165,0,0.75);
+          transition: width 0.14s ease-out;
         "></div>
       </div>
 
-      <div id="cs-load-tip" style="margin-top: 8px; font-size: 11px; color: #cbd5e1;"></div>
+      <div id="cs-load-tip" style="margin-top: 8px; font-size: 11px; color: #cbd5e1; letter-spacing: 0.2px;"></div>
     </div>
   `;
 
@@ -337,17 +427,18 @@ export function createCSLoadingScreenOverlay() {
       }
       if (mapEl) mapEl.textContent = String(mapName).toUpperCase();
       if (modeEl) modeEl.textContent = String(modeName).toUpperCase();
-      if (tipEl) tipEl.textContent = `DICA: ${p.tip}`;
+      if (tipEl) tipEl.textContent = `DICA TÁTICA: ${p.tip}`;
       if (fillEl) {
         fillEl.style.width = '0%';
-        fillEl.style.background = p.accentColor;
+        fillEl.style.background = `linear-gradient(90deg, ${p.accentColor}, #ffffff, ${p.accentColor})`;
+        fillEl.style.backgroundSize = '200% 100%';
       }
       if (pctEl) {
         pctEl.textContent = '0%';
         pctEl.style.color = p.accentColor;
       }
       if (statusEl) {
-        statusEl.textContent = 'Preparando operadores e texturas...';
+        statusEl.textContent = details.statusText || 'Preparando operadores e texturas...';
       }
 
       if (skinsListEl) {
@@ -376,7 +467,7 @@ export function createCSLoadingScreenOverlay() {
                   <div style="width:26px;height:26px;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:900;background:${pal.suit || '#1e293b'};border:1.5px solid ${pal.visor || sideColor};color:${sideColor};">${ag.side || 'OP'}</div>
                   <div style="min-width:0;flex:1;">
                     <div style="font-size:11px;font-weight:900;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ag.name || 'Operador'}</div>
-                    <div style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ag.desc || 'Agente especialRaven'}</div>
+                    <div style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ag.desc || 'Agente especial Raven'}</div>
                   </div>
                 </div>
               `;
@@ -806,11 +897,93 @@ export class KnifeEquipAnimator {
   constructor() {
     this.active = false;
     this.elapsed = 0;
-    this.duration = 0.55;
+    this.duration = 1.55;
+    this.trickType = 'aerial_toss_catch';
     this.knifeRig = null;
     this.rightHandNode = null;
     this._handBasePos = new THREE.Vector3();
     this._handBaseRot = new THREE.Euler();
+    this._fxGroup = null;
+    this._fxRing = null;
+    this._fxHalo = null;
+    this._fxSparks = null;
+    this._fxVelocities = [];
+  }
+
+  _ensureFx(knifeRig) {
+    if (!knifeRig?.mesh) return;
+    if (this._fxGroup && this._fxGroup.parent !== knifeRig.mesh) {
+      knifeRig.mesh.add(this._fxGroup);
+    }
+    if (this._fxGroup) return;
+
+    const grp = new THREE.Group();
+    grp.name = 'knife_equip_fx';
+
+    const style = knifeRig.spec?.drawStyle || 'slash';
+    const fxColor = style === 'butterfly_flip' ? 0x38bdf8 : style === 'karambit_spin' ? 0xfacc15 : 0xf97316;
+
+    const ringGeo = new THREE.TorusGeometry(0.11, 0.0045, 8, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: fxColor,
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI * 0.5;
+    grp.add(ring);
+
+    const haloGeo = new THREE.TorusGeometry(0.15, 0.0028, 6, 24, Math.PI * 1.4);
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.58,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const halo = new THREE.Mesh(haloGeo, haloMat);
+    halo.rotation.y = Math.PI * 0.5;
+    grp.add(halo);
+
+    const sparkCount = 16;
+    const positions = new Float32Array(sparkCount * 3);
+    this._fxVelocities = [];
+    for (let i = 0; i < sparkCount; i++) {
+      const a = (i / sparkCount) * Math.PI * 2;
+      positions[i * 3] = Math.cos(a) * 0.04;
+      positions[i * 3 + 1] = (Math.random() - 0.5) * 0.05;
+      positions[i * 3 + 2] = 0.06 + Math.sin(a) * 0.04;
+      this._fxVelocities.push(
+        new THREE.Vector3(Math.cos(a) * (0.28 + Math.random() * 0.2), 0.14 + Math.random() * 0.32, Math.sin(a) * 0.25)
+      );
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const sparkMat = new THREE.PointsMaterial({
+      color: fxColor,
+      size: 0.022,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sparks = new THREE.Points(sparkGeo, sparkMat);
+    grp.add(sparks);
+
+    knifeRig.mesh.add(grp);
+    this._fxGroup = grp;
+    this._fxRing = ring;
+    this._fxHalo = halo;
+    this._fxSparks = sparks;
+  }
+
+  _resetFx() {
+    if (this._fxGroup) {
+      this._fxGroup.visible = false;
+      this._fxGroup.scale.setScalar(1);
+    }
   }
 
   triggerEquip(knifeRig, rightHandNode = null) {
@@ -820,6 +993,33 @@ export class KnifeEquipAnimator {
       this._handBasePos.copy(rightHandNode.position);
       this._handBaseRot.copy(rightHandNode.rotation);
     }
+    const style = knifeRig?.spec?.drawStyle || 'slash';
+    if (style === 'butterfly_flip') {
+      const variants = ['aerial_toss_flip', 'tornado_fan', 'reverse_aerial_catch'];
+      this.trickType = variants[Math.floor(Math.random() * variants.length)];
+      this.duration = 1.48 + Math.random() * 0.42; // 1.48s - 1.90s
+    } else if (style === 'karambit_spin' || style === 'falchion_twirl') {
+      const variants = ['finger_ring_orbit', 'aerial_toss_catch'];
+      this.trickType = variants[Math.floor(Math.random() * variants.length)];
+      this.duration = 1.32 + Math.random() * 0.45; // 1.32s - 1.77s
+    } else {
+      const variants = ['aerial_toss_catch', 'wrist_roll_flick', 'backhand_spin'];
+      this.trickType = variants[Math.floor(Math.random() * variants.length)];
+      this.duration = 1.25 + Math.random() * 0.50; // 1.25s - 1.75s
+    }
+
+    this._ensureFx(knifeRig);
+    if (this._fxGroup) {
+      this._fxGroup.visible = true;
+      const posAttr = this._fxSparks?.geometry?.attributes?.position;
+      if (posAttr) {
+        for (let i = 0; i < posAttr.count; i++) {
+          const a = (i / posAttr.count) * Math.PI * 2;
+          posAttr.setXYZ(i, Math.cos(a) * 0.03, 0.0, 0.06 + Math.sin(a) * 0.03);
+        }
+        posAttr.needsUpdate = true;
+      }
+    }
     this.active = true;
     this.elapsed = 0;
   }
@@ -828,40 +1028,126 @@ export class KnifeEquipAnimator {
     if (!this.active || !this.knifeRig) return false;
     this.elapsed += dt;
     const t = Math.min(1, this.elapsed / this.duration);
-    const ease = 1 - Math.pow(1 - t, 3);
     const style = this.knifeRig.spec?.drawStyle || 'slash';
 
+    // Parabolic toss arc: 0 -> peak 1 at t=0.52 -> catch 0 at t=0.84 -> settle shock at 1.0
+    const tossPhase = Math.max(0, Math.min(1, (t - 0.14) / 0.68));
+    const tossArc = Math.sin(tossPhase * Math.PI);
+    const catchImpact = t > 0.80 ? Math.sin(((t - 0.80) / 0.20) * Math.PI) : 0;
+
     if (style === 'butterfly_flip') {
-      const spinAngle = (1 - ease) * Math.PI * 2;
-      this.knifeRig.mesh.rotation.x = spinAngle;
-      this.knifeRig.mesh.rotation.z = Math.sin(t * Math.PI) * 0.35;
+      if (this.trickType === 'tornado_fan') {
+        const spin = Math.pow(1 - t, 1.15) * Math.PI * 6;
+        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.028, tossArc * 0.11 - catchImpact * 0.025, 0);
+        this.knifeRig.mesh.rotation.set(spin, Math.sin(t * Math.PI * 3) * 0.55, spin * 0.35);
+      } else if (this.trickType === 'reverse_aerial_catch') {
+        this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.03, tossArc * 0.22 - catchImpact * 0.03, -tossArc * 0.04);
+        this.knifeRig.mesh.rotation.set(-tossPhase * Math.PI * 4, Math.PI * Math.sin(t * Math.PI), Math.sin(t * Math.PI * 2) * 0.6);
+      } else {
+        // aerial_toss_flip: throw butterfly upward while twin handles fan wide open, then snatch back in hand
+        this.knifeRig.mesh.position.set(0, tossArc * 0.25 - catchImpact * 0.032, tossArc * 0.03);
+        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI * 2) * 0.4, Math.sin(t * Math.PI) * 0.5);
+      }
 
       if (this.knifeRig.leftHandlePivot && this.knifeRig.rightHandlePivot) {
-        const openAngle = Math.sin(t * Math.PI) * 0.65;
-        this.knifeRig.leftHandlePivot.rotation.x = openAngle;
-        this.knifeRig.rightHandlePivot.rotation.x = -openAngle;
+        const fan = Math.sin(t * Math.PI * 2.5) * 1.15 * (1 - t * 0.35);
+        this.knifeRig.leftHandlePivot.rotation.x = fan;
+        this.knifeRig.rightHandlePivot.rotation.x = -fan;
       }
 
-      // Mão acompanha o eixo do punho sem sair da empunhadura
       if (this.rightHandNode) {
-        this.rightHandNode.rotation.x = this._handBaseRot.x + Math.sin(t * Math.PI) * 0.32;
-        this.rightHandNode.rotation.z = this._handBaseRot.z + Math.sin(t * Math.PI) * 0.18;
+        // Hand flips upward to release, opens briefly mid-air, reaches up to snatch & cushion catch
+        const reachY = tossArc * 0.035 - catchImpact * 0.03;
+        this.rightHandNode.position.set(
+          this._handBasePos.x,
+          this._handBasePos.y + reachY,
+          this._handBasePos.z
+        );
+        this.rightHandNode.rotation.set(
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.42 - catchImpact * 0.22,
+          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.22,
+          this._handBaseRot.z + Math.sin(t * Math.PI * 3) * 0.25
+        );
       }
     } else if (style === 'karambit_spin' || style === 'falchion_twirl') {
-      this.knifeRig.mesh.rotation.y = (1 - ease) * Math.PI * 2;
-      if (this.rightHandNode) {
-        this.rightHandNode.rotation.y = this._handBaseRot.y + Math.sin(t * Math.PI) * 0.35;
+      if (this.trickType === 'aerial_toss_catch') {
+        this.knifeRig.mesh.position.set(0, tossArc * 0.22 - catchImpact * 0.025, 0);
+        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, (1 - t) * Math.PI * 2, Math.sin(t * Math.PI) * 0.4);
+      } else {
+        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.02, Math.sin(t * Math.PI) * 0.05, 0);
+        this.knifeRig.mesh.rotation.set(Math.sin(t * Math.PI * 2) * 0.45, (1 - t) * Math.PI * 6, Math.cos(t * Math.PI * 2) * 0.28);
       }
-    } else if (style === 'bayonet_thrust') {
-      this.knifeRig.mesh.position.z = -Math.sin(t * Math.PI) * 0.08;
       if (this.rightHandNode) {
-        this.rightHandNode.position.z = this._handBasePos.z - Math.sin(t * Math.PI) * 0.05;
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.025, this._handBasePos.z);
+        this.rightHandNode.rotation.set(
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.30,
+          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.45,
+          this._handBaseRot.z
+        );
+      }
+    } else if (this.trickType === 'aerial_toss_catch') {
+      this.knifeRig.mesh.position.set(Math.sin(t * Math.PI) * 0.025, tossArc * 0.24 - catchImpact * 0.03, -tossArc * 0.03);
+      this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI) * 0.35, Math.sin(t * Math.PI * 2) * 0.3);
+      if (this.rightHandNode) {
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y + tossArc * 0.03 - catchImpact * 0.03, this._handBasePos.z);
+        this.rightHandNode.rotation.set(
+          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.38 - catchImpact * 0.25,
+          this._handBaseRot.y,
+          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.16
+        );
+      }
+    } else if (this.trickType === 'backhand_spin') {
+      this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.03, Math.sin(t * Math.PI) * 0.10, -Math.sin(t * Math.PI) * 0.05);
+      this.knifeRig.mesh.rotation.set(-Math.sin(t * Math.PI) * 0.65, (1 - t) * Math.PI * 4, (1 - t) * Math.PI * 2);
+      if (this.rightHandNode) {
+        this.rightHandNode.rotation.set(
+          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.34,
+          this._handBaseRot.y - Math.sin(t * Math.PI) * 0.38,
+          this._handBaseRot.z + Math.sin(t * Math.PI * 2) * 0.24
+        );
       }
     } else {
-      this.knifeRig.mesh.rotation.z = Math.sin(t * Math.PI) * 0.65;
-      this.knifeRig.mesh.rotation.x = (1 - ease) * 0.7;
+      // wrist_roll_flick
+      this.knifeRig.mesh.position.set(0, Math.sin(t * Math.PI) * 0.08 - catchImpact * 0.02, -Math.sin(t * Math.PI) * 0.06);
+      this.knifeRig.mesh.rotation.set((1 - t) * Math.PI * 2, Math.sin(t * Math.PI * 3) * 0.45, Math.sin(t * Math.PI * 2) * 0.85);
       if (this.rightHandNode) {
-        this.rightHandNode.rotation.z = this._handBaseRot.z + Math.sin(t * Math.PI) * 0.25;
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.02, this._handBasePos.z);
+        this.rightHandNode.rotation.set(
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.35,
+          this._handBaseRot.y,
+          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.30
+        );
+      }
+    }
+
+    // Update special glowing kinetic arc + spark particles
+    if (this._fxGroup) {
+      const fxAlpha = Math.sin(t * Math.PI);
+      this._fxGroup.visible = fxAlpha > 0.03;
+      if (this._fxRing) {
+        this._fxRing.rotation.z += dt * 11;
+        this._fxRing.rotation.x += dt * 7;
+        this._fxRing.scale.setScalar(0.8 + fxAlpha * 0.55);
+        this._fxRing.material.opacity = fxAlpha * 0.72;
+      }
+      if (this._fxHalo) {
+        this._fxHalo.rotation.z -= dt * 15;
+        this._fxHalo.scale.setScalar(0.75 + fxAlpha * 0.65);
+        this._fxHalo.material.opacity = fxAlpha * 0.55;
+      }
+      if (this._fxSparks) {
+        const posAttr = this._fxSparks.geometry.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const v = this._fxVelocities[i];
+          posAttr.setXYZ(
+            i,
+            posAttr.getX(i) + v.x * dt,
+            posAttr.getY(i) + v.y * dt,
+            posAttr.getZ(i) + v.z * dt
+          );
+        }
+        posAttr.needsUpdate = true;
+        this._fxSparks.material.opacity = fxAlpha * 0.9;
       }
     }
 
@@ -875,6 +1161,7 @@ export class KnifeEquipAnimator {
         this.rightHandNode.rotation.copy(this._handBaseRot);
         this.rightHandNode.position.copy(this._handBasePos);
       }
+      this._resetFx();
       return false;
     }
     return true;
@@ -934,7 +1221,7 @@ export class DualSidedWeaponShowcase {
  * 5. TELA DE FIM DE PARTIDA (PONTUAÇÃO, MOEDAS, ABATES E ESTATÍSTICAS)
  * ============================================================================
  */
-export function createEndMatchSummaryOverlay({ onPlayAgain, onBackToLobby } = {}) {
+export function createEndMatchSummaryOverlay({ onPlayAgain, onBackToLobby, onWatchReplay } = {}) {
   let el = document.getElementById('cs-end-match-overlay');
   if (el) el.remove();
 
@@ -945,78 +1232,231 @@ export function createEndMatchSummaryOverlay({ onPlayAgain, onBackToLobby } = {}
     inset: 0;
     z-index: 9998;
     display: none;
-    align-items: center;
-    justify-content: center;
-    background: rgba(6, 10, 16, 0.84);
-    backdrop-filter: blur(6px);
+    flex-direction: column;
+    justify-content: space-between;
+    overflow-y: auto;
+    padding: max(18px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+    background:
+      radial-gradient(circle at 18% 12%, rgba(240, 165, 0, 0.14), transparent 46%),
+      radial-gradient(circle at 82% 85%, rgba(56, 189, 248, 0.14), transparent 46%),
+      linear-gradient(135deg, #060911 0%, #0d1422 52%, #070b13 100%);
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     color: #f8fafc;
   `;
 
   el.innerHTML = `
     <div style="
-      width: min(560px, 92vw);
-      background: #111827;
-      border: 1px solid rgba(255,255,255,0.14);
-      border-radius: 12px;
-      padding: 24px 28px;
-      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      background-size: 44px 44px;
+      opacity: 0.65;
+    "></div>
+
+    <!-- Top Full-Screen Hero Header -->
+    <div style="
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 20px;
+      border-radius: 14px;
+      background: rgba(11, 18, 32, 0.88);
+      border: 1px solid rgba(255,255,255,0.12);
+      box-shadow: 0 18px 40px rgba(0,0,0,0.45);
     ">
-      <div id="cs-end-result" style="font-size: 13px; font-weight: 800; letter-spacing: 2px; color: #f0a500; text-transform: uppercase;">
-        FIM DE PARTIDA
-      </div>
-      <h2 id="cs-end-title" style="margin: 4px 0 18px; font-size: 26px; font-weight: 800;">
-        RESUMO DA PARTIDA
-      </h2>
-
-      <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px;">
-        <div style="background: rgba(255,255,255,0.04); padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.08);">
-          <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase;">Pontuação Ganha</div>
-          <div id="cs-end-score" style="font-size: 24px; font-weight: 800; color: #38bdf8; margin-top: 4px;">+0 PTS</div>
-        </div>
-        <div style="background: rgba(255,255,255,0.04); padding: 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.08);">
-          <div style="font-size: 11px; color: #94a3b8; text-transform: uppercase;">Moedas Ganhas</div>
-          <div id="cs-end-coins" style="font-size: 24px; font-weight: 800; color: #facc15; margin-top: 4px;">+0</div>
+      <div style="display:flex;align-items:center;gap:14px;">
+        <img src="./logo_raven.png" alt="Raven" style="width:52px;height:52px;border-radius:12px;border:1.5px solid rgba(240,165,0,0.5);object-fit:cover;" />
+        <div>
+          <div id="cs-end-result" style="font-size: 12px; font-weight: 900; letter-spacing: 2.6px; color: #4ade80; text-transform: uppercase;">
+            VITÓRIA DA EQUIPE
+          </div>
+          <h2 id="cs-end-title" style="margin: 2px 0 0; font-size: clamp(22px, 3vw, 32px); font-weight: 900; letter-spacing: 0.8px;">
+            RESUMO TÁTICO DA PARTIDA
+          </h2>
         </div>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px;">
-        <div style="background: rgba(255,255,255,0.03); padding: 10px; border-radius: 8px; text-align: center;">
-          <div style="font-size: 11px; color: #94a3b8;">ABATES</div>
-          <div id="cs-end-kills" style="font-size: 18px; font-weight: 700; margin-top: 2px;">0</div>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div id="cs-end-scoreboard" style="
+          padding: 8px 16px;
+          border-radius: 10px;
+          background: rgba(255,255,255,0.05);
+          border: 1px solid rgba(255,255,255,0.14);
+          font-size: 18px;
+          font-weight: 900;
+          letter-spacing: 1px;
+        ">TR 0 × 0 CT</div>
+        <div id="cs-end-mvp-badge" style="
+          padding: 8px 14px;
+          border-radius: 10px;
+          background: rgba(240,165,0,0.14);
+          border: 1px solid rgba(240,165,0,0.45);
+          color: #fde047;
+          font-size: 11px;
+          font-weight: 900;
+          letter-spacing: 1.2px;
+        ">OPERAÇÃO CONCLUÍDA</div>
+      </div>
+    </div>
+
+    <!-- Main Full-Screen Content Grid -->
+    <div style="
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin: 16px 0;
+      align-content: stretch;
+    ">
+      <!-- Left Column: Rewards + Full Combat Stats -->
+      <div style="
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        background: rgba(11, 18, 32, 0.84);
+        border: 1px solid rgba(255,255,255,0.11);
+        border-radius: 14px;
+        padding: 18px;
+      ">
+        <div style="font-size: 11px; font-weight: 900; letter-spacing: 1.8px; color: #f0a500;">
+          RECOMPENSAS & PROGRESSO
         </div>
-        <div style="background: rgba(255,255,255,0.03); padding: 10px; border-radius: 8px; text-align: center;">
-          <div style="font-size: 11px; color: #94a3b8;">MORTES</div>
-          <div id="cs-end-deaths" style="font-size: 18px; font-weight: 700; margin-top: 2px;">0</div>
+
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+          <div style="background: linear-gradient(145deg, rgba(56,189,248,0.16), rgba(15,23,42,0.75)); padding: 14px; border-radius: 10px; border: 1px solid rgba(56,189,248,0.32);">
+            <div style="font-size: 10px; color: #93c5fd; font-weight: 800; text-transform: uppercase;">Pontuação / XP</div>
+            <div id="cs-end-score" style="font-size: clamp(20px, 2.4vw, 28px); font-weight: 900; color: #38bdf8; margin-top: 4px;">+0 PTS</div>
+          </div>
+          <div style="background: linear-gradient(145deg, rgba(250,204,21,0.16), rgba(15,23,42,0.75)); padding: 14px; border-radius: 10px; border: 1px solid rgba(250,204,21,0.34);">
+            <div style="font-size: 10px; color: #fde68a; font-weight: 800; text-transform: uppercase;">Moedas Ganhas</div>
+            <div id="cs-end-coins" style="font-size: clamp(20px, 2.4vw, 28px); font-weight: 900; color: #facc15; margin-top: 4px;">+0</div>
+          </div>
+          <div style="background: linear-gradient(145deg, rgba(249,115,22,0.16), rgba(15,23,42,0.75)); padding: 14px; border-radius: 10px; border: 1px solid rgba(249,115,22,0.34);">
+            <div style="font-size: 10px; color: #fdba74; font-weight: 800; text-transform: uppercase;">Golds Bônus</div>
+            <div id="cs-end-gold" style="font-size: clamp(20px, 2.4vw, 28px); font-weight: 900; color: #fb923c; margin-top: 4px;">+0</div>
+          </div>
         </div>
-        <div style="background: rgba(255,255,255,0.03); padding: 10px; border-radius: 8px; text-align: center;">
-          <div style="font-size: 11px; color: #94a3b8;">HEADSHOTS</div>
-          <div id="cs-end-hs" style="font-size: 18px; font-weight: 700; margin-top: 2px;">0</div>
+
+        <div style="font-size: 11px; font-weight: 900; letter-spacing: 1.8px; color: #38bdf8; margin-top: 4px;">
+          ESTATÍSTICAS DE COMBATE
         </div>
-        <div style="background: rgba(255,255,255,0.03); padding: 10px; border-radius: 8px; text-align: center;">
-          <div style="font-size: 11px; color: #94a3b8;">PRECISÃO</div>
-          <div id="cs-end-acc" style="font-size: 18px; font-weight: 700; margin-top: 2px;">0%</div>
+
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; flex: 1;">
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">ABATES</div>
+            <div id="cs-end-kills" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #f8fafc;">0</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">MORTES</div>
+            <div id="cs-end-deaths" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #cbd5e1;">0</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">TAXA K/D</div>
+            <div id="cs-end-kd" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #4ade80;">0.00</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">HEADSHOTS</div>
+            <div id="cs-end-hs" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #f43f5e;">0</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">PRECISÃO</div>
+            <div id="cs-end-acc" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #38bdf8;">0%</div>
+          </div>
+          <div style="background: rgba(255,255,255,0.04); padding: 14px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); text-align: center; display:flex; flex-direction:column; justify-content:center;">
+            <div style="font-size: 10px; color: #94a3b8; font-weight: 800;">MELHOR SEQUÊNCIA</div>
+            <div id="cs-end-streak" style="font-size: 24px; font-weight: 900; margin-top: 4px; color: #facc15;">0</div>
+          </div>
         </div>
       </div>
 
-      <div style="display: flex; gap: 12px; justify-content: flex-end;">
+      <!-- Right Column: Best Plays & Highlight Replay Launcher -->
+      <div style="
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 14px;
+        background: rgba(11, 18, 32, 0.84);
+        border: 1px solid rgba(255,255,255,0.11);
+        border-radius: 14px;
+        padding: 18px;
+      ">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size: 11px; font-weight: 900; letter-spacing: 1.8px; color: #a78bfa;">
+              MELHORES JOGADAS & CENAS (REPLAY)
+            </span>
+            <span id="cs-end-clips-count" style="font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 99px; background: rgba(167,139,250,0.18); color: #ddd6fe;">
+              0 CENAS GRAVADAS
+            </span>
+          </div>
+          <div id="cs-end-highlights-list" style="display:flex;flex-direction:column;gap:9px;"></div>
+        </div>
+
+        <button id="cs-end-replay-btn" style="
+          width: 100%;
+          padding: 14px 18px;
+          border-radius: 10px;
+          border: 1px solid rgba(56,189,248,0.55);
+          background: linear-gradient(90deg, #0284c7 0%, #2563eb 100%);
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 900;
+          letter-spacing: 1px;
+          cursor: pointer;
+          box-shadow: 0 10px 24px rgba(37, 99, 235, 0.35);
+        ">▶ VER REPLAY (MELHORES JOGADAS)</button>
+      </div>
+    </div>
+
+    <!-- Bottom Action Bar -->
+    <div style="
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 18px;
+      border-radius: 12px;
+      background: rgba(11, 18, 32, 0.88);
+      border: 1px solid rgba(255,255,255,0.1);
+    ">
+      <div id="cs-end-tip-footer" style="font-size: 11.5px; color: #94a3b8;">
+        Suas estatísticas, moedas e progresso do Passe de Elite foram salvos automaticamente.
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
         <button id="cs-end-lobby-btn" style="
-          padding: 10px 18px;
-          border-radius: 6px;
-          border: 1px solid rgba(255,255,255,0.2);
-          background: transparent;
+          padding: 12px 20px;
+          border-radius: 8px;
+          border: 1px solid rgba(255,255,255,0.25);
+          background: rgba(255,255,255,0.06);
           color: #f8fafc;
-          font-weight: 700;
+          font-size: 12px;
+          font-weight: 800;
+          letter-spacing: 0.8px;
           cursor: pointer;
         ">VOLTAR AO LOBBY</button>
         <button id="cs-end-again-btn" style="
-          padding: 10px 20px;
-          border-radius: 6px;
+          padding: 12px 24px;
+          border-radius: 8px;
           border: none;
-          background: #f0a500;
+          background: linear-gradient(90deg, #f59e0b, #fbbf24);
           color: #090d16;
-          font-weight: 800;
+          font-size: 12px;
+          font-weight: 900;
+          letter-spacing: 0.8px;
           cursor: pointer;
+          box-shadow: 0 8px 20px rgba(245, 158, 11, 0.32);
         ">JOGAR NOVAMENTE</button>
       </div>
     </div>
@@ -1034,24 +1474,85 @@ export function createEndMatchSummaryOverlay({ onPlayAgain, onBackToLobby } = {}
     if (onBackToLobby) onBackToLobby();
   });
 
+  el.querySelector('#cs-end-replay-btn')?.addEventListener('click', () => {
+    if (onWatchReplay) onWatchReplay();
+  });
+
   return {
     element: el,
     open(stats = {}) {
       const victory = stats.victory ?? true;
       const resEl = el.querySelector('#cs-end-result');
       const titleEl = el.querySelector('#cs-end-title');
+      const sbEl = el.querySelector('#cs-end-scoreboard');
+      const mvpEl = el.querySelector('#cs-end-mvp-badge');
+      const listEl = el.querySelector('#cs-end-highlights-list');
+      const clipsCountEl = el.querySelector('#cs-end-clips-count');
+      const replayBtn = el.querySelector('#cs-end-replay-btn');
+
       if (resEl) {
-        resEl.textContent = victory ? 'VITÓRIA DA EQUIPE' : 'PARTIDA ENCERRADA';
+        resEl.textContent = victory ? 'VITÓRIA DA EQUIPE' : 'DERROTA TÁTICA';
         resEl.style.color = victory ? '#4ade80' : '#f87171';
       }
-      if (titleEl) titleEl.textContent = stats.mapName ? `RESUMO // ${stats.mapName}` : 'RESUMO DA PARTIDA';
+      if (titleEl) {
+        titleEl.textContent = stats.mapName ? `${stats.mapName.toUpperCase()} // RELATÓRIO FINAL` : 'RESUMO DA PARTIDA';
+      }
+      if (sbEl) {
+        sbEl.textContent = stats.scoreText || `TR ${stats.scoreT ?? 0} × ${stats.scoreCT ?? 0} CT`;
+      }
+      if (mvpEl) {
+        const kills = stats.kills ?? 0;
+        mvpEl.textContent = kills >= 5 ? 'DESTAQUE DA PARTIDA ★' : 'COMBATE FINALIZADO';
+      }
+
+      const kills = stats.kills ?? 0;
+      const deaths = stats.deaths ?? 0;
+      const kd = deaths > 0 ? (kills / deaths).toFixed(2) : kills.toFixed(2);
 
       el.querySelector('#cs-end-score').textContent = `+${stats.scoreEarned ?? 0} PTS`;
       el.querySelector('#cs-end-coins').textContent = `+${stats.coinsEarned ?? 0}`;
-      el.querySelector('#cs-end-kills').textContent = String(stats.kills ?? 0);
-      el.querySelector('#cs-end-deaths').textContent = String(stats.deaths ?? 0);
+      el.querySelector('#cs-end-gold').textContent = `+${stats.goldEarned ?? 0}`;
+      el.querySelector('#cs-end-kills').textContent = String(kills);
+      el.querySelector('#cs-end-deaths').textContent = String(deaths);
+      el.querySelector('#cs-end-kd').textContent = kd;
       el.querySelector('#cs-end-hs').textContent = String(stats.headshots ?? 0);
       el.querySelector('#cs-end-acc').textContent = `${stats.accuracyPercent ?? 0}%`;
+      el.querySelector('#cs-end-streak').textContent = String(stats.bestStreak ?? kills);
+
+      const clips = Array.isArray(stats.highlights) ? stats.highlights : [];
+      if (clipsCountEl) {
+        clipsCountEl.textContent = clips.length === 1 ? '1 CENA GRAVADA' : `${clips.length} CENAS GRAVADAS`;
+      }
+      if (replayBtn) {
+        replayBtn.disabled = clips.length === 0;
+        replayBtn.style.opacity = clips.length > 0 ? '1' : '0.45';
+        replayBtn.style.cursor = clips.length > 0 ? 'pointer' : 'not-allowed';
+        replayBtn.textContent = clips.length > 0
+          ? `▶ VER REPLAY (${clips.length} MELHOR${clips.length > 1 ? 'ES JOGADAS' : ' JOGADA'})`
+          : 'REPLAY INDISPONÍVEL (SEM ABATES NA PARTIDA)';
+      }
+      if (listEl) {
+        listEl.innerHTML = clips.length
+          ? clips.map((clip, idx) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,0.045);border:1px solid rgba(255,255,255,0.09);">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <div style="width:28px;height:28px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:12px;background:rgba(240,165,0,0.18);color:#facc15;border:1px solid rgba(240,165,0,0.4);">
+                    #${idx + 1}
+                  </div>
+                  <div>
+                    <div style="font-size:12px;font-weight:900;color:#f8fafc;">${clip.title || 'Eliminação Tática'}</div>
+                    <div style="font-size:10.5px;color:#94a3b8;">${clip.subtitle || 'Câmera lenta de ação'}</div>
+                  </div>
+                </div>
+                <span style="font-size:10px;font-weight:800;color:${clip.headshot ? '#fb7185' : '#38bdf8'};padding:3px 7px;border-radius:6px;background:rgba(255,255,255,0.05);">
+                  ${clip.headshot ? 'HEADSHOT' : 'ABATE'}
+                </span>
+              </div>
+            `).join('')
+          : `<div style="padding:16px;border-radius:10px;background:rgba(255,255,255,0.03);border:1px dashed rgba(255,255,255,0.14);font-size:12px;color:#94a3b8;text-align:center;">
+               Elimine adversários durante a partida para gravar suas melhores jogadas em câmera lenta.
+             </div>`;
+      }
 
       el.style.display = 'flex';
     },

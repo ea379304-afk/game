@@ -285,6 +285,40 @@ export class BotManager {
     attachLimbHitbox(op.limbs?.leftArm?.root, 'limb');
     attachLimbHitbox(op.limbs?.rightArm?.root, 'limb');
 
+    // Small Red (CT) or Yellow (T) tactical chevron arrow floating clearly above the bot's head.
+    // depthTest: true ensures it is strictly occluded by walls and map geometry.
+    const arrowColor = team === 'T' ? 0xfacc15 : 0xef4444;
+    const arrowGroup = new THREE.Group();
+    arrowGroup.position.set(0, 2.22, 0);
+    arrowGroup.visible = false;
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: arrowColor,
+      depthTest: true,
+      depthWrite: true,
+    });
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.17, 4), coneMat);
+    cone.rotation.x = Math.PI;
+    cone.rotation.y = Math.PI * 0.25;
+    arrowGroup.add(cone);
+
+    const capMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.72,
+      depthTest: true,
+      depthWrite: false,
+    });
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.025, 0.11), capMat);
+    cap.position.y = 0.105;
+    cap.rotation.y = Math.PI * 0.25;
+    arrowGroup.add(cap);
+
+    op.group.add(arrowGroup);
+    bot.teamArrow = arrowGroup;
+    bot._cachedLos = false;
+    bot._losCheckTimer = Math.random() * 0.08;
+    bot._radarVisible = false;
+
     return bot;
   }
 
@@ -733,6 +767,8 @@ export class BotManager {
     if (bot.hp <= 0) {
       bot.hp = 0;
       bot.alive = false;
+      if (bot.teamArrow) bot.teamArrow.visible = false;
+      bot._radarVisible = false;
       this._clearBotNavTraffic(bot);
       bot.deaths += 1;
       bot.respawnTimer = 3.5;
