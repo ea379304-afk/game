@@ -69,6 +69,10 @@ const _tmpTestSpot = new THREE.Vector3();
 const _rayOrigin = new THREE.Vector3();
 const _rayDir = new THREE.Vector3();
 const _tmpSubPrev = { x: 0, y: 0, z: 0 };
+const _whiskerOut = { x: 0, z: 0, blockedFront: false };
+const _crowdRes = { x: 0, z: 0 };
+const _WHISKER_ANGLES = [0, 0.45, -0.45, 1.05, -1.05];
+const _WHISKER_DISTS = [2.4, 2.2, 2.2, 1.65, 1.65];
 
 function clampToMap(val, halfExtent) {
   const limit = Math.max(18, (halfExtent || 56) - 1.2);
@@ -102,6 +106,36 @@ export class BotManager {
     this.map = map;
     this._mergedCoverCache = null;
     this._mergedCoverMapRef = null;
+  }
+
+  _isPointNavigable(x, refY, z, radius = 0.36, maxDeltaY = 1.35) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    const mapObj = this.map;
+    if (!mapObj) return true;
+    const mb = mapObj.mapBounds;
+    if (mb) {
+      if (x < mb.minX + radius + 0.06 || x > mb.maxX - radius - 0.06) return false;
+      if (z < mb.minZ + radius + 0.06 || z > mb.maxZ - radius - 0.06) return false;
+    } else {
+      const limit = Math.max(18, (mapObj.halfExtent || 56) - 1.2);
+      if (x < -limit || x > limit || z < -limit || z > limit) return false;
+    }
+
+    const getY = mapObj.getGroundHeightAt || mapObj.getGroundHeight;
+    const gy = getY ? getY(x, z, refY) : refY;
+    if (!Number.isFinite(gy)) return false;
+    if (mapObj.isGlbMap) {
+      if (mb && gy < mb.minY - 1.2) return false;
+      if (Number.isFinite(refY) && Math.abs(gy - refY) > maxDeltaY) return false;
+    }
+    if (mapObj.isActorBlockedAt && mapObj.isActorBlockedAt(x, gy, z, radius, 1.62, 0.62)) {
+      return false;
+    }
+    if (mapObj.getCeilingHeightAt) {
+      const ceilY = mapObj.getCeilingHeightAt(x, z, gy);
+      if (Number.isFinite(ceilY) && ceilY - gy < 1.68) return false;
+    }
+    return true;
   }
 
   clearBots() {
@@ -152,26 +186,41 @@ export class BotManager {
     const botSeedOffset = Math.floor(Math.random() * 100);
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+    const spawnRad = this.map.isGlbMap ? 0.34 : 0.44;
     const createRoster = (team, count, names) => {
-      const spawns = this.map.spawns[team];
+      const spawns = this.map?.spawns?.[team];
+      if (!spawns || !spawns.length) return;
       const primaryPool = team === 'CT' ? (ctPool.length ? ctPool : fullCtFallback) : (trPool.length ? trPool : fullTrFallback);
       for (let i = 0; i < count; i++) {
         const slotIdx = i + (team === playerTeam ? 1 : 0);
         const sp = spawns[slotIdx % spawns.length];
+        const rowWrap = Math.floor(slotIdx / spawns.length);
         const spY = sp.y ?? getY(sp.x, sp.z, 4.0);
         let sx = sp.x;
         let sz = sp.z;
         if (rowWrap > 0) {
-          const ang = (slotIdx * 2.39996) % (Math.PI * 2);
+          const baseAng = (slotIdx * 2.39996) % (Math.PI * 2);
           const off = 1.25 * rowWrap;
-          _tmpTestSpot.set(
-            clampToMap(sp.x + Math.cos(ang) * off, this.map.halfExtent),
-            spY,
-            clampToMap(sp.z + Math.sin(ang) * off, this.map.halfExtent)
-          );
-          resolveHorizontalCollision(_tmpTestSpot, this.map.isGlbMap ? 0.32 : 0.44, this.map.colliders, _tmpTestSpot.y, 1.65, null, this.map);
-          sx = _tmpTestSpot.x;
-          sz = _tmpTestSpot.z;
+          let placed = false;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const ang = baseAng + attempt * (Math.PI * 0.5);
+            _tmpTestSpot.set(
+              clampToMap(sp.x + Math.cos(ang) * off, this.map.halfExtent),
+              spY,
+              clampToMap(sp.z + Math.sin(ang) * off, this.map.halfExtent)
+            );
+            resolveHorizontalCollision(_tmpTestSpot, spawnRad, this.map.colliders, _tmpTestSpot.y, 1.65, null, this.map);
+            if (this._isPointNavigable(_tmpTestSpot.x, spY, _tmpTestSpot.z, spawnRad, 0.85)) {
+              sx = _tmpTestSpot.x;
+              sz = _tmpTestSpot.z;
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) {
+            sx = sp.x;
+            sz = sp.z;
+          }
         }
         const prev = carryOverBots.find((c) => c.id === `${team}_${i}`);
         const ladderIdx = prev ? (prev.ladderIdx || 0) : 0;
@@ -356,6 +405,23 @@ export class BotManager {
       lastPos: new THREE.Vector3(spawnX, gy, spawnZ),
       stuckTimer: 0,
       unstuckFlipCooldown: 0,
+      _stuckWindowTimer: 0,
+      _stuckAnchorX: spawnX,
+      _stuckAnchorZ: spawnZ,
+      _stuckCycleCount: 0,
+      _stuckTotalTime: 0,
+      _stuckEscapeTimer: 0,
+      _stuckEscapeDirX: 0,
+      _stuckEscapeDirZ: 0,
+      _lastColNormalX: 0,
+      _lastColNormalZ: 0,
+      _whiskerCooldown: (slotIndex % 3) * 0.03,
+      _whiskerSteerX: 0,
+      _whiskerSteerZ: 0,
+      _whiskerBlockedFront: false,
+      _wantsMoveThisTick: false,
+      _unreachableDest: false,
+      _blockedZoneKey: '',
       targetYaw: team === 'T' ? 0 : Math.PI,
       navPath: [],
       navIdx: 0,
@@ -509,16 +575,19 @@ export class BotManager {
       }
     }
 
-    // Check shared team threat intel first if recent
+    // Check shared team threat intel first if recent and reachable via NavMesh
     if (intel.threatPos && nowSec - intel.threatTime < 7.0) {
       const distIntel = Math.hypot(intel.threatPos.x - bot.pos.x, intel.threatPos.z - bot.pos.z);
-      if (distIntel > 6.0) {
+      const intelKey = `intel_${Math.round(intel.threatPos.x / 10)}_${Math.round(intel.threatPos.z / 10)}`;
+      const threatReachable = !navMesh || !this.map?.isGlbMap || navMesh.findPath(bot.pos, intel.threatPos).reachable !== false;
+      if (distIntel > 6.0 && threatReachable && bot._blockedZoneKey !== intelKey) {
         // Flankers route through an adjacent elevated/choke sector near the enemy threat
         if (bot.role === 'flank' && navMesh?.tacticalZones?.length) {
           let bestFlank = null;
           let bestScore = Infinity;
           for (let i = 0; i < navMesh.tacticalZones.length; i++) {
             const z = navMesh.tacticalZones[i];
+            if (z.key === bot._blockedZoneKey) continue;
             const dEnemy = Math.hypot(z.x - intel.threatPos.x, z.z - intel.threatPos.z);
             if (dEnemy < 7.0 || dEnemy > 26.0) continue;
             const dBot = Math.hypot(z.x - bot.pos.x, z.z - bot.pos.z);
@@ -536,7 +605,7 @@ export class BotManager {
           }
         }
         bot.sweepTarget = { x: intel.threatPos.x, y: intel.threatPos.y || 0, z: intel.threatPos.z };
-        bot.sweepZoneKey = `intel_${Math.round(intel.threatPos.x / 10)}_${Math.round(intel.threatPos.z / 10)}`;
+        bot.sweepZoneKey = intelKey;
         bot.sweepTimer = 6.5;
         return bot.sweepTarget;
       }
@@ -555,6 +624,7 @@ export class BotManager {
         if (z.key === bot.sweepZoneKey) continue;
 
         let score = Math.abs(dBot - 22.0) * 0.65;
+        if (z.key === bot._blockedZoneKey) score += 52;
         if (intel.clearedZones.has(z.key)) score += 38;
         if (z.isChoke) score -= 5.0;
         if (z.isElevated) score -= 3.5;
@@ -1006,8 +1076,19 @@ export class BotManager {
 
   _respawnBot(bot, gameMode) {
     const spawns = this.map.spawns[bot.team];
-    const sp = spawns[Math.floor(Math.random() * spawns.length)];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+    let sp = spawns[0];
+    if (spawns.length > 1) {
+      const startIdx = Math.floor(Math.random() * spawns.length);
+      for (let i = 0; i < spawns.length; i++) {
+        const cand = spawns[(startIdx + i) % spawns.length];
+        const cy = cand.y ?? getY(cand.x, cand.z, 4.0);
+        if (!this.map.isGlbMap || this._isPointNavigable(cand.x, cy, cand.z, 0.34, 1.35)) {
+          sp = cand;
+          break;
+        }
+      }
+    }
     const gy = sp.y ?? getY(sp.x, sp.z, 4.0);
     bot.group.rotation.x = 0;
     bot.deathTilt = 0;
@@ -1043,6 +1124,23 @@ export class BotManager {
     bot.burstCooldown = 0;
     bot.stuckTimer = 0;
     bot.unstuckFlipCooldown = 0;
+    bot._stuckWindowTimer = 0;
+    bot._stuckAnchorX = sp.x;
+    bot._stuckAnchorZ = sp.z;
+    bot._stuckCycleCount = 0;
+    bot._stuckTotalTime = 0;
+    bot._stuckEscapeTimer = 0;
+    bot._stuckEscapeDirX = 0;
+    bot._stuckEscapeDirZ = 0;
+    bot._lastColNormalX = 0;
+    bot._lastColNormalZ = 0;
+    bot._whiskerCooldown = 0;
+    bot._whiskerSteerX = 0;
+    bot._whiskerSteerZ = 0;
+    bot._whiskerBlockedFront = false;
+    bot._wantsMoveThisTick = false;
+    bot._unreachableDest = false;
+    bot._blockedZoneKey = '';
     bot.sweepTarget = null;
     bot.sweepZoneKey = '';
     bot.sweepTimer = 0;
@@ -1110,7 +1208,109 @@ export class BotManager {
       }
     }
 
-    return { x: steerX, z: steerZ };
+    _crowdRes.x = steerX;
+    _crowdRes.z = steerZ;
+    return _crowdRes;
+  }
+
+  /**
+   * Zero-allocation fan whisker probe ahead of the bot (center, +/-26deg, +/-60deg)
+   * to steer cleanly around house walls and corners before getting wedged.
+   */
+  _computeWhiskerSteering(bot, dirX, dirZ) {
+    if (bot._whiskerCooldown > 0 && bot.stuckTimer <= 0.12 && bot._stuckEscapeTimer <= 0) {
+      _whiskerOut.x = bot._whiskerSteerX;
+      _whiskerOut.z = bot._whiskerSteerZ;
+      _whiskerOut.blockedFront = !!bot._whiskerBlockedFront;
+      return _whiskerOut;
+    }
+    bot._whiskerCooldown = 0.08;
+
+    const mapObj = this.map;
+    const colliders = mapObj?.colliders;
+    const isGlb = !!mapObj?.isGlbMap;
+    if (!colliders?.length && !mapObj?.hasGlbTriGrid?.()) {
+      bot._whiskerSteerX = 0;
+      bot._whiskerSteerZ = 0;
+      bot._whiskerBlockedFront = false;
+      _whiskerOut.x = 0;
+      _whiskerOut.z = 0;
+      _whiskerOut.blockedFront = false;
+      return _whiskerOut;
+    }
+
+    const originY = bot.pos.y + 0.88;
+    const headY = bot.pos.y + 1.44;
+    let frontClear = _WHISKER_DISTS[0];
+    let leftScore = 0;
+    let rightScore = 0;
+    let avoidX = 0;
+    let avoidZ = 0;
+
+    for (let i = 0; i < _WHISKER_ANGLES.length; i++) {
+      const ang = _WHISKER_ANGLES[i];
+      const maxD = _WHISKER_DISTS[i];
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const rx = dirX * cosA - dirZ * sinA;
+      const rz = dirX * sinA + dirZ * cosA;
+
+      _rayOrigin.set(bot.pos.x, originY, bot.pos.z);
+      _rayDir.set(rx, 0, rz);
+      let hit = intersectRayColliders(_rayOrigin, _rayDir, maxD, colliders, mapObj);
+      let d = hit ? hit.distance : maxD;
+
+      if (isGlb && i < 3) {
+        _rayOrigin.set(bot.pos.x, headY, bot.pos.z);
+        const headHit = intersectRayColliders(_rayOrigin, _rayDir, maxD, colliders, mapObj);
+        if (headHit && headHit.distance < d) d = headHit.distance;
+      }
+
+      if (i === 0) frontClear = d;
+      if (ang > 0) rightScore += d / maxD;
+      else if (ang < 0) leftScore += d / maxD;
+
+      if (d < maxD) {
+        const urgency = (maxD - d) / maxD;
+        if (i === 0) {
+          // Front obstacle pushes laterally toward clearer side
+          const turnSign = Math.abs(rightScore - leftScore) > 0.08
+            ? (rightScore > leftScore ? 1 : -1)
+            : (bot.strafeDir || 1);
+          avoidX += (-dirZ * turnSign) * urgency * 1.15;
+          avoidZ += (dirX * turnSign) * urgency * 1.15;
+        } else {
+          // Lateral whisker pushes away from the obstructed ray toward opposite tangent
+          const latSign = ang > 0 ? -1 : 1;
+          avoidX += (-dirZ * latSign) * urgency * 0.85;
+          avoidZ += (dirX * latSign) * urgency * 0.85;
+        }
+      }
+    }
+
+    if (frontClear < 1.65) {
+      const preferRight = rightScore > leftScore + 0.08
+        ? true
+        : (leftScore > rightScore + 0.08 ? false : (bot.strafeDir || 1) > 0);
+      const sideSign = preferRight ? 1 : -1;
+      const frontUrgency = (1.65 - frontClear) / 1.65;
+      avoidX += (-dirZ * sideSign) * frontUrgency * 0.95;
+      avoidZ += (dirX * sideSign) * frontUrgency * 0.95;
+    }
+
+    const aLen = Math.hypot(avoidX, avoidZ);
+    if (aLen > 1.35) {
+      const inv = 1.35 / aLen;
+      avoidX *= inv;
+      avoidZ *= inv;
+    }
+    bot._whiskerSteerX = avoidX;
+    bot._whiskerSteerZ = avoidZ;
+    bot._whiskerBlockedFront = frontClear < 1.35;
+    _whiskerOut.x = avoidX;
+    _whiskerOut.z = avoidZ;
+    _whiskerOut.blockedFront = bot._whiskerBlockedFront;
+    return _whiskerOut;
   }
 
   _moveAlongNavMesh(bot, dest, speed, dt, playerState = null, facePos = null, avoidPos = null) {
@@ -1119,6 +1319,7 @@ export class BotManager {
     const distTotal = Math.hypot(dxTotal, dzTotal);
     if (distTotal < 0.25) return false;
 
+    bot._unreachableDest = false;
     const navMesh = this.map?.navMesh;
     let moveTargetX = dest.x;
     let moveTargetZ = dest.z;
@@ -1128,9 +1329,9 @@ export class BotManager {
       currPoly = navMesh.getClosestPoly(bot.pos);
     }
 
-    if (navMesh && distTotal > 2.2) {
+    if (navMesh && distTotal > 1.2) {
       const goalKey = `${Math.round(dest.x * 0.5)}_${Math.round(dest.z * 0.5)}_${avoidPos ? 1 : 0}`;
-      const forceStuckRepath = bot.stuckTimer > 0.62;
+      const forceStuckRepath = bot.stuckTimer > 0.55;
       if (bot.navGoalKey !== goalKey || bot.navRepathTimer <= 0 || bot.navIdx >= bot.navPath.length || forceStuckRepath) {
         if (bot.navPolyIds?.length) {
           navMesh.addTraffic(bot.navPolyIds, -1);
@@ -1150,6 +1351,9 @@ export class BotManager {
         });
         bot.navPath = res.waypoints;
         bot.navPolyIds = res.polyIds;
+        if (res && res.reachable === false && distTotal > 3.2) {
+          bot._unreachableDest = true;
+        }
         navMesh.addTraffic(bot.navPolyIds, 1);
         bot.navIdx = 0;
         bot.navGoalKey = goalKey;
@@ -1173,7 +1377,7 @@ export class BotManager {
     }
 
     // Emergency unstuck: if wedged against a doorframe or corner for > 1.05s, nudge gently toward nearest NavMesh polygon center
-    if (bot.stuckTimer > 1.05 && currPoly) {
+    if (bot.stuckTimer > 1.05 && currPoly && Math.abs(currPoly.y - bot.pos.y) <= 1.25) {
       const pullDx = currPoly.cx - bot.pos.x;
       const pullDz = currPoly.cz - bot.pos.z;
       const pullDist = Math.hypot(pullDx, pullDz);
@@ -1183,6 +1387,7 @@ export class BotManager {
         bot.pos.z = clampToMap(bot.pos.z + (pullDz / pullDist) * pullStep, this.map.halfExtent);
         resolveHorizontalCollision(bot.pos, this.map.isGlbMap ? 0.30 : 0.42, this.map.colliders, bot.pos.y, 1.65, null, this.map);
         bot.stuckTimer = 0.25;
+        bot._wantsMoveThisTick = true;
         return true;
       }
     }
@@ -1218,22 +1423,45 @@ export class BotManager {
       speed,
       dt,
       facePos,
-      allowDrop
+      allowDrop,
+      true
     );
   }
 
   /**
-   * Moves bot toward (targetX, targetZ) with multi-whisker probing, wall sliding,
+   * Moves bot toward (targetX, targetZ) with fan-whisker steering, explicit wall-tangent sliding,
    * stairs/ramp elevation traversal, and automatic hole/pit drop guard.
    */
-  _moveToward(bot, targetX, targetZ, speed, dt, facePos = null, allowDrop = false) {
+  _moveToward(bot, targetX, targetZ, speed, dt, facePos = null, allowDrop = false, countForAntiStuck = true) {
     const dx = targetX - bot.pos.x;
     const dz = targetZ - bot.pos.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 0.15) return false;
 
-    const dirX = dx / dist;
-    const dirZ = dz / dist;
+    if (countForAntiStuck && speed > 0.4) {
+      bot._wantsMoveThisTick = true;
+    }
+
+    let dirX = dx / dist;
+    let dirZ = dz / dist;
+
+    if (bot._stuckEscapeTimer > 0 && (bot._stuckEscapeDirX !== 0 || bot._stuckEscapeDirZ !== 0)) {
+      dirX = bot._stuckEscapeDirX;
+      dirZ = bot._stuckEscapeDirZ;
+    } else if (dist > 0.45) {
+      const whisker = this._computeWhiskerSteering(bot, dirX, dirZ);
+      if (whisker.x !== 0 || whisker.z !== 0) {
+        const wWeight = whisker.blockedFront ? 0.92 : 0.65;
+        const bx = dirX + whisker.x * wWeight;
+        const bz = dirZ + whisker.z * wWeight;
+        const bLen = Math.hypot(bx, bz);
+        if (bLen > 0.05) {
+          dirX = bx / bLen;
+          dirZ = bz / bLen;
+        }
+      }
+    }
+
     const step = Math.min(dist, speed * dt);
     const prevX = bot.pos.x;
     const prevZ = bot.pos.z;
@@ -1285,7 +1513,49 @@ export class BotManager {
         }
 
         const stepFeetY = (probeY > curY && probeY - curY <= maxStepUp) ? probeY : curY;
+        const preColX = _tmpV1.x;
+        const preColZ = _tmpV1.z;
         resolveHorizontalCollision(_tmpV1, botRadius, this.map.colliders, stepFeetY, 1.65, null, this.map, 0.60, _tmpSubPrev);
+
+        const pushX = _tmpV1.x - preColX;
+        const pushZ = _tmpV1.z - preColZ;
+        const pushLen = Math.hypot(pushX, pushZ);
+        if (pushLen > 0.001) {
+          const nx = pushX / pushLen;
+          const nz = pushZ / pushLen;
+          if (i === 0) {
+            bot._lastColNormalX = nx;
+            bot._lastColNormalZ = nz;
+          }
+          // Project blocked displacement along the wall tangent so bots glide along GLB walls & corners
+          const intoWall = ax * nx + az * nz;
+          if (intoWall < -0.15) {
+            const t1x = -nz;
+            const t1z = nx;
+            const dot1 = ax * t1x + az * t1z;
+            let slideSign = dot1 >= 0 ? 1 : -1;
+            if (Math.abs(dot1) < 0.12) {
+              const wDot = bot._whiskerSteerX * t1x + bot._whiskerSteerZ * t1z;
+              slideSign = Math.abs(wDot) > 0.05 ? (wDot >= 0 ? 1 : -1) : side;
+            }
+            const tx = t1x * slideSign;
+            const tz = t1z * slideSign;
+            const slideDist = subStepDist * 0.92;
+            const slideCandX = curX + tx * slideDist;
+            const slideCandZ = curZ + tz * slideDist;
+            const slideProbeY = getY(slideCandX, slideCandZ, curY);
+            if (slideProbeY >= minValidY && slideProbeY - curY <= maxStepUp && (allowDrop || curY - slideProbeY <= 1.50)) {
+              const origMovedSq = (_tmpV1.x - curX) ** 2 + (_tmpV1.z - curZ) ** 2;
+              _tmpTestSpot.set(slideCandX, slideProbeY > curY ? slideProbeY : curY, slideCandZ);
+              resolveHorizontalCollision(_tmpTestSpot, botRadius, this.map.colliders, _tmpTestSpot.y, 1.65, null, this.map, 0.60, _tmpSubPrev);
+              const slideMovedSq = (_tmpTestSpot.x - curX) ** 2 + (_tmpTestSpot.z - curZ) ** 2;
+              if (slideMovedSq > origMovedSq * 1.15 && slideMovedSq > 0.0001) {
+                _tmpV1.x = _tmpTestSpot.x;
+                _tmpV1.z = _tmpTestSpot.z;
+              }
+            }
+          }
+        }
 
         const postY = getY(_tmpV1.x, _tmpV1.z, curY);
         if (postY < minValidY || postY - curY > maxStepUp) {
@@ -1342,20 +1612,201 @@ export class BotManager {
 
     if (totalMoved < step * 0.30) {
       bot.stuckTimer += dt;
-      if (bot.stuckTimer > 0.35 && bot.unstuckFlipCooldown <= 0) {
-        bot.strafeDir *= -1;
-        bot.unstuckFlipCooldown = 0.45;
-      }
     } else {
       bot.stuckTimer = Math.max(0, bot.stuckTimer - dt * 1.8);
     }
 
     if (facePos) {
       bot.targetYaw = Math.atan2(-(facePos.x - bot.pos.x), -(facePos.z - bot.pos.z));
+    } else if (totalMoved > 0.01) {
+      const moveHeadingX = (bot.pos.x - prevX) / totalMoved;
+      const moveHeadingZ = (bot.pos.z - prevZ) / totalMoved;
+      bot.targetYaw = Math.atan2(-moveHeadingX, -moveHeadingZ);
     } else {
       bot.targetYaw = Math.atan2(-chosenDirX, -chosenDirZ);
     }
     return true;
+  }
+
+  _performAntiStuckEscape(bot, nowSec, gameMode) {
+    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+    const botRadius = this.map?.isGlbMap ? 0.32 : 0.42;
+
+    // Step back slightly along the collision normal if we hit a wall/corner
+    if (bot._lastColNormalX !== 0 || bot._lastColNormalZ !== 0) {
+      _tmpTestSpot.set(
+        clampToMap(bot.pos.x + bot._lastColNormalX * 0.42, this.map.halfExtent),
+        bot.pos.y,
+        clampToMap(bot.pos.z + bot._lastColNormalZ * 0.42, this.map.halfExtent)
+      );
+      resolveHorizontalCollision(_tmpTestSpot, botRadius, this.map.colliders, bot.pos.y, 1.65, null, this.map);
+      const backY = getY(_tmpTestSpot.x, _tmpTestSpot.z, bot.pos.y);
+      if (Math.abs(backY - bot.pos.y) <= 0.72 && (!this.map.isActorBlockedAt || !this.map.isActorBlockedAt(_tmpTestSpot.x, backY, _tmpTestSpot.z, botRadius, 1.62, 0.62))) {
+        bot.pos.x = _tmpTestSpot.x;
+        bot.pos.y = backY;
+        bot.pos.z = _tmpTestSpot.z;
+      }
+    }
+
+    if (bot._stuckCycleCount >= 2 && bot.unstuckFlipCooldown <= 0) {
+      bot.strafeDir *= -1;
+      bot.unstuckFlipCooldown = 1.35;
+    }
+
+    // Rotate movement heading away from current forward/wall normal
+    const baseYaw = bot.group.rotation.y || 0;
+    const fwdX = Math.sin(-baseYaw);
+    const fwdZ = -Math.cos(baseYaw);
+    const rotAng = (bot.strafeDir || 1) * 1.83; // ~105 deg turn
+    const cosR = Math.cos(rotAng);
+    const sinR = Math.sin(rotAng);
+    bot._stuckEscapeDirX = fwdX * cosR - fwdZ * sinR;
+    bot._stuckEscapeDirZ = fwdX * sinR + fwdZ * cosR;
+    bot._stuckEscapeTimer = 0.78;
+    bot._whiskerCooldown = 0;
+
+    if (bot.aiState === 'TAKE_COVER' || bot.aiState === 'PEEK_FIRE') {
+      bot.lastCoverObs = bot.coverSpot;
+      bot.coverSpot = null;
+      bot.peekSpot = null;
+      bot.coverMode = 'NONE';
+      bot.aiState = 'ADVANCE';
+    }
+
+    if (bot.sweepZoneKey) {
+      bot._blockedZoneKey = bot.sweepZoneKey;
+    }
+    bot.navGoalKey = '';
+    bot.navRepathTimer = 0;
+    if (bot.route && bot.routeIdx < bot.route.length && bot._stuckCycleCount >= 2) {
+      bot.routeIdx++;
+    } else if (!bot._isPrimaryDefuser) {
+      bot.sweepTarget = null;
+      this._pickNextSweepTarget(bot, nowSec, gameMode);
+    }
+  }
+
+  _relocateStuckBot(bot, nowSec, gameMode) {
+    const mapObj = this.map;
+    const getY = mapObj.getGroundHeightAt || mapObj.getGroundHeight;
+    const radius = mapObj.isGlbMap ? 0.36 : 0.44;
+    let foundX = null;
+    let foundY = bot.pos.y;
+    let foundZ = null;
+    let bestScore = Infinity;
+
+    const consider = (cx, cy, cz, bonus = 0) => {
+      if (!Number.isFinite(cx) || !Number.isFinite(cz)) return;
+      const dist = Math.hypot(cx - bot.pos.x, cz - bot.pos.z);
+      if (dist < 2.8 || dist > 26.0) return;
+      if (!this._isPointNavigable(cx, bot.pos.y, cz, radius, 1.8)) return;
+      const gy = getY(cx, cz, Number.isFinite(cy) ? cy : bot.pos.y);
+      const score = dist + Math.abs(gy - bot.pos.y) * 2.5 + bonus;
+      if (score < bestScore) {
+        bestScore = score;
+        foundX = cx;
+        foundY = gy;
+        foundZ = cz;
+      }
+    };
+
+    const polys = mapObj.navMesh?.polygons;
+    if (polys && polys.length) {
+      const stride = Math.max(1, Math.floor(polys.length / 64));
+      for (let i = 0; i < polys.length; i += stride) {
+        const p = polys[i];
+        if (!p.neighbors || p.neighbors.length === 0) continue;
+        consider(p.cx, p.y, p.cz, p.isDoorway ? 3.5 : 0);
+      }
+    }
+
+    if (foundX === null && mapObj.navMesh?.tacticalZones) {
+      const zones = mapObj.navMesh.tacticalZones;
+      for (let i = 0; i < zones.length; i++) {
+        consider(zones[i].x, zones[i].y, zones[i].z);
+      }
+    }
+
+    if (foundX === null && mapObj.wpMap) {
+      const wps = Object.values(mapObj.wpMap);
+      for (let i = 0; i < wps.length; i++) {
+        consider(wps[i].x, wps[i].y ?? bot.pos.y, wps[i].z);
+      }
+    }
+
+    if (foundX === null && mapObj.spawns?.[bot.team]?.length) {
+      const spawns = mapObj.spawns[bot.team];
+      const sp = spawns[bot.slotIndex % spawns.length];
+      if (sp) {
+        foundX = sp.x;
+        foundY = sp.y ?? getY(sp.x, sp.z, 4.0);
+        foundZ = sp.z;
+      }
+    }
+
+    if (foundX !== null) {
+      bot.pos.set(foundX, foundY, foundZ);
+      bot.lastPos.copy(bot.pos);
+    }
+
+    bot._stuckWindowTimer = 0;
+    bot._stuckAnchorX = bot.pos.x;
+    bot._stuckAnchorZ = bot.pos.z;
+    bot._stuckCycleCount = 0;
+    bot._stuckTotalTime = 0;
+    bot._stuckEscapeTimer = 0;
+    bot._stuckEscapeDirX = 0;
+    bot._stuckEscapeDirZ = 0;
+    bot._lastColNormalX = 0;
+    bot._lastColNormalZ = 0;
+    bot.stuckTimer = 0;
+    bot.coverSpot = null;
+    bot.peekSpot = null;
+    bot.coverMode = 'NONE';
+    bot.aiState = 'ADVANCE';
+    bot._unreachableDest = false;
+    this._clearBotNavTraffic(bot);
+    bot.navRepathTimer = 0;
+    if (bot.sweepZoneKey) bot._blockedZoneKey = bot.sweepZoneKey;
+    bot.sweepTarget = null;
+    if (!bot._isPrimaryDefuser) {
+      this._pickNextSweepTarget(bot, nowSec, gameMode);
+    }
+  }
+
+  _updateBotAntiStuck(bot, dt, nowSec, gameMode) {
+    if (!bot._wantsMoveThisTick) {
+      bot._stuckWindowTimer = 0;
+      bot._stuckAnchorX = bot.pos.x;
+      bot._stuckAnchorZ = bot.pos.z;
+      bot._stuckTotalTime = Math.max(0, (bot._stuckTotalTime || 0) - dt * 1.5);
+      if (bot._stuckTotalTime === 0) bot._stuckCycleCount = 0;
+      return;
+    }
+
+    bot._stuckWindowTimer = (bot._stuckWindowTimer || 0) + dt;
+    if (bot._stuckWindowTimer < 0.75) return;
+
+    const netMoved = Math.hypot(bot.pos.x - bot._stuckAnchorX, bot.pos.z - bot._stuckAnchorZ);
+    bot._stuckAnchorX = bot.pos.x;
+    bot._stuckAnchorZ = bot.pos.z;
+    bot._stuckWindowTimer = 0;
+
+    if (netMoved < 0.85) {
+      bot._stuckCycleCount = (bot._stuckCycleCount || 0) + 1;
+      bot._stuckTotalTime = (bot._stuckTotalTime || 0) + 0.75;
+      bot.stuckTimer = Math.max(bot.stuckTimer || 0, 0.75);
+
+      if (bot._stuckTotalTime >= 2.4 || bot._stuckCycleCount >= 4) {
+        this._relocateStuckBot(bot, nowSec, gameMode);
+      } else {
+        this._performAntiStuckEscape(bot, nowSec, gameMode);
+      }
+    } else {
+      bot._stuckCycleCount = 0;
+      bot._stuckTotalTime = Math.max(0, (bot._stuckTotalTime || 0) - 0.75);
+      bot._blockedZoneKey = '';
+    }
   }
 
   _tryThrowGrenade(bot, nowSec, playerState) {
@@ -1486,6 +1937,466 @@ export class BotManager {
     onBotFire(bot, eye, dir, weapon, tune.aimJitter);
   }
 
+  _stepBotTick(bot, bi, dt, nowSec, {
+    c4Planted,
+    isDefuseMode,
+    primaryDefuserId,
+    gameMode,
+    playerState,
+    onBotFire,
+    onBotPlantC4,
+    onBotDefuseC4,
+  }) {
+    bot._isPrimaryDefuser = !!(isDefuseMode && c4Planted && bot.team === 'CT' && bot.id === primaryDefuserId);
+    if (isDefuseMode && c4Planted && !bot._c4Alerted) {
+      bot._c4Alerted = true;
+      bot.aiState = 'ADVANCE';
+      bot.coverSpot = null;
+      bot.peekSpot = null;
+      bot.sweepTarget = null;
+      bot.navGoalKey = '';
+      bot.navRepathTimer = 0;
+      bot.defuseProgress = 0;
+    } else if (!c4Planted) {
+      bot._c4Alerted = false;
+      bot.defuseProgress = 0;
+    }
+
+    const tune = DIFFICULTY_TUNING[bot.difficulty] || DIFFICULTY_TUNING.normal;
+    const weapon = WEAPONS[bot.weaponId] || WEAPONS.akr;
+    bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
+    bot.burstCooldown = Math.max(0, bot.burstCooldown - dt);
+    bot.recoilVis = Math.max(0, bot.recoilVis - dt * 5.5);
+    bot.coverScanCooldown = Math.max(0, bot.coverScanCooldown - dt);
+    bot.coverEvalCooldown = Math.max(0, bot.coverEvalCooldown - dt);
+    bot.navRepathTimer = Math.max(0, (bot.navRepathTimer || 0) - dt);
+    bot.nadeCooldown = Math.max(0, bot.nadeCooldown - dt);
+    bot.unstuckFlipCooldown = Math.max(0, (bot.unstuckFlipCooldown || 0) - dt);
+    bot._stuckEscapeTimer = Math.max(0, (bot._stuckEscapeTimer || 0) - dt);
+    bot._whiskerCooldown = Math.max(0, (bot._whiskerCooldown || 0) - dt);
+    bot.sweepTimer = Math.max(0, (bot.sweepTimer || 0) - dt);
+    bot.scanPhase += dt * 1.8;
+
+    if (bot.reloadTimer > 0) {
+      bot.reloadTimer -= dt;
+      if (bot.reloadTimer <= 0) {
+        bot.ammoClip = weapon.clipSize || 30;
+      }
+    }
+
+    const yawDiff = normalizeAngleDiff((bot.targetYaw ?? bot.group.rotation.y) - bot.group.rotation.y);
+    bot.group.rotation.y += yawDiff * Math.min(1, dt * 13);
+
+    // Pose update throttle for far-away bots (> 28m) to boost Android FPS
+    const distPlayerSq = playerState?.pos
+      ? (bot.pos.x - playerState.pos.x) ** 2 + (bot.pos.z - playerState.pos.z) ** 2
+      : 0;
+    const shouldPoseThisFrame = distPlayerSq < 784 || ((this._frameCounter + bi) & 1) === 0;
+
+    _tmpEye.set(bot.pos.x, bot.pos.y + 1.56, bot.pos.z);
+    const { target, targetInfo, targetDist } = this._selectBestTarget(bot, _tmpEye, playerState, dt);
+
+    if (target && targetInfo) {
+      bot.lastSpottedTime = nowSec;
+      bot.lastThreatTime = nowSec;
+      if (!bot.threatPos) bot.threatPos = new THREE.Vector3();
+      bot.threatPos.set(targetInfo.x, targetInfo.chestY, targetInfo.z);
+
+      const intel = this.teamIntel[bot.team];
+      if (intel) {
+        if (!intel.threatPos) intel.threatPos = new THREE.Vector3();
+        intel.threatPos.copy(bot.threatPos);
+        intel.threatTime = nowSec;
+      }
+    } else if (bot.sweepTarget && Math.hypot(bot.sweepTarget.x - bot.pos.x, bot.sweepTarget.z - bot.pos.z) < 4.0) {
+      // Mark swept zone as clear for 14s so squad routes onward to other parts of the map
+      const intel = this.teamIntel[bot.team];
+      if (intel && bot.sweepZoneKey) {
+        intel.clearedZones.set(bot.sweepZoneKey, nowSec + 14.0);
+      }
+      bot.sweepTarget = null;
+    }
+
+    // Urgent C4 Defusal commitment
+    if (bot._isPrimaryDefuser && c4Planted) {
+      const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+      const urgentTime = c4Planted.timer < 12.5;
+      if (distToBomb < 2.85 && (!target || urgentTime || targetDist > 7.5)) {
+        bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
+        bot.defuseProgress += dt;
+        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+        if (bot.defuseProgress >= 6.5) {
+          onBotDefuseC4(bot);
+        }
+        return;
+      }
+      if (distToBomb >= 2.85) {
+        bot.defuseProgress = Math.max(0, bot.defuseProgress - dt * 0.5);
+      }
+    }
+
+    // Auto-reload & sprint for cover if clip empty
+    if (weapon.slot !== 3 && bot.ammoClip <= 0 && bot.reloadTimer <= 0) {
+      bot.reloadTimer = Math.max(1.35, weapon.reloadTime || 2.1);
+      if (!bot._isPrimaryDefuser) {
+        const sp = this._findBestCoverSpot(bot, bot.threatPos);
+        if (sp) {
+          bot.coverSpot = sp;
+          bot.peekSpot = null;
+          bot.aiState = 'TAKE_COVER';
+          bot.coverHoldTimer = bot.reloadTimer + 0.15;
+        }
+      }
+    }
+
+    // STATE 1: MOVING TO COVER ('TAKE_COVER')
+    if (bot.aiState === 'TAKE_COVER' && bot.coverSpot) {
+      const cdx = bot.coverSpot.x - bot.pos.x;
+      const cdz = bot.coverSpot.z - bot.pos.z;
+      const cdist = Math.hypot(cdx, cdz);
+      if (cdist > 0.75 && bot.stuckTimer < 1.15) {
+        const speed = weapon.moveSpeed * 0.94 * tune.speedMult;
+        this._moveAlongNavMesh(bot, bot.coverSpot, speed, dt, playerState, null, bot.threatPos);
+        bot.walkPhase += dt * 11;
+        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: false, recoil: bot.recoilVis });
+        if (target && targetDist < 12 && bot.fireCooldown <= 0 && bot.reloadTimer <= 0 && bot.reactionTimer >= tune.reaction) {
+          this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
+        }
+        return;
+      } else if (bot.stuckTimer >= 1.15 || bot._unreachableDest) {
+        bot.lastCoverObs = bot.coverSpot;
+        bot.coverSpot = null;
+        bot.aiState = 'ADVANCE';
+        bot.stuckTimer = 0;
+        bot._unreachableDest = false;
+      } else {
+        bot.aiState = 'HOLD_COVER';
+        bot.coverHoldTimer = Math.max(bot.coverHoldTimer, 0.42 + Math.random() * 0.42);
+        bot.lastCoverObs = bot.coverSpot;
+        return;
+      }
+    }
+
+    // STATE 2: HOLDING COVER ('HOLD_COVER')
+    if (bot.aiState === 'HOLD_COVER') {
+      if (bot.threatPos) {
+        bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
+      }
+      bot.coverHoldTimer -= dt;
+      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: true, recoil: 0 });
+
+      if (target && targetDist < 9.5 && bot.reloadTimer <= 0) {
+        bot.aiState = 'ADVANCE';
+        bot.coverSpot = null;
+      } else if (bot.reloadTimer <= 0 && bot.coverHoldTimer <= 0) {
+        if (!target && bot.threatPos && this._tryThrowGrenade(bot, nowSec, playerState)) {
+          bot.coverHoldTimer = 0.55;
+          return;
+        }
+
+        if (bot.threatPos && (nowSec - bot.lastThreatTime < 6.5) && bot.coverSpot) {
+          const peek = (bot.peekSpot && bot.coverMode === 'CORNER_PEEK')
+            ? bot.peekSpot
+            : this._computePeekPosition(bot, bot.coverSpot, bot.threatPos);
+          if (peek) {
+            bot.peekSpot = peek;
+            bot.aiState = 'PEEK_FIRE';
+            bot.peekTimer = 0.85 + (bot.difficulty === 'hard' ? 0.35 : 0.15);
+            bot.burstCount = 0;
+            bot.burstCooldown = 0;
+            bot.reactionTimer = tune.reaction * 0.45;
+            return;
+          }
+        }
+        bot.coverSpot = null;
+        bot.coverMode = 'NONE';
+        bot.aiState = 'ADVANCE';
+      }
+      return;
+    }
+
+    // STATE 3: PEEKING FROM COVER ('PEEK_FIRE')
+    if (bot.aiState === 'PEEK_FIRE' && bot.peekSpot) {
+      bot.peekTimer -= dt;
+      const pdx = bot.peekSpot.x - bot.pos.x;
+      const pdz = bot.peekSpot.z - bot.pos.z;
+      const pdist = Math.hypot(pdx, pdz);
+
+      if (!bot.peekSpot.isStandPeek && pdist > 0.45 && bot.stuckTimer < 0.75) {
+        const speed = weapon.moveSpeed * 0.88 * tune.speedMult;
+        this._moveToward(bot, bot.peekSpot.x, bot.peekSpot.z, speed, dt, bot.threatPos, false, true);
+        bot.walkPhase += dt * 9;
+      } else {
+        bot.walkPhase = 0;
+        if (bot.threatPos) {
+          bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
+        }
+      }
+      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: true, recoil: bot.recoilVis });
+
+      if (target && targetInfo) {
+        bot.reactionTimer += dt;
+        const shotgunOutOfRange = weapon.id === 'sm1014' && targetDist > 14.5;
+        if (!shotgunOutOfRange && bot.reactionTimer >= tune.reaction && bot.fireCooldown <= 0 && bot.burstCooldown <= 0 && bot.reloadTimer <= 0) {
+          this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
+        }
+      }
+
+      if (bot.peekTimer <= 0 || bot.hp < 42 || bot.reloadTimer > 0 || (bot.burstCooldown > 0 && bot.coverSpot)) {
+        if (bot.coverSpot) {
+          bot.aiState = bot.peekSpot.isStandPeek ? 'HOLD_COVER' : 'TAKE_COVER';
+          bot.coverHoldTimer = 0.45 + Math.random() * 0.40;
+          bot.strafeDir *= -1;
+        } else {
+          bot.aiState = 'ADVANCE';
+          bot.coverMode = 'NONE';
+        }
+        bot.peekSpot = null;
+      }
+      return;
+    }
+
+    // STATE 4: ENEMY SPOTTED -> COVER OR COUNTER-STRAFE ENGAGEMENT
+    if (target && targetInfo) {
+      bot.targetYaw = Math.atan2(-(targetInfo.x - bot.pos.x), -(targetInfo.z - bot.pos.z));
+
+      if (this.evaluateCoverState(bot, target, targetInfo, targetDist, weapon, tune)) {
+        return;
+      }
+
+      bot.strafeTimer -= dt;
+      if (bot.strafeTimer <= 0) {
+        bot.strafeTimer = 0.55 + Math.random() * 0.85;
+        bot.strafeDir *= -1;
+      }
+
+      const isShotgun = weapon.id === 'sm1014';
+      const isSniper = weapon.id === 'awm';
+      const isKnife = weapon.slot === 3;
+
+      if (isKnife || (isShotgun && targetDist > 8.5)) {
+        const chaseSpeed = weapon.moveSpeed * 0.96 * tune.speedMult;
+        if (targetDist > 4.5 || bot.stuckTimer > 0.25) {
+          this._moveAlongNavMesh(bot, targetInfo, chaseSpeed, dt, playerState, targetInfo, null);
+        } else {
+          this._moveToward(bot, targetInfo.x, targetInfo.z, chaseSpeed, dt, targetInfo, false, true);
+        }
+        bot.walkPhase += dt * 11;
+        if (isKnife && targetDist <= (weapon.range || 2.65) && bot.fireCooldown <= 0) {
+          bot.fireCooldown = weapon.fireRate * tune.fireMult;
+          bot.recoilVis = 1.0;
+          _tmpV1.set(targetInfo.x - _tmpEye.x, targetInfo.chestY - _tmpEye.y, targetInfo.z - _tmpEye.z).normalize();
+          onBotFire(bot, _tmpEye, _tmpV1, weapon, 0.02);
+        }
+      } else {
+        const firingNow = bot.burstCooldown <= 0 && bot.reactionTimer >= tune.reaction;
+        const strafeSpeed = isSniper && firingNow ? 0.15 : (firingNow ? 1.15 : (targetDist > 14 ? 2.8 : 1.9));
+        const rx = Math.cos(bot.group.rotation.y);
+        const rz = -Math.sin(bot.group.rotation.y);
+        const goalX = bot.pos.x + rx * bot.strafeDir * strafeSpeed * 0.4;
+        const goalZ = bot.pos.z + rz * bot.strafeDir * strafeSpeed * 0.4;
+        this._moveToward(bot, goalX, goalZ, strafeSpeed * tune.speedMult, dt, targetInfo, false, strafeSpeed > 1.35);
+        bot.walkPhase += dt * (strafeSpeed * 3.0);
+      }
+
+      const crouching = (bot.hp < 44 && targetDist > 8) || (isSniper && bot.burstCooldown <= 0);
+      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching, aiming: true, recoil: bot.recoilVis });
+
+      bot.reactionTimer += dt;
+      const shotgunOutOfRange = isShotgun && targetDist > 14.5;
+      if (!isKnife && !shotgunOutOfRange && bot.reactionTimer >= tune.reaction && bot.fireCooldown <= 0 && bot.burstCooldown <= 0 && bot.reloadTimer <= 0) {
+        this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
+      }
+      return;
+    }
+
+    bot.wasPlayerDetected = false;
+    bot.reactionTimer = Math.max(0, bot.reactionTimer - dt * 2.5);
+
+    if (bot.threatPos && (nowSec - bot.lastThreatTime < 3.6)) {
+      if (this._tryThrowGrenade(bot, nowSec, playerState)) {
+        return;
+      }
+    }
+
+    // STATE 5: OBJECTIVE + WHOLE-MAP ROUTE-BY-ROUTE ENEMY HUNTING
+    let dest = null;
+    if (isDefuseMode) {
+      if (bot.team === 'CT' && c4Planted) {
+        const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+        if (bot._isPrimaryDefuser) {
+          dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
+          if (distToBomb < 2.85) {
+            bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
+            bot.defuseProgress += dt;
+            if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+            if (bot.defuseProgress >= 6.5) {
+              onBotDefuseC4(bot);
+            }
+            return;
+          }
+        } else {
+          const escortAng = ((bot.slotIndex * 1.45) + 0.6) % (Math.PI * 2);
+          const gx = clampToMap(c4Planted.pos.x + Math.cos(escortAng) * 6.5, this.map.halfExtent);
+          const gz = clampToMap(c4Planted.pos.z + Math.sin(escortAng) * 6.5, this.map.halfExtent);
+          const guardPos = this._isPointNavigable(gx, c4Planted.pos.y, gz, 0.36, 1.4)
+            ? { x: gx, z: gz }
+            : { x: c4Planted.pos.x, z: c4Planted.pos.z };
+          if (distToBomb > 9.5) {
+            dest = guardPos;
+          } else {
+            const escortCover = this._findBestCoverSpot(bot, null, c4Planted.pos);
+            dest = (escortCover && Math.hypot(escortCover.x - c4Planted.pos.x, escortCover.z - c4Planted.pos.z) < 11.5)
+              ? escortCover
+              : guardPos;
+          }
+        }
+      } else if (bot.team === 'T' && c4Planted) {
+        const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+        let defusingCt = null;
+        if (playerState.alive && playerState.team === 'CT' && Math.hypot(playerState.pos.x - c4Planted.pos.x, playerState.pos.z - c4Planted.pos.z) < 9.0) {
+          defusingCt = playerState.pos;
+        } else {
+          for (const ct of this.bots) {
+            if (!ct.alive || ct.team !== 'CT') continue;
+            if (Math.hypot(ct.pos.x - c4Planted.pos.x, ct.pos.z - c4Planted.pos.z) < 9.0) {
+              defusingCt = ct.pos;
+              break;
+            }
+          }
+        }
+        if (defusingCt) {
+          dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
+        } else if (distToBomb > 11.5) {
+          const ang = (bot.slotIndex * 1.35) % (Math.PI * 2);
+          const gx = clampToMap(c4Planted.pos.x + Math.cos(ang) * 6.8, this.map.halfExtent);
+          const gz = clampToMap(c4Planted.pos.z + Math.sin(ang) * 6.8, this.map.halfExtent);
+          dest = this._isPointNavigable(gx, c4Planted.pos.y, gz, 0.36, 1.4)
+            ? { x: gx, z: gz }
+            : { x: c4Planted.pos.x, z: c4Planted.pos.z };
+        } else {
+          const defCover = this._findBestCoverSpot(bot, { x: 0, z: -36 }, c4Planted.pos);
+          if (defCover && Math.hypot(defCover.x - c4Planted.pos.x, defCover.z - c4Planted.pos.z) < 11.0) {
+            bot.coverSpot = defCover;
+            bot.aiState = 'TAKE_COVER';
+            bot.coverHoldTimer = 1.6;
+            if (!bot.threatPos) bot.threatPos = new THREE.Vector3();
+            bot.threatPos.set(c4Planted.pos.x, c4Planted.pos.y + 1.2, c4Planted.pos.z);
+            bot.lastThreatTime = nowSec;
+            return;
+          } else {
+            bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z)) + Math.sin(bot.scanPhase) * 0.45;
+            if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: false, aiming: true, recoil: 0 });
+            return;
+          }
+        }
+      } else if (bot.team === 'T' && bot.hasC4 && !c4Planted) {
+        const site = this.map.sites[bot.assignedSite];
+        const distToSite = Math.hypot(bot.pos.x - site.x, bot.pos.z - site.z);
+        if (distToSite < site.radius * 0.82) {
+          bot.plantProgress += dt;
+          if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+          if (bot.plantProgress >= 3.2) {
+            bot.hasC4 = false;
+            onBotPlantC4(bot, site, bot.pos);
+          }
+          return;
+        }
+        dest = { x: site.x, z: site.z };
+      }
+    }
+
+    if (!dest) {
+      // First traverse initial tactical route waypoints, then switch into dynamic whole-map route-by-route hunting
+      if (bot.route && bot.routeIdx < bot.route.length) {
+        const wpId = bot.route[bot.routeIdx];
+        const wp = this.map.wpMap[wpId];
+        if (wp) {
+          const toWpX = wp.x - bot.pos.x;
+          const toWpZ = wp.z - bot.pos.z;
+          const toWpLen = Math.hypot(toWpX, toWpZ) || 1;
+          const perpX = -toWpZ / toWpLen;
+          const perpZ = toWpX / toWpLen;
+          const latScale = Math.min(1.0, toWpLen / 12.0);
+          const jx = clampToMap(wp.x + perpX * bot.laneJitter * latScale, this.map.halfExtent);
+          const jz = clampToMap(wp.z + perpZ * bot.laneJitter * latScale, this.map.halfExtent);
+          const refY = wp.y ?? bot.pos.y;
+          if (!this.map.isGlbMap || this._isPointNavigable(jx, refY, jz, 0.36, 1.45)) {
+            dest = { x: jx, z: jz };
+          } else {
+            const hx = clampToMap(wp.x + perpX * bot.laneJitter * latScale * 0.35, this.map.halfExtent);
+            const hz = clampToMap(wp.z + perpZ * bot.laneJitter * latScale * 0.35, this.map.halfExtent);
+            dest = this._isPointNavigable(hx, refY, hz, 0.36, 1.45)
+              ? { x: hx, z: hz }
+              : { x: wp.x, z: wp.z };
+          }
+
+          if (Math.hypot(bot.pos.x - wp.x, bot.pos.z - wp.z) < 4.0 || bot.stuckTimer > 1.25 || bot._unreachableDest) {
+            bot.stuckTimer = 0;
+            bot._unreachableDest = false;
+            bot.routeIdx++;
+            bot.sweepTarget = null;
+          }
+        } else {
+          bot.routeIdx++;
+        }
+      }
+
+      // Initial route finished (or fresh team intel available) -> sweep routes across the whole map!
+      if (!dest) {
+        if (!bot.sweepTarget || bot.sweepTimer <= 0 || bot.stuckTimer > 1.20 || bot._unreachableDest) {
+          if (bot._unreachableDest && bot.sweepZoneKey) {
+            bot._blockedZoneKey = bot.sweepZoneKey;
+          }
+          bot.stuckTimer = 0;
+          bot._unreachableDest = false;
+          this._pickNextSweepTarget(bot, nowSec, gameMode);
+        }
+        dest = bot.sweepTarget;
+      }
+    }
+
+    if (dest && !bot._isPrimaryDefuser && bot.coverScanCooldown <= 0 && (nowSec - bot.lastThreatTime < 9.0 || Math.abs(bot.pos.z) < 34)) {
+      bot.coverScanCooldown = 3.2 + Math.random() * 1.8;
+      if (Math.random() < tune.coverChance * 0.42) {
+        const hop = this._findBestCoverSpot(bot, bot.threatPos, dest);
+        if (hop) {
+          const hopDist = Math.hypot(hop.x - bot.pos.x, hop.z - bot.pos.z);
+          const destDistNow = Math.hypot(dest.x - bot.pos.x, dest.z - bot.pos.z);
+          const destDistHop = Math.hypot(dest.x - hop.x, dest.z - hop.z);
+          if (hopDist >= 3.5 && hopDist <= 14.0 && destDistHop < destDistNow + 2.0) {
+            bot.coverSpot = hop;
+            bot.aiState = 'TAKE_COVER';
+            bot.coverHoldTimer = 0.45 + Math.random() * 0.45;
+            return;
+          }
+        }
+      }
+    }
+
+    if (dest) {
+      const dist = Math.hypot(dest.x - bot.pos.x, dest.z - bot.pos.z);
+      if (dist > 0.75) {
+        const speedMultUrgency = bot._isPrimaryDefuser ? 0.98 : 0.88;
+        const speed = weapon.moveSpeed * speedMultUrgency * tune.speedMult;
+        const lookTarget = (bot.threatPos && nowSec - bot.lastThreatTime < 4.0) ? bot.threatPos : null;
+        const avoidThreat = (bot.threatPos && nowSec - bot.lastThreatTime < 7.0 && bot.role === 'flank' && !bot._isPrimaryDefuser) ? bot.threatPos : null;
+        this._moveAlongNavMesh(bot, dest, speed, dt, playerState, lookTarget, avoidThreat);
+        if (!lookTarget) {
+          bot.targetYaw += Math.sin(bot.scanPhase) * 0.16;
+        }
+        bot.walkPhase += dt * 10;
+        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: !!lookTarget, recoil: 0 });
+      } else if (bot.sweepTarget) {
+        const intel = this.teamIntel[bot.team];
+        if (intel && bot.sweepZoneKey) {
+          intel.clearedZones.set(bot.sweepZoneKey, nowSec + 14.0);
+        }
+        bot.sweepTarget = null;
+      }
+    }
+  }
+
   update(dt, { roundPhase, gameMode, playerState, onBotFire, onBotPlantC4, onBotDefuseC4 }) {
     if (roundPhase === 'BUY' || roundPhase === 'ROUND_END' || roundPhase === 'MATCH_END') return;
 
@@ -1530,434 +2441,23 @@ export class BotManager {
 
       if (bot.flashTimer > 0) {
         bot.flashTimer -= dt;
+        bot._wantsMoveThisTick = false;
+        this._updateBotAntiStuck(bot, dt, nowSec, gameMode);
         continue;
       }
 
-      bot._isPrimaryDefuser = !!(isDefuseMode && c4Planted && bot.team === 'CT' && bot.id === primaryDefuserId);
-      if (isDefuseMode && c4Planted && !bot._c4Alerted) {
-        bot._c4Alerted = true;
-        bot.aiState = 'ADVANCE';
-        bot.coverSpot = null;
-        bot.peekSpot = null;
-        bot.sweepTarget = null;
-        bot.navGoalKey = '';
-        bot.navRepathTimer = 0;
-        bot.defuseProgress = 0;
-      } else if (!c4Planted) {
-        bot._c4Alerted = false;
-        bot.defuseProgress = 0;
-      }
-
-      const tune = DIFFICULTY_TUNING[bot.difficulty] || DIFFICULTY_TUNING.normal;
-      const weapon = WEAPONS[bot.weaponId] || WEAPONS.akr;
-      bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
-      bot.burstCooldown = Math.max(0, bot.burstCooldown - dt);
-      bot.recoilVis = Math.max(0, bot.recoilVis - dt * 5.5);
-      bot.coverScanCooldown = Math.max(0, bot.coverScanCooldown - dt);
-      bot.coverEvalCooldown = Math.max(0, bot.coverEvalCooldown - dt);
-      bot.navRepathTimer = Math.max(0, (bot.navRepathTimer || 0) - dt);
-      bot.nadeCooldown = Math.max(0, bot.nadeCooldown - dt);
-      bot.unstuckFlipCooldown = Math.max(0, (bot.unstuckFlipCooldown || 0) - dt);
-      bot.sweepTimer = Math.max(0, (bot.sweepTimer || 0) - dt);
-      bot.scanPhase += dt * 1.8;
-
-      if (bot.reloadTimer > 0) {
-        bot.reloadTimer -= dt;
-        if (bot.reloadTimer <= 0) {
-          bot.ammoClip = weapon.clipSize || 30;
-        }
-      }
-
-      const yawDiff = normalizeAngleDiff((bot.targetYaw ?? bot.group.rotation.y) - bot.group.rotation.y);
-      bot.group.rotation.y += yawDiff * Math.min(1, dt * 13);
-
-      // Pose update throttle for far-away bots (> 28m) to boost Android FPS
-      const distPlayerSq = playerState?.pos
-        ? (bot.pos.x - playerState.pos.x) ** 2 + (bot.pos.z - playerState.pos.z) ** 2
-        : 0;
-      const shouldPoseThisFrame = distPlayerSq < 784 || ((this._frameCounter + bi) & 1) === 0;
-
-      _tmpEye.set(bot.pos.x, bot.pos.y + 1.56, bot.pos.z);
-      const { target, targetInfo, targetDist } = this._selectBestTarget(bot, _tmpEye, playerState, dt);
-
-      if (target && targetInfo) {
-        bot.lastSpottedTime = nowSec;
-        bot.lastThreatTime = nowSec;
-        if (!bot.threatPos) bot.threatPos = new THREE.Vector3();
-        bot.threatPos.set(targetInfo.x, targetInfo.chestY, targetInfo.z);
-
-        const intel = this.teamIntel[bot.team];
-        if (intel) {
-          if (!intel.threatPos) intel.threatPos = new THREE.Vector3();
-          intel.threatPos.copy(bot.threatPos);
-          intel.threatTime = nowSec;
-        }
-      } else if (bot.sweepTarget && Math.hypot(bot.sweepTarget.x - bot.pos.x, bot.sweepTarget.z - bot.pos.z) < 4.0) {
-        // Mark swept zone as clear for 14s so squad routes onward to other parts of the map
-        const intel = this.teamIntel[bot.team];
-        if (intel && bot.sweepZoneKey) {
-          intel.clearedZones.set(bot.sweepZoneKey, nowSec + 14.0);
-        }
-        bot.sweepTarget = null;
-      }
-
-      // Urgent C4 Defusal commitment
-      if (bot._isPrimaryDefuser && c4Planted) {
-        const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
-        const urgentTime = c4Planted.timer < 12.5;
-        if (distToBomb < 2.85 && (!target || urgentTime || targetDist > 7.5)) {
-          bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
-          bot.defuseProgress += dt;
-          if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
-          if (bot.defuseProgress >= 6.5) {
-            onBotDefuseC4(bot);
-          }
-          continue;
-        }
-        if (distToBomb >= 2.85) {
-          bot.defuseProgress = Math.max(0, bot.defuseProgress - dt * 0.5);
-        }
-      }
-
-      // Auto-reload & sprint for cover if clip empty
-      if (weapon.slot !== 3 && bot.ammoClip <= 0 && bot.reloadTimer <= 0) {
-        bot.reloadTimer = Math.max(1.35, weapon.reloadTime || 2.1);
-        if (!bot._isPrimaryDefuser) {
-          const sp = this._findBestCoverSpot(bot, bot.threatPos);
-          if (sp) {
-            bot.coverSpot = sp;
-            bot.peekSpot = null;
-            bot.aiState = 'TAKE_COVER';
-            bot.coverHoldTimer = bot.reloadTimer + 0.15;
-          }
-        }
-      }
-
-      // STATE 1: MOVING TO COVER ('TAKE_COVER')
-      if (bot.aiState === 'TAKE_COVER' && bot.coverSpot) {
-        const cdx = bot.coverSpot.x - bot.pos.x;
-        const cdz = bot.coverSpot.z - bot.pos.z;
-        const cdist = Math.hypot(cdx, cdz);
-        if (cdist > 0.75 && bot.stuckTimer < 1.15) {
-          const speed = weapon.moveSpeed * 0.94 * tune.speedMult;
-          this._moveAlongNavMesh(bot, bot.coverSpot, speed, dt, playerState, null, bot.threatPos);
-          bot.walkPhase += dt * 11;
-          if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: false, recoil: bot.recoilVis });
-          if (target && targetDist < 12 && bot.fireCooldown <= 0 && bot.reloadTimer <= 0 && bot.reactionTimer >= tune.reaction) {
-            this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
-          }
-          continue;
-        } else if (bot.stuckTimer >= 1.15) {
-          bot.lastCoverObs = bot.coverSpot;
-          bot.coverSpot = null;
-          bot.aiState = 'ADVANCE';
-          bot.stuckTimer = 0;
-        } else {
-          bot.aiState = 'HOLD_COVER';
-          bot.coverHoldTimer = Math.max(bot.coverHoldTimer, 0.42 + Math.random() * 0.42);
-          bot.lastCoverObs = bot.coverSpot;
-          continue;
-        }
-      }
-
-      // STATE 2: HOLDING COVER ('HOLD_COVER')
-      if (bot.aiState === 'HOLD_COVER') {
-        if (bot.threatPos) {
-          bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
-        }
-        bot.coverHoldTimer -= dt;
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: true, recoil: 0 });
-
-        if (target && targetDist < 9.5 && bot.reloadTimer <= 0) {
-          bot.aiState = 'ADVANCE';
-          bot.coverSpot = null;
-        } else if (bot.reloadTimer <= 0 && bot.coverHoldTimer <= 0) {
-          if (!target && bot.threatPos && this._tryThrowGrenade(bot, nowSec, playerState)) {
-            bot.coverHoldTimer = 0.55;
-            continue;
-          }
-
-          if (bot.threatPos && (nowSec - bot.lastThreatTime < 6.5) && bot.coverSpot) {
-            const peek = (bot.peekSpot && bot.coverMode === 'CORNER_PEEK')
-              ? bot.peekSpot
-              : this._computePeekPosition(bot, bot.coverSpot, bot.threatPos);
-            if (peek) {
-              bot.peekSpot = peek;
-              bot.aiState = 'PEEK_FIRE';
-              bot.peekTimer = 0.85 + (bot.difficulty === 'hard' ? 0.35 : 0.15);
-              bot.burstCount = 0;
-              bot.burstCooldown = 0;
-              bot.reactionTimer = tune.reaction * 0.45;
-              continue;
-            }
-          }
-          bot.coverSpot = null;
-          bot.coverMode = 'NONE';
-          bot.aiState = 'ADVANCE';
-        }
-        continue;
-      }
-
-      // STATE 3: PEEKING FROM COVER ('PEEK_FIRE')
-      if (bot.aiState === 'PEEK_FIRE' && bot.peekSpot) {
-        bot.peekTimer -= dt;
-        const pdx = bot.peekSpot.x - bot.pos.x;
-        const pdz = bot.peekSpot.z - bot.pos.z;
-        const pdist = Math.hypot(pdx, pdz);
-
-        if (!bot.peekSpot.isStandPeek && pdist > 0.45 && bot.stuckTimer < 0.75) {
-          const speed = weapon.moveSpeed * 0.88 * tune.speedMult;
-          this._moveToward(bot, bot.peekSpot.x, bot.peekSpot.z, speed, dt, bot.threatPos);
-          bot.walkPhase += dt * 9;
-        } else {
-          bot.walkPhase = 0;
-          if (bot.threatPos) {
-            bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
-          }
-        }
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: true, recoil: bot.recoilVis });
-
-        if (target && targetInfo) {
-          bot.reactionTimer += dt;
-          const shotgunOutOfRange = weapon.id === 'sm1014' && targetDist > 14.5;
-          if (!shotgunOutOfRange && bot.reactionTimer >= tune.reaction && bot.fireCooldown <= 0 && bot.burstCooldown <= 0 && bot.reloadTimer <= 0) {
-            this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
-          }
-        }
-
-        if (bot.peekTimer <= 0 || bot.hp < 42 || bot.reloadTimer > 0 || (bot.burstCooldown > 0 && bot.coverSpot)) {
-          if (bot.coverSpot) {
-            bot.aiState = bot.peekSpot.isStandPeek ? 'HOLD_COVER' : 'TAKE_COVER';
-            bot.coverHoldTimer = 0.45 + Math.random() * 0.40;
-            bot.strafeDir *= -1;
-          } else {
-            bot.aiState = 'ADVANCE';
-            bot.coverMode = 'NONE';
-          }
-          bot.peekSpot = null;
-        }
-        continue;
-      }
-
-      // STATE 4: ENEMY SPOTTED -> COVER OR COUNTER-STRAFE ENGAGEMENT
-      if (target && targetInfo) {
-        bot.targetYaw = Math.atan2(-(targetInfo.x - bot.pos.x), -(targetInfo.z - bot.pos.z));
-
-        if (this.evaluateCoverState(bot, target, targetInfo, targetDist, weapon, tune)) {
-          continue;
-        }
-
-        bot.strafeTimer -= dt;
-        if (bot.strafeTimer <= 0) {
-          bot.strafeTimer = 0.55 + Math.random() * 0.85;
-          bot.strafeDir *= -1;
-        }
-
-        const isShotgun = weapon.id === 'sm1014';
-        const isSniper = weapon.id === 'awm';
-        const isKnife = weapon.slot === 3;
-
-        if (isKnife || (isShotgun && targetDist > 8.5)) {
-          this._moveToward(bot, targetInfo.x, targetInfo.z, weapon.moveSpeed * 0.96 * tune.speedMult, dt, targetInfo);
-          bot.walkPhase += dt * 11;
-          if (isKnife && targetDist <= (weapon.range || 2.65) && bot.fireCooldown <= 0) {
-            bot.fireCooldown = weapon.fireRate * tune.fireMult;
-            bot.recoilVis = 1.0;
-            _tmpV1.set(targetInfo.x - _tmpEye.x, targetInfo.chestY - _tmpEye.y, targetInfo.z - _tmpEye.z).normalize();
-            onBotFire(bot, _tmpEye, _tmpV1, weapon, 0.02);
-          }
-        } else {
-          const firingNow = bot.burstCooldown <= 0 && bot.reactionTimer >= tune.reaction;
-          const strafeSpeed = isSniper && firingNow ? 0.15 : (firingNow ? 1.15 : (targetDist > 14 ? 2.8 : 1.9));
-          const rx = Math.cos(bot.group.rotation.y);
-          const rz = -Math.sin(bot.group.rotation.y);
-          const goalX = bot.pos.x + rx * bot.strafeDir * strafeSpeed * 0.4;
-          const goalZ = bot.pos.z + rz * bot.strafeDir * strafeSpeed * 0.4;
-          this._moveToward(bot, goalX, goalZ, strafeSpeed * tune.speedMult, dt, targetInfo);
-          bot.walkPhase += dt * (strafeSpeed * 3.0);
-        }
-
-        const crouching = (bot.hp < 44 && targetDist > 8) || (isSniper && bot.burstCooldown <= 0);
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching, aiming: true, recoil: bot.recoilVis });
-
-        bot.reactionTimer += dt;
-        const shotgunOutOfRange = isShotgun && targetDist > 14.5;
-        if (!isKnife && !shotgunOutOfRange && bot.reactionTimer >= tune.reaction && bot.fireCooldown <= 0 && bot.burstCooldown <= 0 && bot.reloadTimer <= 0) {
-          this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
-        }
-        continue;
-      }
-
-      bot.wasPlayerDetected = false;
-      bot.reactionTimer = Math.max(0, bot.reactionTimer - dt * 2.5);
-
-      if (bot.threatPos && (nowSec - bot.lastThreatTime < 3.6)) {
-        if (this._tryThrowGrenade(bot, nowSec, playerState)) {
-          continue;
-        }
-      }
-
-      // STATE 5: OBJECTIVE + WHOLE-MAP ROUTE-BY-ROUTE ENEMY HUNTING
-      let dest = null;
-      if (isDefuseMode) {
-        if (bot.team === 'CT' && c4Planted) {
-          const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
-          if (bot._isPrimaryDefuser) {
-            dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
-            if (distToBomb < 2.85) {
-              bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
-              bot.defuseProgress += dt;
-              if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
-              if (bot.defuseProgress >= 6.5) {
-                onBotDefuseC4(bot);
-              }
-              continue;
-            }
-          } else {
-            const escortAng = ((bot.slotIndex * 1.45) + 0.6) % (Math.PI * 2);
-            const guardPos = {
-              x: clampToMap(c4Planted.pos.x + Math.cos(escortAng) * 6.5, this.map.halfExtent),
-              z: clampToMap(c4Planted.pos.z + Math.sin(escortAng) * 6.5, this.map.halfExtent),
-            };
-            if (distToBomb > 9.5) {
-              dest = guardPos;
-            } else {
-              const escortCover = this._findBestCoverSpot(bot, null, c4Planted.pos);
-              dest = (escortCover && Math.hypot(escortCover.x - c4Planted.pos.x, escortCover.z - c4Planted.pos.z) < 11.5)
-                ? escortCover
-                : guardPos;
-            }
-          }
-        } else if (bot.team === 'T' && c4Planted) {
-          const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
-          let defusingCt = null;
-          if (playerState.alive && playerState.team === 'CT' && Math.hypot(playerState.pos.x - c4Planted.pos.x, playerState.pos.z - c4Planted.pos.z) < 9.0) {
-            defusingCt = playerState.pos;
-          } else {
-            for (const ct of this.bots) {
-              if (!ct.alive || ct.team !== 'CT') continue;
-              if (Math.hypot(ct.pos.x - c4Planted.pos.x, ct.pos.z - c4Planted.pos.z) < 9.0) {
-                defusingCt = ct.pos;
-                break;
-              }
-            }
-          }
-          if (defusingCt) {
-            dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
-          } else if (distToBomb > 11.5) {
-            const ang = (bot.slotIndex * 1.35) % (Math.PI * 2);
-            dest = {
-              x: clampToMap(c4Planted.pos.x + Math.cos(ang) * 6.8, this.map.halfExtent),
-              z: clampToMap(c4Planted.pos.z + Math.sin(ang) * 6.8, this.map.halfExtent),
-            };
-          } else {
-            const defCover = this._findBestCoverSpot(bot, { x: 0, z: -36 }, c4Planted.pos);
-            if (defCover && Math.hypot(defCover.x - c4Planted.pos.x, defCover.z - c4Planted.pos.z) < 11.0) {
-              bot.coverSpot = defCover;
-              bot.aiState = 'TAKE_COVER';
-              bot.coverHoldTimer = 1.6;
-              if (!bot.threatPos) bot.threatPos = new THREE.Vector3();
-              bot.threatPos.set(c4Planted.pos.x, c4Planted.pos.y + 1.2, c4Planted.pos.z);
-              bot.lastThreatTime = nowSec;
-              continue;
-            } else {
-              bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z)) + Math.sin(bot.scanPhase) * 0.45;
-              if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: false, aiming: true, recoil: 0 });
-              continue;
-            }
-          }
-        } else if (bot.team === 'T' && bot.hasC4 && !c4Planted) {
-          const site = this.map.sites[bot.assignedSite];
-          const distToSite = Math.hypot(bot.pos.x - site.x, bot.pos.z - site.z);
-          if (distToSite < site.radius * 0.82) {
-            bot.plantProgress += dt;
-            if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
-            if (bot.plantProgress >= 3.2) {
-              bot.hasC4 = false;
-              onBotPlantC4(bot, site, bot.pos);
-            }
-            continue;
-          }
-          dest = { x: site.x, z: site.z };
-        }
-      }
-
-      if (!dest) {
-        // First traverse initial tactical route waypoints, then switch into dynamic whole-map route-by-route hunting
-        if (bot.route && bot.routeIdx < bot.route.length) {
-          const wpId = bot.route[bot.routeIdx];
-          const wp = this.map.wpMap[wpId];
-          if (wp) {
-            const toWpX = wp.x - bot.pos.x;
-            const toWpZ = wp.z - bot.pos.z;
-            const toWpLen = Math.hypot(toWpX, toWpZ) || 1;
-            const perpX = -toWpZ / toWpLen;
-            const perpZ = toWpX / toWpLen;
-            const latScale = Math.min(1.0, toWpLen / 12.0);
-            dest = {
-              x: clampToMap(wp.x + perpX * bot.laneJitter * latScale, this.map.halfExtent),
-              z: clampToMap(wp.z + perpZ * bot.laneJitter * latScale, this.map.halfExtent),
-            };
-
-            if (Math.hypot(bot.pos.x - wp.x, bot.pos.z - wp.z) < 4.0 || bot.stuckTimer > 1.25) {
-              bot.stuckTimer = 0;
-              bot.routeIdx++;
-              bot.sweepTarget = null;
-            }
-          } else {
-            bot.routeIdx++;
-          }
-        }
-
-        // Initial route finished (or fresh team intel available) -> sweep routes across the whole map!
-        if (!dest) {
-          if (!bot.sweepTarget || bot.sweepTimer <= 0 || bot.stuckTimer > 1.20) {
-            bot.stuckTimer = 0;
-            this._pickNextSweepTarget(bot, nowSec, gameMode);
-          }
-          dest = bot.sweepTarget;
-        }
-      }
-
-      if (dest && !bot._isPrimaryDefuser && bot.coverScanCooldown <= 0 && (nowSec - bot.lastThreatTime < 9.0 || Math.abs(bot.pos.z) < 34)) {
-        bot.coverScanCooldown = 3.2 + Math.random() * 1.8;
-        if (Math.random() < tune.coverChance * 0.42) {
-          const hop = this._findBestCoverSpot(bot, bot.threatPos, dest);
-          if (hop) {
-            const hopDist = Math.hypot(hop.x - bot.pos.x, hop.z - bot.pos.z);
-            const destDistNow = Math.hypot(dest.x - bot.pos.x, dest.z - bot.pos.z);
-            const destDistHop = Math.hypot(dest.x - hop.x, dest.z - hop.z);
-            if (hopDist >= 3.5 && hopDist <= 14.0 && destDistHop < destDistNow + 2.0) {
-              bot.coverSpot = hop;
-              bot.aiState = 'TAKE_COVER';
-              bot.coverHoldTimer = 0.45 + Math.random() * 0.45;
-              continue;
-            }
-          }
-        }
-      }
-
-      if (dest) {
-        const dist = Math.hypot(dest.x - bot.pos.x, dest.z - bot.pos.z);
-        if (dist > 0.75) {
-          const speedMultUrgency = bot._isPrimaryDefuser ? 0.98 : 0.88;
-          const speed = weapon.moveSpeed * speedMultUrgency * tune.speedMult;
-          const lookTarget = (bot.threatPos && nowSec - bot.lastThreatTime < 4.0) ? bot.threatPos : null;
-          const avoidThreat = (bot.threatPos && nowSec - bot.lastThreatTime < 7.0 && bot.role === 'flank' && !bot._isPrimaryDefuser) ? bot.threatPos : null;
-          this._moveAlongNavMesh(bot, dest, speed, dt, playerState, lookTarget, avoidThreat);
-          if (!lookTarget) {
-            bot.targetYaw += Math.sin(bot.scanPhase) * 0.16;
-          }
-          bot.walkPhase += dt * 10;
-          if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: !!lookTarget, recoil: 0 });
-        } else if (bot.sweepTarget) {
-          const intel = this.teamIntel[bot.team];
-          if (intel && bot.sweepZoneKey) {
-            intel.clearedZones.set(bot.sweepZoneKey, nowSec + 14.0);
-          }
-          bot.sweepTarget = null;
-        }
-      }
+      bot._wantsMoveThisTick = false;
+      this._stepBotTick(bot, bi, dt, nowSec, {
+        c4Planted,
+        isDefuseMode,
+        primaryDefuserId,
+        gameMode,
+        playerState,
+        onBotFire,
+        onBotPlantC4,
+        onBotDefuseC4,
+      });
+      this._updateBotAntiStuck(bot, dt, nowSec, gameMode);
     }
 
     // Reuse separation array instead of allocating 15 objects per frame

@@ -396,6 +396,7 @@ export function buildMapNavMesh({
   cellSize: customCellSize = null,
   getGroundLayersAt = null,
   isBlockedFn = null,
+  getCeilingHeightAt = null,
 }) {
   const cellSize = customCellSize || CELL_SIZE;
   const bound = Math.max(24, (halfExtent || 56) - 0.5);
@@ -436,6 +437,10 @@ export function buildMapNavMesh({
     nodeY[nIdx] = wy;
     nodePassX[nIdx] = wx;
     nodePassZ[nIdx] = wz;
+    if (getCeilingHeightAt && (getCeilingHeightAt(wx, wz, wy) - wy < 1.66)) {
+      nodeBlocked[nIdx] = 1;
+      return;
+    }
     if (!checkBlocked(wx, wy, wz, AGENT_CLEARANCE)) {
       return;
     }
@@ -558,6 +563,10 @@ export function buildMapNavMesh({
 
         const midX = (xA + nodePassX[nIdx]) * 0.5;
         const midZ = (zA + nodePassZ[nIdx]) * 0.5;
+        if (getGroundLayersAt && Math.abs(yA - yB) > 0.62) {
+          const midY = getGroundHeight(midX, midZ, Math.max(yA, yB) + 0.35);
+          if (Math.abs(midY - yA) > 0.64 || Math.abs(midY - yB) > 0.64) continue;
+        }
         if (checkBlocked(midX, Math.min(yA, yB), midZ, 0.28)) continue;
 
         reachable[nIdx] = 1;
@@ -708,6 +717,10 @@ export function buildMapNavMesh({
 
     const midX = (p0x + p1x) * 0.5;
     const midZ = (p0z + p1z) * 0.5;
+    if (getGroundLayersAt && Math.abs(A.y - B.y) > 0.62) {
+      const midY = getGroundHeight(midX, midZ, Math.max(A.y, B.y) + 0.35);
+      if (Math.abs(midY - A.y) > 0.64 || Math.abs(midY - B.y) > 0.64) return;
+    }
     if (checkBlocked(midX, Math.min(A.y, B.y), midZ, 0.28)) return;
 
     const cost = Math.hypot(B.cx - A.cx, B.cz - A.cz) + Math.abs(B.y - A.y) * 1.4;

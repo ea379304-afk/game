@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-game-054d1d04-73d2-41b9-b9c6-a5875f460bda",
+      "database": "ai-studio-android-game-c8f73f6b-2699-4f6d-b6bf-35ca2a7dc4bf",
       "rules": "firestore.rules"
     }
   ],

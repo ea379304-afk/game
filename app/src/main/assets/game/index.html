@@ -770,17 +770,40 @@
     </div>
   </div>
 
-  <!-- CDN Failure Fallback -->
+  <!-- CDN / Runtime Failure Fallback -->
   <div id="engine-error-banner" class="modal-backdrop hidden">
     <div class="buy-panel" style="max-width: 420px; text-align: center;">
-      <div class="buy-title" style="color: #ef4444;">FALHA AO CARREGAR THREE.JS</div>
+      <div id="engine-error-title" class="buy-title" style="color: #ef4444;">FALHA AO CARREGAR THREE.JS</div>
       <p id="engine-error-msg" style="color: #cbd5e1; font-size: 13px; line-height: 1.5;">
         Verifique a conexão com a internet para carregar o motor Three.js da CDN oficial.
       </p>
-      <button id="btn-retry-load" class="primary-action-btn" style="margin-top: 12px;">TENTAR NOVAMENTE</button>
+      <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 12px;">
+        <button id="btn-error-close" type="button" class="secondary-action-btn hidden">VOLTAR AO LOBBY</button>
+        <button id="btn-retry-load" type="button" class="primary-action-btn">TENTAR NOVAMENTE</button>
+      </div>
     </div>
   </div>
 
-  <script type="module" src="./main.js"></script>
+  <script>
+    window.__ravenEngineBooted = false;
+    window.__ravenShowModuleLoadFailure = function (detail) {
+      if (window.__ravenEngineBooted) return;
+      try { window.AndroidBridge?.notifyEngineReady(); } catch (_) {}
+      const banner = document.getElementById('engine-error-banner');
+      const titleEl = document.getElementById('engine-error-title');
+      const msgEl = document.getElementById('engine-error-msg');
+      const retryBtn = document.getElementById('btn-retry-load');
+      const closeBtn = document.getElementById('btn-error-close');
+      if (titleEl) titleEl.textContent = 'FALHA AO CARREGAR THREE.JS';
+      if (msgEl && detail) msgEl.textContent = String(detail);
+      if (closeBtn) closeBtn.classList.add('hidden');
+      if (retryBtn) {
+        retryBtn.textContent = 'TENTAR NOVAMENTE';
+        retryBtn.onclick = function () { location.reload(); };
+      }
+      if (banner) banner.classList.remove('hidden');
+    };
+  </script>
+  <script type="module" src="./main.js" onerror="window.__ravenShowModuleLoadFailure('Não foi possível carregar Three.js ou GLTFLoader da CDN. Verifique sua conexão e tente novamente.')"></script>
 </body>
 </html>

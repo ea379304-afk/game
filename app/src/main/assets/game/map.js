@@ -35,6 +35,37 @@ export function preloadFirstMapGlb() {
   return loadFirstMapGlbTemplate();
 }
 
+/**
+ * ============================================================================
+ * CONFIGURAÇÃO DO MODELO .GLB EXCLUSIVO DO MAPA PROVINCE (2º à direita de Sandstone)
+ * - Altera APENAS o mapa 'province' ('inferno_town').
+ * - Sandstone ('dust_mirage') e os demais 5 mapas ficam 100% intactos.
+ * - Em caso de erro ou timeout, ativa o mapa procedural como fallback.
+ * ============================================================================
+ */
+export const PROVINCE_GLB_CONFIG = {
+  enabled: true,
+  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/fdd30ee08582f3534ec5f08de22fae8d21068343/de_nuke_cs_1_6_port.glb',
+  timeoutMs: 45000,
+  autoNormalizeSize: true,
+  targetFootprint: 100.0,
+  alignFloorToZero: true,
+  alignFloorMode: 'dominant',
+  replaceProceduralVisuals: true,
+  syncGlbCollisions: true,
+  scale: 1.0,
+  position: { x: 0.0, y: 0.0, z: 0.0 },
+  rotation: { x: 0.0, y: 0.0, z: 0.0 },
+};
+
+let _provinceGlbTemplateCache = null;
+let _provinceGlbLoadPromise = null;
+let _provinceGlbLastError = null;
+
+export function preloadProvinceMapGlb() {
+  return loadProvinceMapGlbTemplate();
+}
+
 function setSandstoneDebugBanner(state, message, detail = '') {
   if (typeof document === 'undefined' || !FIRST_MAP_GLB_CONFIG.showDebugStatus) return;
   let el = document.getElementById('sandstone-glb-debug-banner');
@@ -388,6 +419,215 @@ async function loadFirstMapGlbTemplate() {
   return _firstMapGlbLoadPromise;
 }
 
+function classifyProvinceGlbError(err) {
+  const msg = String(err?.message || err || '');
+  if (err?.name === 'AbortError' || msg.toLowerCase().includes('abort')) {
+    return `Timeout (> ${Math.round((PROVINCE_GLB_CONFIG.timeoutMs || 45000) / 1000)}s)`;
+  }
+  if (
+    err?.name === 'TypeError' ||
+    /failed to fetch|networkerror|load failed|cors/i.test(msg)
+  ) {
+    return 'Bloqueio CORS/WebView ou erro de rede';
+  }
+  if (/HTTP 404/i.test(msg)) return 'Arquivo não encontrado (HTTP 404)';
+  if (/HTTP (401|403)/i.test(msg)) return `Acesso negado no link (${msg})`;
+  if (/HTTP \d+/i.test(msg)) return `Erro do servidor (${msg})`;
+  if (/não é um arquivo \.glb/i.test(msg)) {
+    return 'Resposta não é um arquivo .glb válido.';
+  }
+  if (/vazia/i.test(msg)) return 'Cena do arquivo .glb veio vazia';
+  return msg || 'Erro desconhecido ao carregar .glb';
+}
+
+function prepareProvinceMapGlbTemplate(rawScene) {
+  if (!rawScene) return null;
+  const template = new THREE.Group();
+  template.name = 'province_glb_template';
+
+  rawScene.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(rawScene);
+  if (!box.isEmpty()) {
+    let size = box.getSize(new THREE.Vector3());
+    if (PROVINCE_GLB_CONFIG.autoNormalizeSize) {
+      const footprint = Math.max(size.x, size.z, 0.001);
+      const normScale = (PROVINCE_GLB_CONFIG.targetFootprint || 100.0) / footprint;
+      rawScene.scale.multiplyScalar(normScale);
+      rawScene.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(rawScene);
+      size = box.getSize(new THREE.Vector3());
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    rawScene.position.x -= center.x;
+    rawScene.position.z -= center.z;
+    if (PROVINCE_GLB_CONFIG.alignFloorToZero) {
+      const domFloorY =
+        PROVINCE_GLB_CONFIG.alignFloorMode === 'dominant'
+          ? detectDominantFloorY(rawScene)
+          : null;
+      rawScene.position.y -= domFloorY !== null ? domFloorY : box.min.y;
+    } else {
+      rawScene.position.y -= center.y;
+    }
+    rawScene.updateMatrixWorld(true);
+  }
+
+  const tmpNodeBox = new THREE.Box3();
+  const tmpNodeSize = new THREE.Vector3();
+
+  rawScene.traverse((node) => {
+    if (node.isLight) {
+      node.castShadow = false;
+      if (typeof node.intensity === 'number') {
+        node.intensity = Math.min(3.0, Math.max(0.0, node.intensity));
+      }
+      return;
+    }
+    if (!node.isMesh) return;
+
+    if (node.geometry) {
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+    }
+    tmpNodeBox.setFromObject(node);
+    tmpNodeBox.getSize(tmpNodeSize);
+    const maxDim = Math.max(tmpNodeSize.x, tmpNodeSize.y, tmpNodeSize.z);
+    const isFlatFloorMesh = tmpNodeSize.y < 0.25 && maxDim > 8.0;
+    const isTinyProp = maxDim < 1.35;
+
+    node.castShadow = !isFlatFloorMesh && !isTinyProp;
+    node.receiveShadow = true;
+    node.frustumCulled = true;
+    node.userData = node.userData || {};
+    node.userData.sharedGeo = true;
+
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.userData = mat.userData || {};
+      mat.userData.sharedMat = true;
+      if (typeof mat.envMapIntensity === 'number') {
+        mat.envMapIntensity = Math.min(1.0, mat.envMapIntensity);
+      }
+
+      const colorMaps = [mat.map, mat.emissiveMap];
+      for (const tex of colorMaps) {
+        if (tex && tex.isTexture) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+          tex.needsUpdate = true;
+        }
+      }
+      const dataMaps = [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.bumpMap];
+      for (const tex of dataMaps) {
+        if (tex && tex.isTexture) {
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+        }
+      }
+      mat.needsUpdate = true;
+    }
+  });
+
+  template.add(rawScene);
+  return template;
+}
+
+function instantiateProvinceMapGlb(template) {
+  const instance = new THREE.Group();
+  instance.name = 'province_map_glb_instance';
+  instance.add(template.clone(true));
+
+  const s = typeof PROVINCE_GLB_CONFIG.scale === 'number' && PROVINCE_GLB_CONFIG.scale > 0
+    ? PROVINCE_GLB_CONFIG.scale
+    : 1.0;
+  instance.scale.setScalar(s);
+
+  const pos = PROVINCE_GLB_CONFIG.position || {};
+  instance.position.set(pos.x || 0, pos.y || 0, pos.z || 0);
+
+  const rot = PROVINCE_GLB_CONFIG.rotation || {};
+  instance.rotation.set(rot.x || 0, rot.y || 0, rot.z || 0);
+
+  instance.updateMatrixWorld(true);
+  instance.traverse((node) => {
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+  });
+
+  return instance;
+}
+
+async function loadProvinceMapGlbTemplate() {
+  if (_provinceGlbTemplateCache) return _provinceGlbTemplateCache;
+  if (_provinceGlbLoadPromise) return _provinceGlbLoadPromise;
+  if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url) return null;
+
+  _provinceGlbLoadPromise = (async () => {
+    const maxAttempts = 2;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller
+        ? setTimeout(() => {
+            try {
+              controller.abort();
+            } catch (_) {}
+          }, PROVINCE_GLB_CONFIG.timeoutMs || 45000)
+        : null;
+
+      try {
+        const response = await fetch(PROVINCE_GLB_CONFIG.url, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'force-cache',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!response || !response.ok) {
+          throw new Error(`HTTP ${response ? response.status : 'unknown'}`);
+        }
+        const buffer = await response.arrayBuffer();
+        if (!isLikelyMapGltfBuffer(buffer)) {
+          throw new Error('Resposta não é um arquivo .glb/.gltf válido (possível bloqueio/redirect HTML).');
+        }
+
+        const loader = new GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        const gltf = await new Promise((resolve, reject) => {
+          loader.parse(buffer, '', resolve, reject);
+        });
+
+        const prepared = prepareProvinceMapGlbTemplate(gltf?.scene || gltf?.scenes?.[0]);
+        if (!prepared) {
+          throw new Error('Cena GLB do mapa está vazia.');
+        }
+        _provinceGlbTemplateCache = prepared;
+        _provinceGlbLastError = null;
+        return prepared;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
+    }
+
+    const reason = classifyProvinceGlbError(lastErr);
+    _provinceGlbLastError = reason;
+    _provinceGlbLoadPromise = null;
+    console.warn(`[Province GLB] Fallback procedural ativado | Motivo: ${reason}`, lastErr);
+    return null;
+  })();
+
+  return _provinceGlbLoadPromise;
+}
+
 function sampleTriHeightXZ(px, pz, a, b, c, expandWorld = 0) {
   const v0x = c.x - a.x;
   const v0z = c.z - a.z;
@@ -708,7 +948,14 @@ function sampleTriCoordsXZ(px, pz, ax, ay, az, bx, by, bz, cx, cy, cz, expandWor
   return null;
 }
 
-function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo) {
+function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo, options = {}) {
+  const triFloorMinY = options.minFloorY ?? -6.5;
+  const triCeilMinY = options.minCeilMaxY ?? -2.5;
+  const triWallMinY = options.minWallMaxY ?? -6.0;
+  const triMaxWorldY = options.maxWorldY ?? 16.0;
+  const triMaxWallY = options.maxWallWorldY ?? 14.0;
+  const layerMinY = options.layerMinY ?? -6.0;
+  const layerMaxY = options.layerMaxY ?? 14.0;
   let maxEstTris = 0;
   for (let i = 0; i < glbMeshes.length; i++) {
     const geo = glbMeshes[i].geometry;
@@ -830,15 +1077,15 @@ function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo) {
 
       let tType = 2;
       if (ny >= 0.49) {
-        if (maxY < -6.5 || minY > 16.0) continue;
+        if (maxY < triFloorMinY || minY > triMaxWorldY) continue;
         tType = 0;
         const avgY = (vA.y + vB.y + vC.y) / 3;
         if (avgY < minFloorY) minFloorY = avgY;
       } else if (ny <= -0.49) {
-        if (maxY < -2.5 || minY > 16.0) continue;
+        if (maxY < triCeilMinY || minY > triMaxWorldY) continue;
         tType = 1;
       } else {
-        if (maxY - minY <= 0.05 || maxY < -6.0 || minY > 14.0) continue;
+        if (maxY - minY <= 0.05 || maxY < triWallMinY || minY > triMaxWallY) continue;
         tType = 2;
       }
 
@@ -947,7 +1194,7 @@ function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo) {
             cxArr[ti], cyArr[ti], czArr[ti],
             0.14
           );
-          if (yVal === null || yVal < -6.0 || yVal > 14.0) continue;
+          if (yVal === null || yVal < layerMinY || yVal > layerMaxY) continue;
 
           let merged = false;
           for (let i = 0; i < _layerScratch.length; i++) {
@@ -1304,6 +1551,12 @@ function syncGlbMapCollisions({
   halfExtent,
   setGlbTriGrid,
   setMapBounds,
+  triGridOptions = {},
+  minSampleY = -4.5,
+  maxSampleY = 6.0,
+  maxSpawnY = 3.0,
+  maxSiteY = 4.2,
+  logPrefix = 'FirstMap GLB',
 }) {
   if (!glbInstance) return;
   glbInstance.updateMatrixWorld(true);
@@ -1367,7 +1620,7 @@ function syncGlbMapCollisions({
   });
   if (glbMeshes.length === 0) return;
 
-  const triGrid = buildGlbTriGrid(glbMeshes, glbBox, boundsInfo);
+  const triGrid = buildGlbTriGrid(glbMeshes, glbBox, boundsInfo, triGridOptions);
   if (setGlbTriGrid) setGlbTriGrid(triGrid);
   attachColliderSpatialGrid(colliders, halfExtent);
 
@@ -1389,7 +1642,8 @@ function syncGlbMapCollisions({
       const layers = triGrid.getGroundLayersAt(x, z);
       for (let li = 0; li < layers.length; li++) {
         const fy = layers[li];
-        if (fy < -4.5 || fy > 6.0) continue;
+        if (fy < minSampleY || fy > maxSampleY) continue;
+        if (triGrid.getCeilingHeightAt(x, z, fy) - fy < 1.68) continue;
         if (!triGrid.isActorBlockedAt(x, fy, z, 0.42, 1.62, GLB_STEP_ALLOW)) {
           const id = rawOpen.length;
           rawOpen.push({ x, y: fy, z, rx, rz, li });
@@ -1454,16 +1708,22 @@ function syncGlbMapCollisions({
     }
   }
 
+  const isSpaciousOpenCell = (c) =>
+    !triGrid.isActorBlockedAt(c.x, c.y, c.z, 0.54, 1.65, GLB_STEP_ALLOW) &&
+    (triGrid.getCeilingHeightAt(c.x, c.y, c.z) - c.y >= 1.80);
+
   const pickSpawnSquad = (candidates, preferCenterZ) => {
     if (!candidates.length) return [];
-    let bestAnchor = candidates[0];
+    const spacious = candidates.filter(isSpaciousOpenCell);
+    const pool = spacious.length >= 4 ? spacious : candidates;
+    let bestAnchor = pool[0];
     let bestDensity = -1e9;
-    for (let i = 0; i < candidates.length; i++) {
-      const cand = candidates[i];
+    for (let i = 0; i < pool.length; i++) {
+      const cand = pool[i];
       if (cand.y > 2.8) continue;
       let neighbors = 0;
-      for (let j = 0; j < candidates.length; j++) {
-        const o = candidates[j];
+      for (let j = 0; j < pool.length; j++) {
+        const o = pool[j];
         const d2 = (o.x - cand.x) ** 2 + (o.z - cand.z) ** 2;
         if (d2 < 36.0 && Math.abs(o.y - cand.y) < 0.7) neighbors++;
       }
@@ -1474,7 +1734,7 @@ function syncGlbMapCollisions({
       }
     }
 
-    const sorted = candidates
+    const sorted = pool
       .filter((c) => Math.abs(c.y - bestAnchor.y) < 0.85)
       .sort((a, b) => {
         const da = (a.x - bestAnchor.x) ** 2 + (a.z - bestAnchor.z) ** 2;
@@ -1502,7 +1762,7 @@ function syncGlbMapCollisions({
   };
 
   if (spawnPoints && openCells.length > 0) {
-    const lowCells = openCells.filter((c) => c.y <= 3.0);
+    const lowCells = openCells.filter((c) => c.y <= maxSpawnY);
     const basePool = lowCells.length ? lowCells : openCells;
     const ctPool = basePool.filter((c) => c.z <= -16);
     const trPool = basePool.filter((c) => c.z >= 14);
@@ -1523,20 +1783,27 @@ function syncGlbMapCollisions({
     }
   }
 
-  const pickClosestOpenCell = (tx, tz, maxY = 4.2) => {
+  const pickClosestOpenCell = (tx, tz, maxY = maxSiteY) => {
     if (!openCells.length) return null;
-    let best = null;
-    let bestD2 = Infinity;
+    let bestSpacious = null;
+    let bestSpaciousD2 = Infinity;
+    let bestAny = null;
+    let bestAnyD2 = Infinity;
     for (let i = 0; i < openCells.length; i++) {
       const c = openCells[i];
       if (c.y > maxY) continue;
       const d2 = (c.x - tx) ** 2 + (c.z - tz) ** 2;
-      if (d2 < bestD2) {
-        bestD2 = d2;
-        best = c;
+      if (d2 < bestAnyD2) {
+        bestAnyD2 = d2;
+        bestAny = c;
+      }
+      if (d2 < bestSpaciousD2 && isSpaciousOpenCell(c)) {
+        bestSpaciousD2 = d2;
+        bestSpacious = c;
       }
     }
-    if (best) return best;
+    if (bestSpacious && bestSpaciousD2 <= Math.max(36.0, bestAnyD2 * 2.25)) return bestSpacious;
+    if (bestAny) return bestAny;
     return openCells[0];
   };
 
@@ -1593,7 +1860,7 @@ function syncGlbMapCollisions({
   }
 
   console.log(
-    `[FirstMap GLB] Física exata sincronizada: ${triGrid.triCount} triângulos indexados, ${openCells.length} células conectadas, CT=(${spawnPoints.ct[0]?.x.toFixed(1)}, ${spawnPoints.ct[0]?.y.toFixed(2)}, ${spawnPoints.ct[0]?.z.toFixed(1)}), TR=(${spawnPoints.tr[0]?.x.toFixed(1)}, ${spawnPoints.tr[0]?.y.toFixed(2)}, ${spawnPoints.tr[0]?.z.toFixed(1)})`
+    `[${logPrefix}] Física exata sincronizada: ${triGrid.triCount} triângulos indexados, ${openCells.length} células conectadas, CT=(${spawnPoints.ct[0]?.x.toFixed(1)}, ${spawnPoints.ct[0]?.y.toFixed(2)}, ${spawnPoints.ct[0]?.z.toFixed(1)}), TR=(${spawnPoints.tr[0]?.x.toFixed(1)}, ${spawnPoints.tr[0]?.y.toFixed(2)}, ${spawnPoints.tr[0]?.z.toFixed(1)})`
   );
 }
 
@@ -1875,6 +2142,8 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   const rawClean = String(rawMapId || '').toLowerCase().trim();
   const isFirstMap = mapId === 'dust_mirage';
+  const isProvinceGlbMap = mapId === 'inferno_town';
+  const usesDeferredProceduralGroup = isFirstMap || isProvinceGlbMap;
   const isKnownSandstoneAlias =
     !rawClean ||
     rawClean.includes('sandstone') ||
@@ -1893,15 +2162,24 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     FIRST_MAP_GLB_CONFIG.url &&
     _firstMapGlbTemplateCache
   );
-  const proceduralWorldGroup = isFirstMap ? new THREE.Group() : group;
-  if (isFirstMap) {
-    proceduralWorldGroup.name = 'first_map_procedural_fallback';
+  const hasCachedGlbProvinceMap = !!(
+    isProvinceGlbMap &&
+    PROVINCE_GLB_CONFIG.enabled &&
+    PROVINCE_GLB_CONFIG.url &&
+    _provinceGlbTemplateCache
+  );
+  const proceduralWorldGroup = usesDeferredProceduralGroup ? new THREE.Group() : group;
+  if (usesDeferredProceduralGroup) {
+    proceduralWorldGroup.name = isFirstMap
+      ? 'first_map_procedural_fallback'
+      : 'province_procedural_fallback';
     proceduralWorldGroup.visible = false;
   }
   let isMapDisposed = false;
   let glbTriGrid = null;
   let mapBounds = null;
   let buildProceduralSandstoneFallback = null;
+  let buildProceduralProvinceFallback = null;
   let isProceduralFallbackBuilt = false;
 
   const halfExtent = 64;
@@ -3710,95 +3988,121 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     };
   } else if (mapId === 'inferno_town') {
     // =========================================================================
-    // 3. PROVINCE — CS:GO Inferno / Italy (Fonte Praça, Corredor Banana & Villas)
+    // 3. PROVINCE — Modelo .GLB exclusivo com fallback procedural em caso de erro
     // =========================================================================
     atmosphere = {
-      sky: 0xe8ba8c, fog: 0xdda87a, fogDensity: 0.0040,
-      sunColor: 0xffdcb8, sunIntensity: 1.50, ambientColor: 0x7d6252, ambientIntensity: 0.88,
+      sky: 0x9ab3cc, fog: 0x9ab3cc, fogDensity: 0.0038,
+      sunColor: 0xf6f9ff, sunIntensity: 1.50, ambientColor: 0x6a7888, ambientIntensity: 0.90,
     };
-    const cobble = track(makeMapTexture('bricks', '#736d68', '#57524e', '#2f2c2a'));
-    cobble.repeat.set(34, 34);
-    const villaBrick = track(makeMapTexture('bricks', '#c96f49', '#a65332', '#5c2814'));
-    villaBrick.repeat.set(4, 2);
-    const creamWall = track(makeMapTexture('stone_wall', '#e3cfa8', '#c9b185', '#7d6846'));
-    creamWall.repeat.set(4, 2);
-    const tiles = track(makeMapTexture('roof_tiles', '#9e3626', '#7a2518', '#3d100a'));
-    tiles.repeat.set(4, 4);
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: cobble, roughness: 0.86 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: villaBrick, roughness: 0.8 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: creamWall, roughness: 0.8 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.72 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x543320, roughness: 0.75 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#7a4928', '#422410')), roughness: 0.7 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4248, metalness: 0.55, roughness: 0.45 }));
-    const grassHillMat = getStdMat(0x55753d, 0.90, 0.02);
-    const rockMat = getStdMat(0x78716c, 0.86, 0.05);
+    buildProceduralProvinceFallback = () => {
+      if (isProceduralFallbackBuilt) return;
+      isProceduralFallbackBuilt = true;
+      proceduralWorldGroup.visible = true;
+      if (proceduralWorldGroup.parent !== group) {
+        group.add(proceduralWorldGroup);
+      }
 
-    makeGround(groundMat);
-    addNaturalPerimeter(grassHillMat, 'trees', 'cypress', rockMat);
+      atmosphere = {
+        sky: 0xe8ba8c, fog: 0xdda87a, fogDensity: 0.0040,
+        sunColor: 0xffdcb8, sunIntensity: 1.50, ambientColor: 0x7d6252, ambientIntensity: 0.88,
+      };
+      const cobble = track(makeMapTexture('bricks', '#736d68', '#57524e', '#2f2c2a'));
+      cobble.repeat.set(34, 34);
+      const villaBrick = track(makeMapTexture('bricks', '#c96f49', '#a65332', '#5c2814'));
+      villaBrick.repeat.set(4, 2);
+      const creamWall = track(makeMapTexture('stone_wall', '#e3cfa8', '#c9b185', '#7d6846'));
+      creamWall.repeat.set(4, 2);
+      const tiles = track(makeMapTexture('roof_tiles', '#9e3626', '#7a2518', '#3d100a'));
+      tiles.repeat.set(4, 4);
 
-    // Colinas toscanas nos flancos
-    addSculptedHill({ x: -54, z: 24, rx: 8.0, rz: 9.5, height: 1.9, mat: grassHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 51, z: -20, rx: 8.5, rz: 10.0, height: 1.95, mat: grassHillMat, addRocks: true, rockMat });
+      groundMat = track(new THREE.MeshStandardMaterial({ map: cobble, roughness: 0.86 }));
+      wallMat = track(new THREE.MeshStandardMaterial({ map: villaBrick, roughness: 0.8 }));
+      altWallMat = track(new THREE.MeshStandardMaterial({ map: creamWall, roughness: 0.8 }));
+      roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.72 }));
+      trimMat = track(new THREE.MeshStandardMaterial({ color: 0x543320, roughness: 0.75 }));
+      crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#7a4928', '#422410')), roughness: 0.7 }));
+      metalMat = track(new THREE.MeshStandardMaterial({ color: 0x3b4248, metalness: 0.55, roughness: 0.45 }));
+      const grassHillMat = getStdMat(0x55753d, 0.90, 0.02);
+      const rockMat = getStdMat(0x78716c, 0.86, 0.05);
 
-    // Fonte italiana na praça do Bomb Site B (leste, estilo de_inferno!)
-    const fountain = new THREE.Mesh(track(new THREE.CylinderGeometry(3.1, 3.4, 0.95, 24)), altWallMat);
-    fountain.position.set(34, 0.47, -2);
-    fountain.castShadow = true;
-    fountain.receiveShadow = true;
-    group.add(fountain);
-    meshObstacles.push(fountain);
-    colliders.push({
-      minX: 30.8, maxX: 37.2, minY: 0, maxY: 0.95, minZ: -5.2, maxZ: 1.2,
-      cx: 34, cz: -2, halfW: 3.2, halfD: 3.2, rotY: 0, cos: 1, sin: 0, tag: 'fountain',
-    });
-    walkableSurfaces.push({ minX: 31.0, maxX: 37.0, minZ: -5.0, maxZ: 1.0, topY: 0.95 });
-    registerCoverAround(34, -2, 4.1, 4.1, 34, -2);
-    const water = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(2.7, 2.7, 0.14, 24)),
-      track(new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.15, metalness: 0.3 }))
-    );
-    water.position.set(34, 0.90, -2);
-    group.add(water);
-    // Coluna central da fonte
-    const spout = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.65, 1.8, 16)), altWallMat);
-    spout.position.set(34, 1.4, -2);
-    group.add(spout);
+      makeGround(groundMat);
+      addNaturalPerimeter(grassHillMat, 'trees', 'cypress', rockMat);
 
-    // Corredor Banana (leste/sul) com barris de vinho arredondados & arco de entrada!
-    addBrickArchway({ x: 34, z: 22, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: true, wallMat, trimMat });
-    for (const [bx, bz] of [[29.5, 14], [30.6, 15.1], [38.5, 12], [29.5, 28], [39.2, 27]]) {
-      addBarrel({ x: bx, z: bz });
+      // Colinas toscanas nos flancos
+      addSculptedHill({ x: -54, z: 24, rx: 8.0, rz: 9.5, height: 1.9, mat: grassHillMat, addRocks: true, rockMat });
+      addSculptedHill({ x: 51, z: -20, rx: 8.5, rz: 10.0, height: 1.95, mat: grassHillMat, addRocks: true, rockMat });
+
+      // Fonte italiana na praça do Bomb Site B (leste, estilo de_inferno!)
+      const fountain = new THREE.Mesh(track(new THREE.CylinderGeometry(3.1, 3.4, 0.95, 24)), altWallMat);
+      fountain.position.set(34, 0.47, -2);
+      fountain.castShadow = true;
+      fountain.receiveShadow = true;
+      proceduralWorldGroup.add(fountain);
+      meshObstacles.push(fountain);
+      colliders.push({
+        minX: 30.8, maxX: 37.2, minY: 0, maxY: 0.95, minZ: -5.2, maxZ: 1.2,
+        cx: 34, cz: -2, halfW: 3.2, halfD: 3.2, rotY: 0, cos: 1, sin: 0, tag: 'fountain',
+      });
+      walkableSurfaces.push({ minX: 31.0, maxX: 37.0, minZ: -5.0, maxZ: 1.0, topY: 0.95 });
+      registerCoverAround(34, -2, 4.1, 4.1, 34, -2);
+      const water = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(2.7, 2.7, 0.14, 24)),
+        track(new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.15, metalness: 0.3 }))
+      );
+      water.position.set(34, 0.90, -2);
+      proceduralWorldGroup.add(water);
+      // Coluna central da fonte
+      const spout = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.65, 1.8, 16)), altWallMat);
+      spout.position.set(34, 1.4, -2);
+      proceduralWorldGroup.add(spout);
+
+      // Corredor Banana (leste/sul) com barris de vinho arredondados & arco de entrada!
+      addBrickArchway({ x: 34, z: 22, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: true, wallMat, trimMat });
+      for (const [bx, bz] of [[29.5, 14], [30.6, 15.1], [38.5, 12], [29.5, 28], [39.2, 27]]) {
+        addBarrel({ x: bx, z: bz });
+      }
+
+      // Vila Biblioteca & Apartamentos no Meio/Oeste + Armazém Toscano Fechado (Rota A)
+      addComplexBuilding({ x: -34, z: -20, w: 14, d: 12, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+      addComplexBuilding({ x: -12, z: 2, w: 13, d: 11, wallH: 3.9, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
+      addEnclosedWarehouse({ x: -38, z: 16, w: 12.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x22c55e, barrelColor: 0x7c4a26 });
+      // Casa da Igreja / Biblioteca Norte (CT)
+      addComplexBuilding({ x: 14, z: -26, w: 14, d: 10, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+
+      addBrickMasonryWall({ x: -22, z: 24, length: 8.0, height: 2.7, alongX: false, wallMat, capMat: trimMat, broken: true });
+      addBrickMasonryWall({ x: 12, z: 22, length: 8.5, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+      addLooseBricksCluster({ centers: [[-22, 24], [12, 22], [24, -14]], countPerCenter: 20, color: 0xc96f49, radius: 5.0, seed: 303 });
+
+      // Carros posicionados em ruas planas (fora da colina para evitar carro enterrado!)
+      addRoundedCar({ x: -16, z: -18, bodyColor: 0x991b1b, variant: 'sedan', rotateY: 0.25 });
+      addRoundedCar({ x: 4, z: 26, bodyColor: 0x1e3a8a, variant: 'sedan', rotateY: -0.55 });
+      addRoundedCar({ x: 34, z: -20, bodyColor: 0xfef3c7, variant: 'suv', rotateY: 1.15 });
+      addDumpster({ x: -6, z: 28, rotateY: 0.1, color: 0x1e4620 });
+      addDumpster({ x: 22, z: -4, rotateY: 1.5, color: 0x3f3f46 });
+
+      for (const [tx, tz, st] of [
+        [-48, 8, 'olive'], [48, -6, 'olive'], [-24, 38, 'cypress'], [22, 38, 'cypress'], [-42, -38, 'cypress'], [44, -38, 'olive'],
+      ]) {
+        addDetailedTree({ x: tx, z: tz, style: st, scale: 1.05 });
+      }
+      addBox({ x: -38, y: 0, z: 4, w: 2.0, h: 1.5, d: 2.0, mat: crateMat, addCover: true });
+      addMapDog({ x: 27, z: 4, rotateY: -1.2, coatColor: 0xd97706, collarColor: 0x16a34a });
+      addMapDog({ x: -24, z: 18, rotateY: 0.9, coatColor: 0x57361c, collarColor: 0xdc2626 });
+      addAmbientParticles({ color: 0xd97706, size: 0.22, count: 85, fallSpeed: 1.35, windX: 0.8, windZ: 0.5 });
+
+      if (gameMode === 'training') {
+        addShootingTarget(-10, -30, 0);
+        addShootingTarget(0, -34, 0);
+        addShootingTarget(10, -30, 0);
+        addShootingTarget(-36, -34, 0.25);
+        addShootingTarget(36, -34, -0.25);
+      }
+    };
+
+    if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url) {
+      buildProceduralProvinceFallback();
     }
-
-    // Vila Biblioteca & Apartamentos no Meio/Oeste + Armazém Toscano Fechado (Rota A)
-    addComplexBuilding({ x: -34, z: -20, w: 14, d: 12, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    addComplexBuilding({ x: -12, z: 2, w: 13, d: 11, wallH: 3.9, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
-    addEnclosedWarehouse({ x: -38, z: 16, w: 12.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x22c55e, barrelColor: 0x7c4a26 });
-    // Casa da Igreja / Biblioteca Norte (CT)
-    addComplexBuilding({ x: 14, z: -26, w: 14, d: 10, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
-
-    addBrickMasonryWall({ x: -22, z: 24, length: 8.0, height: 2.7, alongX: false, wallMat, capMat: trimMat, broken: true });
-    addBrickMasonryWall({ x: 12, z: 22, length: 8.5, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-22, 24], [12, 22], [24, -14]], countPerCenter: 20, color: 0xc96f49, radius: 5.0, seed: 303 });
-
-    // Carros posicionados em ruas planas (fora da colina para evitar carro enterrado!)
-    addRoundedCar({ x: -16, z: -18, bodyColor: 0x991b1b, variant: 'sedan', rotateY: 0.25 });
-    addRoundedCar({ x: 4, z: 26, bodyColor: 0x1e3a8a, variant: 'sedan', rotateY: -0.55 });
-    addRoundedCar({ x: 34, z: -20, bodyColor: 0xfef3c7, variant: 'suv', rotateY: 1.15 });
-    addDumpster({ x: -6, z: 28, rotateY: 0.1, color: 0x1e4620 });
-    addDumpster({ x: 22, z: -4, rotateY: 1.5, color: 0x3f3f46 });
-
-    for (const [tx, tz, st] of [
-      [-48, 8, 'olive'], [48, -6, 'olive'], [-24, 38, 'cypress'], [22, 38, 'cypress'], [-42, -38, 'cypress'], [44, -38, 'olive'],
-    ]) {
-      addDetailedTree({ x: tx, z: tz, style: st, scale: 1.05 });
-    }
-    addBox({ x: -38, y: 0, z: 4, w: 2.0, h: 1.5, d: 2.0, mat: crateMat, addCover: true });
-    addMapDog({ x: 27, z: 4, rotateY: -1.2, coatColor: 0xd97706, collarColor: 0x16a34a });
-    addMapDog({ x: -24, z: 18, rotateY: 0.9, coatColor: 0x57361c, collarColor: 0xdc2626 });
-    addAmbientParticles({ color: 0xd97706, size: 0.22, count: 85, fallSpeed: 1.35, windX: 0.8, windZ: 0.5 });
 
     bombSites.A.set(-34, 0, -2);
     bombSites.B.set(34, 0, 5);
@@ -3808,6 +4112,13 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       b_entry: { x: 34, z: 36 }, b_lane: { x: 34, z: 16 }, site_b: { x: 34, z: 5 }, site_b_ct: { x: 36, z: -38 },
     };
     customZoneName = (x, z) => {
+      if (group.userData?.glbMapLoaded) {
+        if (Math.hypot(x - bombSites.A.x, z - bombSites.A.z) < 11) return 'BOMB SITE A';
+        if (gameMode !== 'wingman' && Math.hypot(x - bombSites.B.x, z - bombSites.B.z) < 11) return 'BOMB SITE B';
+        if (z > 30) return 'BASE TR';
+        if (z < -30) return 'BASE CT';
+        return Math.abs(x) < 15 ? 'PÁTIO CENTRAL' : (x < 0 ? 'ROTA A' : 'ROTA B');
+      }
       if (Math.hypot(x + 34, z + 2) < 11) return 'APARTAMENTOS A';
       if (Math.hypot(x - 34, z - 5) < 12) return 'FONTE SITE B';
       if (x > 25 && z > 10 && z < 34) return 'BANANA';
@@ -4229,7 +4540,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     };
   }
 
-  if (gameMode === 'training' && mapId !== 'training_yard' && !isFirstMap) {
+  if (gameMode === 'training' && mapId !== 'training_yard' && !isFirstMap && !isProvinceGlbMap) {
     addShootingTarget(-10, -30, 0);
     addShootingTarget(0, -34, 0);
     addShootingTarget(10, -30, 0);
@@ -4318,7 +4629,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   const addSiteMarker = (id, x, z, radius, colorHex) => {
     const badgeTex = track(makeSiteBadgeTex(id, id === 'A' ? '#f59e0b' : '#38bdf8'));
-    const y = getGroundHeightAt(x, z, 2) + 0.04;
+    const y = (isProvinceGlbMap && group.userData?.glbMapLoaded && bombSites[id]
+      ? bombSites[id].y
+      : getGroundHeightAt(x, z, 2)) + 0.04;
     const decal = new THREE.Mesh(
       track(new THREE.PlaneGeometry(4.4, 4.4)),
       track(new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, opacity: 0.92, depthWrite: false }))
@@ -4449,6 +4762,96 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     removeSandstoneDebugBanner();
   }
 
+  // Carrega o modelo .glb exclusivo do mapa Province (2º à direita de Sandstone) mantendo fallback procedural
+  if (isProvinceGlbMap) {
+    const attachProvinceMapGlb = (template) => {
+      if (isMapDisposed) return false;
+      if (!template) {
+        const reason = _provinceGlbLastError || 'Falha ao carregar .glb';
+        buildProceduralProvinceFallback?.();
+        attachColliderSpatialGrid(colliders, halfExtent);
+        postBuildBindings?.syncRuntimeMap?.();
+        console.warn(`[Province GLB] Mapa ativo="${rawMapId}" (${mapId}) | Fallback ativo: ${reason}`);
+        return false;
+      }
+
+      const glbInstance = instantiateProvinceMapGlb(template);
+      if (PROVINCE_GLB_CONFIG.replaceProceduralVisuals) {
+        proceduralWorldGroup.visible = false;
+        if (proceduralWorldGroup.parent === group) {
+          group.remove(proceduralWorldGroup);
+        }
+      }
+      group.add(glbInstance);
+      group.userData.glbMapLoaded = true;
+      group.userData.glbMapNode = glbInstance;
+
+      if (PROVINCE_GLB_CONFIG.syncGlbCollisions) {
+        syncGlbMapCollisions({
+          glbInstance,
+          colliders,
+          meshObstacles,
+          walkableSurfaces,
+          ramps,
+          spawnPoints,
+          bombSites,
+          waypoints,
+          siteMarkers,
+          halfExtent,
+          setGlbTriGrid: (grid) => {
+            glbTriGrid = grid;
+          },
+          setMapBounds: (bounds) => {
+            mapBounds = bounds;
+          },
+          triGridOptions: {
+            minFloorY: -16.0,
+            minCeilMaxY: -12.0,
+            minWallMaxY: -16.0,
+            maxWorldY: 22.0,
+            maxWallWorldY: 20.0,
+            layerMinY: -14.0,
+            layerMaxY: 20.0,
+          },
+          minSampleY: -14.0,
+          maxSampleY: 9.0,
+          maxSpawnY: 4.5,
+          maxSiteY: 8.5,
+          logPrefix: 'Province GLB',
+        });
+      }
+
+      if (gameMode === 'training') {
+        const tMid = spawnPoints.tr[0] || waypoints?.t_mid;
+        const aSite = bombSites.A;
+        if (aSite) addShootingTarget(aSite.x, aSite.z, 0);
+        if (bombSites.B) addShootingTarget(bombSites.B.x, bombSites.B.z, 0.35);
+        if (tMid) addShootingTarget((tMid.x + (aSite?.x || 0)) * 0.5, (tMid.z + (aSite?.z || 0)) * 0.5, -0.25);
+      }
+
+      postBuildBindings?.syncRuntimeMap?.();
+      group.userData.glbReadyVersion = (group.userData.glbReadyVersion || 0) + 1;
+
+      glbInstance.updateMatrixWorld(true);
+      const glbBox = new THREE.Box3().setFromObject(glbInstance);
+      const glbSize = glbBox.getSize(new THREE.Vector3());
+      console.log(
+        `[Province GLB] .glb carregado! Mapa ativo="${rawMapId}" (${mapId}) | Box3 size=(${glbSize.x.toFixed(2)}, ${glbSize.y.toFixed(2)}, ${glbSize.z.toFixed(2)})`
+      );
+      return true;
+    };
+
+    if (hasCachedGlbProvinceMap) {
+      attachProvinceMapGlb(_provinceGlbTemplateCache);
+    } else if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url) {
+      buildProceduralProvinceFallback?.();
+    } else {
+      loadProvinceMapGlbTemplate().then((template) => {
+        attachProvinceMapGlb(template);
+      });
+    }
+  }
+
   if (gameMode === 'defuse') {
     addSiteMarker('A', bombSites.A.x, bombSites.A.z, 6.0, 0xf59e0b);
     addSiteMarker('B', bombSites.B.x, bombSites.B.z, 6.0, 0x38bdf8);
@@ -4458,7 +4861,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   function updateAmbient(dt) {
     if (!dt || dt <= 0) return;
-    if (isFirstMap && !proceduralWorldGroup.visible) return;
+    if ((isFirstMap || isProvinceGlbMap) && !proceduralWorldGroup.visible) return;
     const step = Math.min(dt, 0.05);
     for (let i = 0; i < animatedDogs.length; i++) {
       const d = animatedDogs[i];
@@ -4570,7 +4973,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   const sun = new THREE.DirectionalLight(atmosphere.sunColor, atmosphere.sunIntensity);
   sun.position.set(44, 82, -36);
   sun.castShadow = true;
-  const shadowRes = csMap.group.userData?.firstMapGlbLoaded ? 1024 : 2048;
+  const shadowRes = (csMap.group.userData?.firstMapGlbLoaded || csMap.group.userData?.glbMapLoaded) ? 1024 : 2048;
   sun.shadow.mapSize.set(shadowRes, shadowRes);
   sun.shadow.camera.near = 8;
   sun.shadow.camera.far = 230;
@@ -4582,8 +4985,8 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   group.add(sun);
 
   const spawns = {
-    T: spawnPoints.tr.map((v) => ({ x: v.x, z: v.z })),
-    CT: spawnPoints.ct.map((v) => ({ x: v.x, z: v.z })),
+    T: spawnPoints.tr.map((v) => ({ x: v.x, y: v.y, z: v.z })),
+    CT: spawnPoints.ct.map((v) => ({ x: v.x, y: v.y, z: v.z })),
   };
 
   const sites = {
@@ -4591,42 +4994,61 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     B: { id: 'B', name: 'Bomb Site B', x: bombSites.B.x, z: bombSites.B.z, radius: 6.0, color: 0x38bdf8 },
   };
 
-  const validCoverSpots = [];
-  const boundLim = halfExtent - 1.5;
-  for (let i = 0; i < coverSpots.length; i++) {
-    const sp = coverSpots[i];
-    if (Math.abs(sp.x) > boundLim || Math.abs(sp.z) > boundLim) continue;
-    let blocked = false;
-    for (let j = 0; j < colliders.length; j++) {
-      const c = colliders[j];
-      if (c.minY >= 1.4 || c.maxY <= 0.35) continue;
-      if (
-        sp.x > c.minX - 0.55 && sp.x < c.maxX + 0.55 &&
-        sp.z > c.minZ - 0.55 && sp.z < c.maxZ + 0.55
-      ) {
-        blocked = true;
-        break;
+  const collectValidCoverSpots = () => {
+    const out = [];
+    const useGlbTri = csMap.hasGlbTriGrid?.();
+    const mb = useGlbTri ? csMap.getMapBounds?.() : null;
+    const boundLim = halfExtent - 1.5;
+    for (let i = 0; i < coverSpots.length; i++) {
+      const sp = coverSpots[i];
+      if (mb) {
+        if (sp.x < mb.minX + 0.8 || sp.x > mb.maxX - 0.8 || sp.z < mb.minZ + 0.8 || sp.z > mb.maxZ - 0.8) continue;
+      } else if (Math.abs(sp.x) > boundLim || Math.abs(sp.z) > boundLim) {
+        continue;
+      }
+      const py = getGroundHeightAt(sp.x, sp.z, 2.0);
+      let blocked = false;
+      if (useGlbTri) {
+        if (py < mb.minY - 1.2 || csMap.isActorBlockedAt(sp.x, py, sp.z, 0.44, 1.65, GLB_STEP_ALLOW)) {
+          blocked = true;
+        } else if (csMap.getCeilingHeightAt && csMap.getCeilingHeightAt(sp.x, sp.z, py) - py < 1.70) {
+          blocked = true;
+        }
+      } else {
+        for (let j = 0; j < colliders.length; j++) {
+          const c = colliders[j];
+          if (c.minY >= 1.4 || c.maxY <= 0.35) continue;
+          if (
+            sp.x > c.minX - 0.55 && sp.x < c.maxX + 0.55 &&
+            sp.z > c.minZ - 0.55 && sp.z < c.maxZ + 0.55
+          ) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (blocked) continue;
+      let dup = false;
+      for (let k = 0; k < out.length; k++) {
+        const ex = out[k];
+        if ((ex.x - sp.x) ** 2 + (ex.z - sp.z) ** 2 < 2.4) {
+          dup = true;
+          break;
+        }
+      }
+      if (!dup) {
+        out.push({
+          x: sp.x,
+          z: sp.z,
+          y: py,
+          obsX: sp.obsX ?? sp.x,
+          obsZ: sp.obsZ ?? sp.z,
+        });
       }
     }
-    if (blocked) continue;
-    let dup = false;
-    for (let k = 0; k < validCoverSpots.length; k++) {
-      const ex = validCoverSpots[k];
-      if ((ex.x - sp.x) ** 2 + (ex.z - sp.z) ** 2 < 2.4) {
-        dup = true;
-        break;
-      }
-    }
-    if (!dup) {
-      validCoverSpots.push({
-        x: sp.x,
-        z: sp.z,
-        y: getGroundHeightAt(sp.x, sp.z, 2.0),
-        obsX: sp.obsX ?? sp.x,
-        obsZ: sp.obsZ ?? sp.z,
-      });
-    }
-  }
+    return out;
+  };
+  const validCoverSpots = collectValidCoverSpots();
 
   const buildNavArgs = () => {
     const useGlbTri = csMap.hasGlbTriGrid?.();
@@ -4642,6 +5064,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
       isBlockedFn: useGlbTri
         ? (x, y, z, r) => csMap.isActorBlockedAt(x, y, z, r, 1.62, GLB_STEP_ALLOW)
         : undefined,
+      getCeilingHeightAt: useGlbTri ? csMap.getCeilingHeightAt : undefined,
     };
   };
 
@@ -4650,7 +5073,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   const mapObj = {
     id: mapId,
     mapKey: resolvedKey,
-    isGlbMap: !!group.userData?.firstMapGlbLoaded,
+    isGlbMap: !!(group.userData?.firstMapGlbLoaded || group.userData?.glbMapLoaded),
     group,
     colliders,
     meshObstacles,
@@ -4697,22 +5120,23 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
 
   csMap.setPostBuildBindings?.({
     syncRuntimeMap() {
-      mapObj.isGlbMap = !!group.userData?.firstMapGlbLoaded;
+      mapObj.isGlbMap = !!(group.userData?.firstMapGlbLoaded || group.userData?.glbMapLoaded);
       mapObj.mapBounds = csMap.getMapBounds?.() || null;
       spawns.T.length = 0;
       for (let i = 0; i < spawnPoints.tr.length; i++) {
         const v = spawnPoints.tr[i];
-        spawns.T.push({ x: v.x, z: v.z });
+        spawns.T.push({ x: v.x, y: v.y, z: v.z });
       }
       spawns.CT.length = 0;
       for (let i = 0; i < spawnPoints.ct.length; i++) {
         const v = spawnPoints.ct[i];
-        spawns.CT.push({ x: v.x, z: v.z });
+        spawns.CT.push({ x: v.x, y: v.y, z: v.z });
       }
       sites.A.x = bombSites.A.x;
       sites.A.z = bombSites.A.z;
       sites.B.x = bombSites.B.x;
       sites.B.z = bombSites.B.z;
+      mapObj.coverSpots = collectValidCoverSpots();
 
       const nextNav = buildMapNavMesh(buildNavArgs());
       mapObj.navMesh?.dispose?.();

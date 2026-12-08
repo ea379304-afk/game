@@ -16,7 +16,7 @@ import {
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
 import { disposeObject3D, updateAnimatedSkinMaterials } from './skinMaterial.js';
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
-import { buildMap, MAPS_META, preloadFirstMapGlb, resolveCSMapId } from './map.js';
+import { buildMap, MAPS_META, preloadFirstMapGlb, preloadProvinceMapGlb, resolveCSMapId } from './map.js';
 import { TacticalAudio } from './audio.js';
 import { CombatSystem, resolveHorizontalCollision, resolveDynamicSeparation, hasLineOfSight } from './combat.js';
 import { BotManager } from './bots.js';
@@ -308,6 +308,9 @@ class StandoffEngine {
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
     preloadFirstMapGlb();
+    if (resolveCSMapId(this.save?.matchPrefs?.mapId) === 'inferno_town') {
+      preloadProvinceMapGlb();
+    }
 
     this.lastTime = performance.now();
     this._loop(this.lastTime);
@@ -829,6 +832,9 @@ class StandoffEngine {
         if (resolveCSMapId(prefs.mapId) === 'dust_mirage') {
           this.csLoadingOverlay.setProgress(0.32, 'Carregando cenário Sandstone 3D e colisões...');
           await preloadFirstMapGlb();
+        } else if (resolveCSMapId(prefs.mapId) === 'inferno_town') {
+          this.csLoadingOverlay.setProgress(0.32, `Carregando cenário ${mapMeta.name} 3D e colisões...`);
+          await preloadProvinceMapGlb();
         }
         this.csLoadingOverlay.setProgress(0.66, 'Construindo mapa 3D tático e pontos de cobertura...');
         await new Promise((r) => setTimeout(r, 60));
@@ -847,13 +853,19 @@ class StandoffEngine {
         console.error('Match load error:', err);
         this._startingMatch = false;
         this.mode = 'LOBBY';
-        this.csLoadingOverlay.hide();
-        restoreLobbyStageCam();
-        this.hud.setInMatchVisible(false);
-        this.lobbyUI.setVisible(true);
-        const msg = document.getElementById('engine-error-msg');
-        if (msg) msg.textContent = String(err?.message || err);
-        document.getElementById('engine-error-banner')?.classList.remove('hidden');
+        try { this.csLoadingOverlay.hide(); } catch (_) {}
+        try { restoreLobbyStageCam(); } catch (_) {}
+        try { this.hud.setInMatchVisible(false); } catch (_) {}
+        try { this.lobbyUI.setVisible(true); } catch (_) {}
+        showEngineErrorBanner({
+          title: 'ERRO AO INICIAR PARTIDA',
+          message: `Falha ao preparar ${mapMeta?.name || 'o mapa'}: ${String(err?.message || err)}`,
+          retryLabel: 'TENTAR NOVAMENTE',
+          showCloseToLobby: true,
+          onRetry: () => {
+            this.startMatchFromPrefs();
+          },
+        });
       }
     };
 
@@ -878,7 +890,10 @@ class StandoffEngine {
     this.botManager.clearBots();
 
     this.map = buildMap(this.scene, prefs.mapId, prefs.gameMode);
-    this._syncedGlbVersion = this.map?.group?.userData?.firstMapGlbReadyVersion || 0;
+    this._syncedGlbVersion = Math.max(
+      this.map?.group?.userData?.firstMapGlbReadyVersion || 0,
+      this.map?.group?.userData?.glbReadyVersion || 0
+    );
     if (this.map.isGlbMap) {
       this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = true;
@@ -1460,7 +1475,8 @@ class StandoffEngine {
     const pSpawns = this.map.spawns?.[this.player.team] || [];
     if (pSpawns.length && this.player.alive) {
       const sp = pSpawns[0];
-      const gy = getY(sp.x, sp.z, 4.0);
+      const refY = (this.map.mapKey === 'inferno_town' && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
+      const gy = getY(sp.x, sp.z, refY);
       this.player.pos.set(sp.x, gy, sp.z);
       this.player.velX = 0;
       this.player.velY = 0;
@@ -1476,7 +1492,8 @@ class StandoffEngine {
       const teamSpawns = this.map.spawns?.[b.team] || [];
       if (b.alive && teamSpawns.length) {
         const sp = teamSpawns[(b.slotIndex + (b.team === this.player.team ? 1 : 0)) % teamSpawns.length];
-        const by = getY(sp.x, sp.z, 4.0);
+        const refY = (this.map.mapKey === 'inferno_town' && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
+        const by = getY(sp.x, sp.z, refY);
         b.pos.set(sp.x, by, sp.z);
         b.route = this.botManager._buildRoute(b.team, b.assignedSite || 'A', b.slotIndex || 0, mode, b.role);
         b.routeIdx = 0;
@@ -2678,7 +2695,10 @@ class StandoffEngine {
   }
 
   _updateMatch(dt) {
-    const readyVer = this.map?.group?.userData?.firstMapGlbReadyVersion || 0;
+    const readyVer = Math.max(
+      this.map?.group?.userData?.firstMapGlbReadyVersion || 0,
+      this.map?.group?.userData?.glbReadyVersion || 0
+    );
     if (readyVer > (this._syncedGlbVersion || 0)) {
       this._syncedGlbVersion = readyVer;
       this._syncActorsToLoadedGlb();
@@ -4105,8 +4125,40 @@ class StandoffEngine {
   }
 }
 
+function showEngineErrorBanner({
+  title = 'FALHA AO CARREGAR THREE.JS',
+  message = 'Ocorreu um erro inesperado no motor 3D.',
+  retryLabel = 'TENTAR NOVAMENTE',
+  showCloseToLobby = false,
+  onRetry = () => location.reload(),
+} = {}) {
+  const banner = document.getElementById('engine-error-banner');
+  const titleEl = document.getElementById('engine-error-title');
+  const msgEl = document.getElementById('engine-error-msg');
+  const retryBtn = document.getElementById('btn-retry-load');
+  const closeBtn = document.getElementById('btn-error-close');
+
+  if (titleEl) titleEl.textContent = title;
+  if (msgEl) msgEl.textContent = message;
+  if (closeBtn) {
+    closeBtn.classList.toggle('hidden', !showCloseToLobby);
+    closeBtn.onclick = () => {
+      banner?.classList.add('hidden');
+    };
+  }
+  if (retryBtn) {
+    retryBtn.textContent = retryLabel;
+    retryBtn.onclick = () => {
+      banner?.classList.add('hidden');
+      onRetry();
+    };
+  }
+  banner?.classList.remove('hidden');
+}
+
 try {
   const engine = new StandoffEngine();
+  window.__ravenEngineBooted = true;
   window.DustOpsBridge = {
     applySafeInsets: (insets) => engine.hud.applySafeInsets(insets),
     handleAndroidBack: () => engine.handleAndroidBack(),
@@ -4118,8 +4170,12 @@ try {
 } catch (err) {
   console.error('StandoffEngine init error:', err);
   window.AndroidBridge?.notifyEngineReady();
-  document.getElementById('engine-error-banner')?.classList.remove('hidden');
-  const msg = document.getElementById('engine-error-msg');
-  if (msg) msg.textContent = String(err?.message || err);
-  document.getElementById('btn-retry-load')?.addEventListener('click', () => location.reload());
+  const threeLoaded = typeof THREE !== 'undefined' && typeof THREE.WebGLRenderer === 'function';
+  showEngineErrorBanner({
+    title: threeLoaded ? 'ERRO AO INICIALIZAR MOTOR 3D' : 'FALHA AO CARREGAR THREE.JS',
+    message: String(err?.message || err),
+    retryLabel: 'TENTAR NOVAMENTE',
+    showCloseToLobby: false,
+    onRetry: () => location.reload(),
+  });
 }
