@@ -616,7 +616,7 @@ export class HudController {
       btn.innerHTML = `
         <div class="buy-item-top"><span>🔪 ${k.name.toUpperCase()}</span><span class="buy-item-price">${owned ? 'EQUIPADA' : `$${kPrice}`}</span></div>
         <div class="buy-item-cat">Faca • Slot 3</div>
-        <div class="buy-item-desc">${k.drawStyle === 'butterfly_flip' ? 'Butterfly articulada com giro sincronizado na mão.' : 'Faca tática exclusiva com efeito especial ao equipar.'}</div>
+        <div class="buy-item-desc">${k.drawStyle === 'butterfly_flip' ? 'Balisong articulada com giro fluido na mão.' : k.drawStyle === 'karambit_spin' ? 'Lâmina curva com anel giratório tático.' : 'Baioneta militar serrilhada de combate.'}</div>
       `;
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -631,7 +631,7 @@ export class HudController {
     this.el.sbScoreCt.textContent = scoreCT;
     const modeLabels = {
       defuse: 'DESARME • MELHOR DE 15',
-      wingman: 'ALIADOS 2v2 • SITE A',
+      wingman: 'ALIADOS • SITE A',
       tdm: 'MATA-MATA • 30 ABATES',
       armsrace: 'CORRIDA ARMADA',
       sniper: 'DUELO DE SNIPERS',

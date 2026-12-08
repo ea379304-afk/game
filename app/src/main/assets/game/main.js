@@ -16,7 +16,7 @@ import {
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
 import { disposeObject3D, updateAnimatedSkinMaterials } from './skinMaterial.js';
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
-import { buildMap, MAPS_META } from './map.js';
+import { buildMap, MAPS_META, preloadFirstMapGlb, resolveCSMapId } from './map.js';
 import { TacticalAudio } from './audio.js';
 import { CombatSystem, resolveHorizontalCollision, resolveDynamicSeparation, hasLineOfSight } from './combat.js';
 import { BotManager } from './bots.js';
@@ -198,6 +198,8 @@ class StandoffEngine {
     this.defuserRig = null;
     this.weaponAnim = { draw: 0, recoil: 0, slash: 0, flash: 0, inspect: 0, bobPhase: 0 };
     this._drawDuration = 0.28;
+    this._cockDrawPending = false;
+    this._knifeSlashDuration = 0.24;
     this._butterflySnapPlayed = false;
     this.adsLerp = 0;
     this.elapsedTime = 0;
@@ -305,6 +307,7 @@ class StandoffEngine {
     this.hud.setInMatchVisible(false);
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
+    preloadFirstMapGlb();
 
     this.lastTime = performance.now();
     this._loop(this.lastTime);
@@ -463,7 +466,11 @@ class StandoffEngine {
         let wMesh;
         let specialFx = null;
         if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
-          const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId);
+          const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
+            isStatTrack: !!it.statTrack,
+            statCount: it.statKills || 0,
+            viewMode: 'inspect',
+          });
           wMesh = detailedRig.mesh;
           const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
           specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
@@ -518,9 +525,12 @@ class StandoffEngine {
       } else if (cfg.mode === 'agent' && cfg.agentSkin) {
         const ag = cfg.agentSkin;
         const side = cfg.kitSide || ag.side || 'CT';
-        const wId = side === 'CT'
-          ? (this.save.equippedLobbyWeaponCT || 'm4a1')
-          : (this.save.equippedLobbyWeaponTR || 'akr');
+        const isHulkAgent = ag.archetype === 'hulk' || ag.id === 'tr_hulk';
+        const wId = (isHulkAgent && !cfg.weaponItem)
+          ? null
+          : side === 'CT'
+            ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+            : (this.save.equippedLobbyWeaponTR || 'akr');
         const op = mountSkinOnScene(
           this.lobbyScene,
           null,
@@ -562,7 +572,11 @@ class StandoffEngine {
       let wMesh;
       let specialFx = null;
       if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
-        const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId);
+        const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
+          isStatTrack: !!it.statTrack,
+          statCount: it.statKills || 0,
+          viewMode: 'inspect',
+        });
         wMesh = detailedRig.mesh;
         const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
         specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
@@ -596,9 +610,12 @@ class StandoffEngine {
       const team = ag.side === 'CT' ? 'CT' : 'T';
       const sideKey = team === 'CT' ? 'CT' : 'TR';
       const glove = getEquippedGlove(this.save, team);
-      const wId = sideKey === 'CT'
-        ? (this.save.equippedLobbyWeaponCT || 'm4a1')
-        : (this.save.equippedLobbyWeaponTR || 'akr');
+      const isHulkAgent = ag.archetype === 'hulk' || ag.id === 'tr_hulk';
+      const wId = isHulkAgent
+        ? null
+        : sideKey === 'CT'
+          ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+          : (this.save.equippedLobbyWeaponTR || 'akr');
       this._applyLobbyWeather(hasDarkStormEquipped(this.save, team));
       const op = mountSkinOnScene(
         this.lobbyScene,
@@ -745,6 +762,8 @@ class StandoffEngine {
   // TRANSITION: LOBBY <-> MATCH WITH VARIED CS:GO LOADING & SHOULDER STANCE
   // =========================================================================
   startMatchFromPrefs() {
+    if (this._startingMatch) return;
+    this._startingMatch = true;
     this.endMatchOverlay?.close();
     this.hud.hideBanner();
     const prefs = this.save.matchPrefs;
@@ -754,11 +773,12 @@ class StandoffEngine {
       tdm: 'MATA-MATA',
       armsrace: 'CORRIDA ARMADA',
       sniper: 'SNIPER',
-      wingman: 'ALIADOS 2v2',
+      wingman: 'ALIADOS',
       pistols: 'MODO PISTOLA',
       training: 'TREINAMENTO',
     };
-    const modeLabel = `${modeNames[prefs.gameMode] || 'PARTIDA'} • ${prefs.teamSize}v${prefs.teamSize}`;
+    const ts = Math.max(5, Math.min(15, Math.round(Number(prefs.teamSize) || 5)));
+    const modeLabel = `${modeNames[prefs.gameMode] || 'PARTIDA'} • ${ts}v${ts}`;
 
     if (this.lobbyInspectTarget) {
       this.lobbyInspectTarget = null;
@@ -803,32 +823,41 @@ class StandoffEngine {
       this._rebuildLobbyStageActor();
     };
 
-    setTimeout(() => {
-      this.csLoadingOverlay.setProgress(0.52, 'Construindo mapa 3D tático e pontos de cobertura...');
-      setTimeout(() => {
-        try {
-          this._enterMatch(prefs);
-          this.csLoadingOverlay.setProgress(0.88, 'Posicionando esquadrões e ativando barreira de 10s...');
-          setTimeout(() => {
-            this.csLoadingOverlay.setProgress(1.0, 'Pronto para o combate!');
-            setTimeout(() => {
-              this.csLoadingOverlay.hide();
-              restoreLobbyStageCam();
-            }, 220);
-          }, 140);
-        } catch (err) {
-          console.error('Match load error:', err);
-          this.mode = 'LOBBY';
-          this.csLoadingOverlay.hide();
-          restoreLobbyStageCam();
-          this.hud.setInMatchVisible(false);
-          this.lobbyUI.setVisible(true);
-          const msg = document.getElementById('engine-error-msg');
-          if (msg) msg.textContent = String(err?.message || err);
-          document.getElementById('engine-error-banner')?.classList.remove('hidden');
+    const runAsyncLoad = async () => {
+      try {
+        await new Promise((r) => setTimeout(r, 80));
+        if (resolveCSMapId(prefs.mapId) === 'dust_mirage') {
+          this.csLoadingOverlay.setProgress(0.32, 'Carregando cenário Sandstone 3D e colisões...');
+          await preloadFirstMapGlb();
         }
-      }, 150);
-    }, 150);
+        this.csLoadingOverlay.setProgress(0.66, 'Construindo mapa 3D tático e pontos de cobertura...');
+        await new Promise((r) => setTimeout(r, 60));
+
+        this._enterMatch(prefs);
+        this.csLoadingOverlay.setProgress(0.92, 'Posicionando esquadrões e ativando barreira de 10s...');
+        setTimeout(() => {
+          this.csLoadingOverlay.setProgress(1.0, 'Pronto para o combate!');
+          setTimeout(() => {
+            this._startingMatch = false;
+            this.csLoadingOverlay.hide();
+            restoreLobbyStageCam();
+          }, 180);
+        }, 100);
+      } catch (err) {
+        console.error('Match load error:', err);
+        this._startingMatch = false;
+        this.mode = 'LOBBY';
+        this.csLoadingOverlay.hide();
+        restoreLobbyStageCam();
+        this.hud.setInMatchVisible(false);
+        this.lobbyUI.setVisible(true);
+        const msg = document.getElementById('engine-error-msg');
+        if (msg) msg.textContent = String(err?.message || err);
+        document.getElementById('engine-error-banner')?.classList.remove('hidden');
+      }
+    };
+
+    runAsyncLoad();
   }
 
   _enterMatch(prefs) {
@@ -849,6 +878,13 @@ class StandoffEngine {
     this.botManager.clearBots();
 
     this.map = buildMap(this.scene, prefs.mapId, prefs.gameMode);
+    this._syncedGlbVersion = this.map?.group?.userData?.firstMapGlbReadyVersion || 0;
+    if (this.map.isGlbMap) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    } else {
+      this.renderer.shadowMap.autoUpdate = true;
+    }
     this.combat.setMap(this.map);
     this.botManager.setMap(this.map);
 
@@ -953,6 +989,7 @@ class StandoffEngine {
         this.map.dispose();
         this.map = null;
       }
+      this.renderer.shadowMap.autoUpdate = true;
       this.hud.setInMatchVisible(false);
       this.lobbyUI.setVisible(true);
       this.lobbyUI.refreshAll?.();
@@ -1054,7 +1091,7 @@ class StandoffEngine {
     const spawnList = this.map.spawns[team] || [{ x: 0, z: 0 }];
     const spawn = spawnList[0];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
-    const gy = getY(spawn.x, spawn.z, 0);
+    const gy = spawn.y ?? getY(spawn.x, spawn.z, 4.0);
 
     let slot1 = null;
     let slot2 = startPistol;
@@ -1215,9 +1252,15 @@ class StandoffEngine {
       const hasKnifeSkin = wId === 'gold_knife' || Number(skinId) > 0;
       this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode, hasKnifeSkin);
       this._drawDuration = this.knifeEquipAnimator.duration || 1.55;
+      this._cockDrawPending = false;
+    } else if (this.weaponRig.cockConfig) {
+      this.knifeEquipAnimator.active = false;
+      this._drawDuration = this.weaponRig.cockConfig.drawDuration || 0.48;
+      this._cockDrawPending = true;
     } else {
       this.knifeEquipAnimator.active = false;
       this._drawDuration = 0.28;
+      this._cockDrawPending = false;
     }
     this.weaponAnim.draw = this._drawDuration;
     if (this.weaponRig.specialFx) {
@@ -1270,7 +1313,7 @@ class StandoffEngine {
 
     const spawn = this.map.spawns[this.player.team][0];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
-    const gy = getY(spawn.x, spawn.z, 0);
+    const gy = spawn.y ?? getY(spawn.x, spawn.z, 4.0);
     this.player.alive = true;
     this.player.hp = 100;
     this.player.pos.set(spawn.x, gy, spawn.z);
@@ -1339,54 +1382,7 @@ class StandoffEngine {
       this.roundTimer = BUY_DURATION;
       this._buyUnlockedByElimination = false;
       this._eliminatedInMatch = false;
-
-      const computeTeamBox = (teamKey, color) => {
-        const pts = [];
-        const spawns = this.map?.spawns?.[teamKey] || [];
-        for (const sp of spawns) pts.push({ x: sp.x, z: sp.z, y: getY(sp.x, sp.z, 0) });
-        if (this.player?.team === teamKey) {
-          pts.push({ x: this.player.pos.x, z: this.player.pos.z, y: this.player.pos.y });
-        }
-        for (const b of this.botManager.bots) {
-          if (b.alive && b.team === teamKey) pts.push({ x: b.pos.x, z: b.pos.z, y: b.pos.y });
-        }
-        if (!pts.length) return null;
-        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, baseY = pts[0].y;
-        for (const p of pts) {
-          if (p.x < minX) minX = p.x;
-          if (p.x > maxX) maxX = p.x;
-          if (p.z < minZ) minZ = p.z;
-          if (p.z > maxZ) maxZ = p.z;
-          baseY = Math.min(baseY, p.y);
-        }
-        const pad = 2.2;
-        return {
-          minX: minX - pad,
-          maxX: maxX + pad,
-          minZ: minZ - pad,
-          maxZ: maxZ + pad,
-          y: baseY,
-          height: 2.35,
-          wallThickness: 0.28,
-          durationSeconds: BUY_DURATION,
-          color,
-        };
-      };
-
-      const barrierSpecs = [
-        computeTeamBox('T', 0xf59e0b),
-        computeTeamBox('CT', 0x00e5ff),
-      ].filter(Boolean);
-
-      for (const spec of barrierSpecs) {
-        const barrier = createPreMatchRectangularBarrier(spec);
-        this.scene.add(barrier.group);
-        const cols = barrier.getCollidersIfActive();
-        if (this.map?.colliders && cols.length) {
-          this.map.colliders.push(...cols);
-        }
-        this.roundBarriers.push(barrier);
-      }
+      this._spawnBuyBarriers(BUY_DURATION);
     } else {
       // Rodadas seguintes: sem barreira; loja só aparece se o jogador foi eliminado
       this.roundPhase = combatSpec.phase;
@@ -1399,6 +1395,99 @@ class StandoffEngine {
     this.hud.el.buyMenu?.classList.add('hidden');
     this.hud.setBuyButtonVisible(this._isBuyAllowed());
     this._rebuildWeaponRig();
+  }
+
+  _spawnBuyBarriers(durationSeconds = BUY_DURATION) {
+    this._clearRoundBarriers();
+    const getY = this.map?.getGroundHeightAt || this.map?.getGroundHeight;
+    if (!getY) return;
+    const computeTeamBox = (teamKey, color) => {
+      const pts = [];
+      const spawns = this.map?.spawns?.[teamKey] || [];
+      for (const sp of spawns) pts.push({ x: sp.x, z: sp.z, y: getY(sp.x, sp.z, 2.5) });
+      if (this.player?.team === teamKey) {
+        pts.push({ x: this.player.pos.x, z: this.player.pos.z, y: this.player.pos.y });
+      }
+      for (const b of this.botManager.bots) {
+        if (b.alive && b.team === teamKey) pts.push({ x: b.pos.x, z: b.pos.z, y: b.pos.y });
+      }
+      if (!pts.length) return null;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, baseY = pts[0].y;
+      for (const p of pts) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+        baseY = Math.min(baseY, p.y);
+      }
+      const pad = 2.2;
+      return {
+        minX: minX - pad,
+        maxX: maxX + pad,
+        minZ: minZ - pad,
+        maxZ: maxZ + pad,
+        y: baseY,
+        height: 2.35,
+        wallThickness: 0.28,
+        durationSeconds,
+        color,
+      };
+    };
+
+    const barrierSpecs = [
+      computeTeamBox('T', 0xf59e0b),
+      computeTeamBox('CT', 0x00e5ff),
+    ].filter(Boolean);
+
+    for (const spec of barrierSpecs) {
+      const barrier = createPreMatchRectangularBarrier(spec);
+      this.scene.add(barrier.group);
+      const cols = barrier.getCollidersIfActive();
+      if (this.map?.colliders && cols.length) {
+        this.map.colliders.push(...cols);
+      }
+      this.roundBarriers.push(barrier);
+    }
+  }
+
+  _syncActorsToLoadedGlb() {
+    if (!this.map || !this.player) return;
+    if (this.map.isGlbMap) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+    const pSpawns = this.map.spawns?.[this.player.team] || [];
+    if (pSpawns.length && this.player.alive) {
+      const sp = pSpawns[0];
+      const gy = getY(sp.x, sp.z, 4.0);
+      this.player.pos.set(sp.x, gy, sp.z);
+      this.player.velX = 0;
+      this.player.velY = 0;
+      this.player.velZ = 0;
+      this.player.grounded = true;
+      this.player.eyeY = gy + (this.player.crouching ? 1.06 : 1.62);
+    }
+
+    const mode = this.save?.matchPrefs?.gameMode || 'defuse';
+    const bots = this.botManager?.bots || [];
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      const teamSpawns = this.map.spawns?.[b.team] || [];
+      if (b.alive && teamSpawns.length) {
+        const sp = teamSpawns[(b.slotIndex + (b.team === this.player.team ? 1 : 0)) % teamSpawns.length];
+        const by = getY(sp.x, sp.z, 4.0);
+        b.pos.set(sp.x, by, sp.z);
+        b.route = this.botManager._buildRoute(b.team, b.assignedSite || 'A', b.slotIndex || 0, mode, b.role);
+        b.routeIdx = 0;
+        b.navPath = null;
+        b.navPolyIds = null;
+      }
+    }
+
+    if (this.roundPhase === 'BUY' && this.roundTimer > 0.25) {
+      this._spawnBuyBarriers(this.roundTimer);
+    }
   }
 
   _isBuyCapableMode(mode = this.save?.matchPrefs?.gameMode) {
@@ -1576,7 +1665,14 @@ class StandoffEngine {
       if (this.player.fireCooldown > 0 || this.player.reloadTimer > 0) return;
       if (!isInitialClick) return;
       this.player.fireCooldown = weapon.fireRate;
+      this._knifeSlashDuration = 0.24;
       this.weaponAnim.slash = 0.24;
+      if (this.knifeEquipAnimator?.active && this.weaponRig?.knifeRig?.mesh) {
+        this.knifeEquipAnimator.active = false;
+        this.knifeEquipAnimator.fingerOpenRatio = 0;
+        this.weaponRig.knifeRig.mesh.position.set(0, 0, 0);
+        this.weaponRig.knifeRig.mesh.rotation.set(0, 0, 0);
+      }
       this.audio.playKnife(false);
       this.combat.knifeSlash({
         origin: this.camera.position,
@@ -1643,6 +1739,9 @@ class StandoffEngine {
         colliders: this.map?.colliders || [],
         targets,
         shooterHeightY: this.player.pos.y,
+        raycastWorldFn: this.map?.hasGlbTriGrid?.()
+          ? (orig, dir, maxD) => this.map.raycastTriGrid(orig, dir, maxD)
+          : null,
       });
 
       if (!fireRes.fired) {
@@ -1654,6 +1753,8 @@ class StandoffEngine {
 
       this.player.shotsFired = (this.player.shotsFired || 0) + 1;
       this.player.fireCooldown = weapon.fireRate;
+      this.weaponAnim.draw = 0;
+      this._cockDrawPending = false;
       this.weaponAnim.recoil = 0.14;
       this.weaponAnim.flash = 0.045;
       this.weaponAnim.inspect = 0;
@@ -1698,6 +1799,8 @@ class StandoffEngine {
     ammo.clip--;
     this.player.shotsFired = (this.player.shotsFired || 0) + 1;
     this.player.fireCooldown = weapon.fireRate;
+    this.weaponAnim.draw = 0;
+    this._cockDrawPending = false;
     this.weaponAnim.recoil = 0.14;
     this.weaponAnim.flash = 0.045;
     this.weaponAnim.inspect = 0;
@@ -1764,7 +1867,14 @@ class StandoffEngine {
     if (weapon.slot === 3) {
       if (this.player.fireCooldown > 0) return;
       this.player.fireCooldown = weapon.heavyFireRate;
+      this._knifeSlashDuration = 0.30;
       this.weaponAnim.slash = 0.30;
+      if (this.knifeEquipAnimator?.active && this.weaponRig?.knifeRig?.mesh) {
+        this.knifeEquipAnimator.active = false;
+        this.knifeEquipAnimator.fingerOpenRatio = 0;
+        this.weaponRig.knifeRig.mesh.position.set(0, 0, 0);
+        this.weaponRig.knifeRig.mesh.rotation.set(0, 0, 0);
+      }
       this.audio.playKnife(true);
       this.combat.knifeSlash({
         origin: this.camera.position,
@@ -1941,6 +2051,8 @@ class StandoffEngine {
         elapsed: 0,
         duration: 0.42,
       };
+      this._drawDuration = 0.28;
+      this._cockDrawPending = false;
       this.weaponAnim.draw = 0.28;
       this.audio.playFootstep?.(false);
       return;
@@ -2125,7 +2237,7 @@ class StandoffEngine {
     const spawns = this.map.spawns[this.player.team];
     const sp = spawns[Math.floor(Math.random() * spawns.length)];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
-    const gy = getY(sp.x, sp.z, 0);
+    const gy = sp.y ?? getY(sp.x, sp.z, 4.0);
     this._restoreAllBotHeads();
     this.spectateBotId = null;
     this.hud.setSpectating(false);
@@ -2566,6 +2678,11 @@ class StandoffEngine {
   }
 
   _updateMatch(dt) {
+    const readyVer = this.map?.group?.userData?.firstMapGlbReadyVersion || 0;
+    if (readyVer > (this._syncedGlbVersion || 0)) {
+      this._syncedGlbVersion = readyVer;
+      this._syncActorsToLoadedGlb();
+    }
     const mode = this.save.matchPrefs.gameMode;
     this.map?.updateAmbient?.(dt);
 
@@ -2881,7 +2998,7 @@ class StandoffEngine {
       const baseY = THREE.MathUtils.lerp(v.startY, v.endY, t);
       const arcHeight = Math.max(0.45, v.peakY - Math.min(v.startY, v.endY));
       this.player.pos.y = baseY + Math.sin(rawT * Math.PI) * arcHeight;
-      resolveHorizontalCollision(this.player.pos, 0.40, this.map.colliders, this.player.pos.y, 1.48, 'window_sill');
+      resolveHorizontalCollision(this.player.pos, 0.40, this.map.colliders, this.player.pos.y, 1.48, 'window_sill', this.map, 0.60);
 
       const vaultCamDip = Math.sin(rawT * Math.PI) * 0.10;
       const vaultRoll = Math.sin(rawT * Math.PI) * -0.075;
@@ -2990,40 +3107,114 @@ class StandoffEngine {
     this.player.velX = (this.player.velX || 0) + (targetVX - (this.player.velX || 0)) * blend;
     this.player.velZ = (this.player.velZ || 0) + (targetVZ - (this.player.velZ || 0)) * blend;
 
-    this.player.pos.x += this.player.velX * dt;
-    this.player.pos.z += this.player.velZ * dt;
-    this.player.lastMoveSpeed = Math.hypot(this.player.velX, this.player.velZ);
-
+    const isGlb = !!this.map?.isGlbMap;
+    const playerRadius = isGlb ? 0.30 : 0.42;
+    const MAX_STEP_UP = isGlb ? 0.65 : 0.62;
     const colHeight = isSliding ? 1.0 : (this.player.crouching ? 1.15 : 1.68);
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
-    const probeY = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
-    const stepElevationY = (probeY > this.player.pos.y && (probeY - this.player.pos.y) <= 0.62) ? probeY : this.player.pos.y;
-    resolveHorizontalCollision(this.player.pos, 0.42, this.map.colliders, stepElevationY, colHeight);
+    const prevFeetY = this.player.pos.y;
+
+    const moveDX = this.player.velX * dt;
+    const moveDZ = this.player.velZ * dt;
+    this.player.lastMoveSpeed = Math.hypot(this.player.velX, this.player.velZ);
+
+    if (isGlb) {
+      const moveDist = Math.hypot(moveDX, moveDZ);
+      const subSteps = Math.min(8, Math.max(1, Math.ceil(moveDist / 0.14)));
+      const stepDX = moveDX / subSteps;
+      const stepDZ = moveDZ / subSteps;
+      const subPrevPos = { x: 0, y: 0, z: 0 };
+      for (let s = 0; s < subSteps; s++) {
+        const subPrevX = this.player.pos.x;
+        const subPrevZ = this.player.pos.z;
+        const curFeetY = this.player.pos.y;
+        subPrevPos.x = subPrevX;
+        subPrevPos.y = curFeetY;
+        subPrevPos.z = subPrevZ;
+        this.player.pos.x += stepDX;
+        this.player.pos.z += stepDZ;
+        const probeY = getY(this.player.pos.x, this.player.pos.z, curFeetY);
+        const stepElevationY = (probeY > curFeetY && (probeY - curFeetY) <= MAX_STEP_UP)
+          ? probeY
+          : curFeetY;
+        resolveHorizontalCollision(
+          this.player.pos,
+          playerRadius,
+          this.map.colliders,
+          stepElevationY,
+          colHeight,
+          null,
+          this.map,
+          0.60,
+          subPrevPos
+        );
+        const postProbeY = getY(this.player.pos.x, this.player.pos.z, curFeetY);
+        if (postProbeY - curFeetY > MAX_STEP_UP) {
+          this.player.pos.x = subPrevX;
+          this.player.pos.z = subPrevZ;
+        } else if (postProbeY > curFeetY && (postProbeY - curFeetY) <= MAX_STEP_UP && (this.player.velY || 0) <= 0.1) {
+          this.player.pos.y = postProbeY;
+        }
+      }
+    } else {
+      this.player.pos.x += moveDX;
+      this.player.pos.z += moveDZ;
+      const probeY = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
+      const stepElevationY = (probeY > this.player.pos.y && (probeY - this.player.pos.y) <= MAX_STEP_UP) ? probeY : this.player.pos.y;
+      resolveHorizontalCollision(this.player.pos, playerRadius, this.map.colliders, stepElevationY, colHeight, null, this.map);
+    }
 
     // Solid cylinder collision between player and alive bots
-    const sepEntities = [{ pos: this.player.pos, radius: 0.42, weight: 1.2, height: colHeight }];
+    const sepEntities = [{ pos: this.player.pos, radius: playerRadius, weight: 1.2, height: colHeight }];
     for (let i = 0; i < this.botManager.bots.length; i++) {
       const b = this.botManager.bots[i];
-      if (b.alive) sepEntities.push({ pos: b.pos, radius: 0.42, weight: 1.0, height: 1.65 });
+      if (b.alive) sepEntities.push({ pos: b.pos, radius: playerRadius, weight: 1.0, height: 1.65 });
     }
     if (sepEntities.length > 1) {
-      resolveDynamicSeparation(sepEntities, this.map.colliders, this.map.halfExtent);
-    } else {
+      resolveDynamicSeparation(sepEntities, this.map.colliders, this.map.halfExtent, this.map);
+    }
+    if (this.map.mapBounds) {
+      const mb = this.map.mapBounds;
+      this.player.pos.x = Math.max(mb.minX + 0.36, Math.min(mb.maxX - 0.36, this.player.pos.x));
+      this.player.pos.z = Math.max(mb.minZ + 0.36, Math.min(mb.maxZ - 0.36, this.player.pos.z));
+    } else if (sepEntities.length <= 1) {
       const limit = Math.max(18, (this.map.halfExtent || 56) - 1.2);
       this.player.pos.x = Math.max(-limit, Math.min(limit, this.player.pos.x));
       this.player.pos.z = Math.max(-limit, Math.min(limit, this.player.pos.z));
     }
 
+    const preGravY = this.player.pos.y;
     const grav = this.save.matchPrefs.lowGravity ? 9.8 : 20.0;
     this.player.velY -= grav * dt;
     this.player.pos.y += this.player.velY * dt;
-    const gy = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
-    if (this.player.pos.y <= gy) {
+
+    if (isGlb && this.player.velY > 0 && this.map.getCeilingHeightAt) {
+      const ceilY = this.map.getCeilingHeightAt(this.player.pos.x, this.player.pos.z, preGravY);
+      if (ceilY < Infinity && this.player.pos.y + colHeight + 0.08 > ceilY) {
+        this.player.pos.y = Math.max(preGravY, ceilY - colHeight - 0.08);
+        this.player.velY = 0;
+      }
+    }
+
+    const gy = getY(this.player.pos.x, this.player.pos.z, preGravY);
+    if (isGlb && gy > preGravY + MAX_STEP_UP) {
+      this.player.grounded = false;
+    } else if (this.player.pos.y <= gy) {
       this.player.pos.y = gy;
       this.player.velY = 0;
       this.player.grounded = true;
     } else {
       this.player.grounded = false;
+    }
+
+    if (isGlb && this.map.mapBounds && this.player.pos.y < this.map.mapBounds.minY - 3.0) {
+      const fallbackSpawn = this.map.spawns?.[this.player.team]?.[0] || { x: 0, z: 0 };
+      const safeY = getY(fallbackSpawn.x, fallbackSpawn.z, 4.0);
+      this.player.pos.set(fallbackSpawn.x, safeY, fallbackSpawn.z);
+      this.player.velX = 0;
+      this.player.velY = 0;
+      this.player.velZ = 0;
+      this.player.grounded = true;
     }
 
     if (!isSliding && this.player.grounded && this.player.lastMoveSpeed > 1.2) {
@@ -3043,7 +3234,7 @@ class StandoffEngine {
       this.player.pos.z + rightZ * leanOffset
     );
     if (Math.abs(this.player.leanLerp) > 0.01) {
-      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, Math.max(this.player.pos.y, gy), colHeight);
+      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, Math.max(this.player.pos.y, gy), colHeight, null, this.map, 0.45, this.player.pos);
     }
 
     const eyeOffset = isSliding ? 0.84 : (this.player.crouching ? 1.06 : 1.62);
@@ -3082,7 +3273,7 @@ class StandoffEngine {
 
       toBot.divideScalar(dist);
       const ang = Math.acos(Math.max(-1, Math.min(1, this.player.lookDir.dot(toBot))));
-      if (ang < bestAngle && hasLineOfSight(eye, aimPt, this.map.meshObstacles, this.combat.smokeVolumes, this.map.colliders)) {
+      if (ang < bestAngle && hasLineOfSight(eye, aimPt, this.map.meshObstacles, this.combat.smokeVolumes, this.map.colliders, false, this.map)) {
         bestAngle = ang;
         bestTargetYaw = Math.atan2(-toBot.x, -toBot.z);
         bestTargetPitch = Math.asin(Math.max(-0.98, Math.min(0.98, toBot.y)));
@@ -3121,9 +3312,21 @@ class StandoffEngine {
     const bobY = Math.abs(Math.sin(this.weaponAnim.bobPhase)) * 0.009 * Math.min(1, this.player.lastMoveSpeed / 5);
     const drawDur = this._drawDuration || 0.28;
     const drawNorm = Math.min(1, this.weaponAnim.draw / drawDur);
-    const drawOffset = drawNorm * (activeW.slot === 3 ? -0.05 : -0.18);
+    if (this.weaponAnim.draw <= 0) this._cockDrawPending = false;
+    const drawOffset = drawNorm * (activeW.slot === 3 ? -0.05 : (this._cockDrawPending ? -0.10 : -0.18));
     const recoilZ = (this.weaponAnim.recoil / 0.14) * 0.062;
-    const slashZ = this.weaponAnim.slash > 0 ? -Math.sin((this.weaponAnim.slash / 0.24) * Math.PI) * 0.18 : 0;
+
+    const slashDur = this._knifeSlashDuration || 0.24;
+    const slashNorm = this.weaponAnim.slash > 0 ? Math.max(0, Math.min(1, this.weaponAnim.slash / slashDur)) : 0;
+    const slashProg = 1 - slashNorm;
+    const knifeThrust = this.weaponAnim.slash > 0 ? Math.sin(slashProg * Math.PI) : 0;
+    const slashZ = activeW.slot === 3 ? -knifeThrust * 0.065 : 0;
+
+    // Gatilho sincronizado com o dedo indicador direito ao atirar
+    const trigPull = Math.min(1, Math.max(this.ballistics?.triggerPull || 0, this.weaponAnim.recoil / 0.14));
+    if (this.weaponRig.triggerMesh && !this.weaponRig.detailedRig) {
+      this.weaponRig.triggerMesh.rotation.x = -trigPull * 0.48;
+    }
 
     // 3-Phase Reload: (1) Hand grabs & drops empty mag -> (2) Inserts fresh mag -> (3) Racks charging handle/slide
     let reloadTiltZ = 0;
@@ -3131,9 +3334,12 @@ class StandoffEngine {
     let reloadYaw = 0;
     const boltRest = this.weaponRig.boltRestPos || new THREE.Vector3();
     const magRest = this.weaponRig.magRestPos || new THREE.Vector3();
+    const gfc = this.weaponRig.gripFingerConfig;
+    const cCfg = this.weaponRig.cockConfig;
 
     if (this.player.reloadTimer > 0 && activeW.reloadTime > 0) {
-      const p = 1.0 - Math.max(0, Math.min(1, this.player.reloadTimer / activeW.reloadTime));
+      const totalReload = this.weaponRig.detailedRig?.spec?.reloadTime || activeW.reloadTime;
+      const p = 1.0 - Math.max(0, Math.min(1, this.player.reloadTimer / totalReload));
       const anchor = this.weaponRig.leftGripAnchor;
       const isCockPhase = p >= 0.72;
       const isPistol = activeW.slot === 2;
@@ -3146,15 +3352,14 @@ class StandoffEngine {
         reloadTiltZ = Math.sin(mp * Math.PI) * (isP90 ? -0.22 : 0.26);
 
         if (isShotgun) {
-          // SM1014: load 2 shells sequentially into bottom loading port
           const shellPhase = (mp * 2.0) % 1.0;
           const pushUp = Math.sin(shellPhase * Math.PI);
           if (this.weaponRig.leftArm) {
-            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(
-              anchor.x + 0.015,
-              anchor.y - 0.15 + pushUp * 0.14,
-              -0.195 + (1 - pushUp) * 0.08
-            ));
+            this.weaponRig.leftArm.poseToWrist(
+              new THREE.Vector3(anchor.x + 0.015, anchor.y - 0.15 + pushUp * 0.14, -0.195 + (1 - pushUp) * 0.08),
+              { pitch: 0.12, yaw: 0.10, roll: 0.15 }
+            );
+            this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.78, index: 0.76, middle: 0.82, ring: 0.88, pinky: 0.90 });
           }
           if (this.weaponRig.magMesh) {
             this.weaponRig.magMesh.visible = true;
@@ -3165,14 +3370,13 @@ class StandoffEngine {
             );
           }
         } else if (isP90) {
-          // P90: pull translucent amber top magazine up & left, swap, push cleanly back down onto top rail
           if (this.weaponRig.leftArm) {
             const lift = Math.sin(mp * Math.PI);
-            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(
-              anchor.x - lift * 0.05,
-              0.08 + lift * 0.10,
-              -0.22 + lift * 0.08
-            ));
+            this.weaponRig.leftArm.poseToWrist(
+              new THREE.Vector3(anchor.x - lift * 0.05, 0.08 + lift * 0.10, -0.22 + lift * 0.08),
+              { pitch: -0.10, yaw: 0.12, roll: 0.18 }
+            );
+            this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.82, ring: 0.86, pinky: 0.90 });
           }
           if (this.weaponRig.magMesh) {
             if (mp < 0.42) {
@@ -3192,18 +3396,17 @@ class StandoffEngine {
             }
           }
         } else {
-          // Pistols, SMGs, Rifles, AWM: pull mag straight out of magwell -> toss -> insert fresh mag
           const magTargetZ = isPistol ? -0.085 : (activeW.id === 'mp7' ? -0.12 : -0.22);
           if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife') {
             const pullDown = mp < 0.48
               ? -Math.sin((mp / 0.48) * Math.PI * 0.5) * 0.21
               : -Math.cos(((mp - 0.48) / 0.52) * Math.PI * 0.5) * 0.21;
             const reachLerp = Math.sin(mp * Math.PI);
-            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(
-              anchor.x + reachLerp * 0.035,
-              anchor.y + pullDown,
-              anchor.z + (magTargetZ - anchor.z) * reachLerp
-            ));
+            this.weaponRig.leftArm.poseToWrist(
+              new THREE.Vector3(anchor.x + reachLerp * 0.035, anchor.y + pullDown, anchor.z + (magTargetZ - anchor.z) * reachLerp),
+              { pitch: reachLerp * 0.10, yaw: reachLerp * 0.12, roll: reachLerp * 0.14 }
+            );
+            this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.80, index: 0.82, middle: 0.86, ring: 0.90, pinky: 0.92 });
           }
           if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
             const slopeZ = isPistol ? 0.24 : 0.05;
@@ -3227,14 +3430,15 @@ class StandoffEngine {
           this.weaponRig.boltMesh.rotation.z = 0;
         }
       } else {
-        // Phase 3 (0.72..1.0): Cocking / Charging Handle / Slide Pull & Release!
+        // Phase 3 (0.72..1.0): Mão esquerda vai exatamente ao ferrolho/slide/alavanca e engatilha!
         const cp = (p - 0.72) / 0.28; // 0..1
-        const rackWave = Math.sin(cp * Math.PI); // 0 -> 1 -> 0
+        const reachWeight = cp < 0.20 ? cp / 0.20 : (cp > 0.82 ? (1 - cp) / 0.18 : 1.0);
+        const rackWave = (cp >= 0.18 && cp <= 0.84) ? Math.sin(((cp - 0.18) / 0.66) * Math.PI) : 0;
         reloadDip = -rackWave * 0.035;
-        reloadTiltZ = rackWave * -0.18;
-        reloadYaw = rackWave * -0.12;
+        reloadTiltZ = rackWave * -0.16;
+        reloadYaw = rackWave * -0.10;
 
-        if (!this._cockPlayedInReload && cp > 0.18) {
+        if (!this._cockPlayedInReload && cp > 0.24) {
           this._cockPlayedInReload = true;
           this.audio.playCock?.();
         }
@@ -3242,21 +3446,48 @@ class StandoffEngine {
           this.weaponRig.magMesh.position.copy(magRest);
           this.weaponRig.magMesh.visible = true;
         }
+        const boltTravel = cCfg?.boltTravel ?? 0.068;
         if (this.weaponRig.boltMesh) {
           this.weaponRig.boltMesh.position.set(
             boltRest.x,
             boltRest.y,
-            boltRest.z + rackWave * 0.068
+            boltRest.z + rackWave * boltTravel
           );
-          if (activeW.id === 'awm') {
-            this.weaponRig.boltMesh.rotation.z = rackWave * 0.72;
+          const rotZMax = cCfg?.rotZ ?? (activeW.id === 'awm' ? 0.72 : 0);
+          if (rotZMax) {
+            this.weaponRig.boltMesh.rotation.z = rackWave * rotZMax;
           }
         }
         if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
-          const chX = activeW.slot === 2 ? 0.01 : 0.025;
-          const chY = activeW.slot === 2 ? 0.015 : 0.035;
-          const chZ = -0.14 + rackWave * 0.075;
-          this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(chX, chY, chZ));
+          if (cCfg) {
+            const hl = cCfg.handleLocal;
+            const pv = cCfg.pullVec;
+            const targetWrist = new THREE.Vector3(
+              THREE.MathUtils.lerp(anchor.x, hl.x + pv.x * rackWave, reachWeight),
+              THREE.MathUtils.lerp(anchor.y, hl.y + pv.y * rackWave, reachWeight),
+              THREE.MathUtils.lerp(anchor.z, hl.z + pv.z * rackWave, reachWeight)
+            );
+            this.weaponRig.leftArm.poseToWrist(targetWrist, {
+              pitch: (cCfg.wristPitch || 0) * reachWeight,
+              yaw: (cCfg.wristYaw || 0) * reachWeight,
+              roll: (cCfg.wristRoll || 0) * reachWeight,
+            });
+            const pPose = gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.84, ring: 0.88, pinky: 0.92, thumbSpread: 0.35 };
+            const lPose = gfc?.left || { thumb: 0.72, index: 0.76, middle: 0.84, ring: 0.86, pinky: 0.88, thumbSpread: 0.35 };
+            this.weaponRig.leftArm.setFingerPose({
+              thumb: THREE.MathUtils.lerp(lPose.thumb, pPose.thumb, reachWeight),
+              index: THREE.MathUtils.lerp(lPose.index, pPose.index, reachWeight),
+              middle: THREE.MathUtils.lerp(lPose.middle, pPose.middle, reachWeight),
+              ring: THREE.MathUtils.lerp(lPose.ring, pPose.ring, reachWeight),
+              pinky: THREE.MathUtils.lerp(lPose.pinky, pPose.pinky, reachWeight),
+              thumbSpread: THREE.MathUtils.lerp(lPose.thumbSpread || 0, pPose.thumbSpread || 0.35, reachWeight),
+            });
+          } else {
+            const chX = isPistol ? 0.01 : 0.025;
+            const chY = isPistol ? 0.015 : 0.035;
+            const chZ = -0.14 + rackWave * 0.075;
+            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(chX, chY, chZ));
+          }
         }
       }
     } else {
@@ -3264,39 +3495,92 @@ class StandoffEngine {
         this.weaponRig.magMesh.position.copy(magRest);
         this.weaponRig.magMesh.visible = true;
       }
-      if (this.weaponRig.boltMesh) {
-        let boltBack = 0;
-        if (this.weaponAnim.draw > 0 && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
-          const dWave = Math.sin(drawNorm * Math.PI);
-          boltBack = dWave * 0.045;
-          if (!this._cockPlayedInDraw && drawNorm < 0.72 && drawNorm > 0.15) {
-            this._cockPlayedInDraw = true;
-            this.audio.playCock?.();
-          }
-        } else if (this.weaponAnim.recoil > 0) {
-          boltBack = (this.weaponAnim.recoil / 0.14) * 0.042;
+      // Engatilhamento realista ao sacar arma de fogo (draw)
+      const isCockingDraw =
+        this._cockDrawPending &&
+        this.weaponAnim.draw > 0 &&
+        this.weaponRig.handMode !== 'knife' &&
+        this.weaponRig.handMode !== 'nade';
+
+      let drawRackWave = 0;
+      let drawReachWeight = 0;
+      if (isCockingDraw) {
+        const dtProg = 1.0 - drawNorm; // 0 -> 1 ao longo do saque
+        if (dtProg < 0.28) {
+          drawReachWeight = dtProg / 0.28;
+        } else if (dtProg <= 0.68) {
+          drawReachWeight = 1.0;
+          drawRackWave = Math.sin(((dtProg - 0.28) / 0.40) * Math.PI);
+        } else {
+          drawReachWeight = Math.max(0, 1.0 - (dtProg - 0.68) / 0.32);
         }
-        this.weaponRig.boltMesh.position.set(boltRest.x, boltRest.y, boltRest.z + boltBack);
-        if (activeW.id === 'awm') {
-          this.weaponRig.boltMesh.rotation.z = boltBack * 6.5;
+        reloadDip -= drawRackWave * 0.018;
+        reloadTiltZ -= drawRackWave * 0.12;
+        if (!this._cockPlayedInDraw && dtProg > 0.34) {
+          this._cockPlayedInDraw = true;
+          this.audio.playCock?.();
         }
       }
+
+      if (this.weaponRig.boltMesh) {
+        const ballisticsOwnsBolt =
+          !!this.weaponRig.detailedRig &&
+          (this.ballistics?.boltKick > 0 || this.ballistics?.boltCycleTimer > 0);
+        if (!ballisticsOwnsBolt) {
+          const boltTravel = cCfg?.boltTravel ?? 0.048;
+          let boltBack = 0;
+          if (isCockingDraw) {
+            boltBack = drawRackWave * boltTravel;
+          } else if (this.weaponAnim.recoil > 0) {
+            boltBack = (this.weaponAnim.recoil / 0.14) * 0.042;
+          }
+          this.weaponRig.boltMesh.position.set(boltRest.x, boltRest.y, boltRest.z + boltBack);
+          const rotZMax = cCfg?.rotZ ?? (activeW.id === 'awm' ? 0.72 : 0);
+          if (rotZMax && isCockingDraw) {
+            this.weaponRig.boltMesh.rotation.z = drawRackWave * rotZMax;
+          } else if (activeW.id === 'awm') {
+            this.weaponRig.boltMesh.rotation.z = boltBack * 6.5;
+          }
+        }
+      }
+
       if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
-        if (this.weaponAnim.draw > 0.04 && this.weaponAnim.draw < 0.22) {
-          const dw = Math.sin(((this.weaponAnim.draw - 0.04) / 0.18) * Math.PI);
-          const a = this.weaponRig.leftGripAnchor;
-          this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(
-            a.x + dw * 0.04,
-            a.y + dw * 0.035,
-            a.z + dw * 0.14
-          ));
+        const anchor = this.weaponRig.leftGripAnchor;
+        if (isCockingDraw && cCfg) {
+          const hl = cCfg.handleLocal;
+          const pv = cCfg.pullVec;
+          const targetWrist = new THREE.Vector3(
+            THREE.MathUtils.lerp(anchor.x, hl.x + pv.x * drawRackWave, drawReachWeight),
+            THREE.MathUtils.lerp(anchor.y, hl.y + pv.y * drawRackWave, drawReachWeight),
+            THREE.MathUtils.lerp(anchor.z, hl.z + pv.z * drawRackWave, drawReachWeight)
+          );
+          this.weaponRig.leftArm.poseToWrist(targetWrist, {
+            pitch: (cCfg.wristPitch || 0) * drawReachWeight,
+            yaw: (cCfg.wristYaw || 0) * drawReachWeight,
+            roll: (cCfg.wristRoll || 0) * drawReachWeight,
+          });
+          const pPose = gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.84, ring: 0.88, pinky: 0.92, thumbSpread: 0.35 };
+          const lPose = gfc?.left || { thumb: 0.72, index: 0.76, middle: 0.84, ring: 0.86, pinky: 0.88, thumbSpread: 0.35 };
+          this.weaponRig.leftArm.setFingerPose({
+            thumb: THREE.MathUtils.lerp(lPose.thumb, pPose.thumb, drawReachWeight),
+            index: THREE.MathUtils.lerp(lPose.index, pPose.index, drawReachWeight),
+            middle: THREE.MathUtils.lerp(lPose.middle, pPose.middle, drawReachWeight),
+            ring: THREE.MathUtils.lerp(lPose.ring, pPose.ring, drawReachWeight),
+            pinky: THREE.MathUtils.lerp(lPose.pinky, pPose.pinky, drawReachWeight),
+            thumbSpread: THREE.MathUtils.lerp(lPose.thumbSpread || 0, pPose.thumbSpread || 0.35, drawReachWeight),
+          });
         } else {
-          this.weaponRig.leftArm.poseToWrist(this.weaponRig.leftGripAnchor);
+          this.weaponRig.leftArm.poseToWrist(anchor, { pitch: 0, yaw: 0, roll: 0 });
+          if (gfc?.left) {
+            this.weaponRig.leftArm.setFingerPose(gfc.left);
+          } else {
+            this.weaponRig.leftArm.setFingerPose(this.weaponRig.handMode === 'pistol' ? 0.82 : 0.68);
+          }
         }
       }
     }
 
-    // Knife & Butterfly Equip / Inspect Animator (sincroniza giro da faca e mão sem desconectar)
+    // Knife & Butterfly Equip / Inspect Animator (sincroniza giro da faca e mão em tempo real)
     const knifeAnimPlaying = this.knifeEquipAnimator.update(dt);
     if (this.weaponRig.butterflyRig && !knifeAnimPlaying) {
       const { bladeGroup, handleL, handleR } = this.weaponRig.butterflyRig;
@@ -3304,6 +3588,75 @@ class StandoffEngine {
       handleR.rotation.x = 0.26;
       bladeGroup.rotation.set(0, 0, 0);
     }
+
+    // Faca em pé na vertical (+Y) no punho fechado em repouso; deita para frente horizontal (-Z) no ataque
+    if (this.weaponRig.handMode === 'knife') {
+      const openR = knifeAnimPlaying ? (this.knifeEquipAnimator.fingerOpenRatio || 0) : 0;
+      const forwardPitchFactor = this.weaponAnim.slash > 0 ? Math.min(1, knifeThrust * 1.25) : 0;
+      if (this.weaponRig.knifeHolder) {
+        this.weaponRig.knifeHolder.rotation.set(
+          THREE.MathUtils.lerp(Math.PI * 0.5, 0.0, forwardPitchFactor),
+          Math.PI,
+          0
+        );
+      }
+      if (this.weaponRig.rightArm) {
+        const ra = this.weaponRig.rightGripAnchor;
+        this.weaponRig.rightArm.poseToWrist(
+          new THREE.Vector3(
+            ra.x - knifeThrust * 0.018,
+            ra.y - knifeThrust * 0.024,
+            ra.z - knifeThrust * 0.165
+          ),
+          {
+            pitch: -forwardPitchFactor * 0.48,
+            yaw: -knifeThrust * 0.08,
+            roll: 0,
+          }
+        );
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: Math.max(0.24, 0.92 - openR * 0.62),
+          index: Math.max(0.20, 0.98 - openR * 0.74),
+          middle: Math.max(0.22, 1.0 - openR * 0.72),
+          ring: Math.max(0.24, 1.0 - openR * 0.70),
+          pinky: Math.max(0.28, 1.0 - openR * 0.66),
+          thumbSpread: openR * 0.60,
+          indexSpread: openR * 0.32,
+        });
+      }
+    } else if (this.weaponRig.rightArm) {
+      // Mão direita nas armas de fogo: indicador fora do gatilho no saque/recarga e puxando o gatilho no tiro
+      const ra = this.weaponRig.rightGripAnchor;
+      this.weaponRig.rightArm.poseToWrist(ra);
+      if (gfc?.right) {
+        const rg = gfc.right;
+        const safeOff = this.player.reloadTimer > 0 || (this._cockDrawPending && this.weaponAnim.draw > 0);
+        const targetIndex = safeOff
+          ? rg.indexIdle
+          : THREE.MathUtils.lerp(rg.indexIdle + 0.16, rg.indexFire, trigPull);
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: rg.thumb,
+          index: targetIndex,
+          middle: rg.middle,
+          ring: rg.ring,
+          pinky: rg.pinky,
+          thumbSpread: 0,
+          indexSpread: safeOff ? 0.25 : 0,
+        });
+      } else {
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: 0.88,
+          index: THREE.MathUtils.lerp(0.45, 0.96, trigPull),
+          middle: 0.94,
+          ring: 0.96,
+          pinky: 0.96,
+        });
+      }
+    }
+
+    // Atualiza interpolação suave das juntas dos dedos nas duas mãos em tempo real
+    this.weaponRig.rightArm?.updateFingers?.(dt);
+    this.weaponRig.leftArm?.updateFingers?.(dt);
 
     // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols visible & centered
     const wantsAds = this.player.scoped && activeW.scopeMode !== '6x' && activeW.scopeMode !== 'none' && this.player.reloadTimer <= 0;
@@ -3344,7 +3697,7 @@ class StandoffEngine {
       baseZ + recoilZ * swayScale + slashZ
     );
     this.weaponRig.group.rotation.set(
-      adsRx + (this.weaponAnim.recoil / 0.14) * 0.15 * swayScale - (this.weaponAnim.slash / 0.24) * 0.45 - sp * 0.12,
+      adsRx + (this.weaponAnim.recoil / 0.14) * 0.15 * swayScale - knifeThrust * 0.05 - sp * 0.12,
       adsRy + inspectYaw + reloadYaw + sp * 0.26,
       inspectRoll + reloadTiltZ - leanVal * 0.12
     );
@@ -3547,7 +3900,9 @@ class StandoffEngine {
             targetPt,
             this.map.meshObstacles,
             this.combat.smokeVolumes,
-            this.map.colliders
+            this.map.colliders,
+            false,
+            this.map
           );
         }
       } else {

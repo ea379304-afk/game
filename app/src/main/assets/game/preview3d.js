@@ -183,7 +183,7 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
     let mesh;
     let detailedRig = null;
     if (DETAILED_WEAPON_IDS.has(weaponId)) {
-      detailedRig = buildDetailedWeaponMesh(weaponId, skinId);
+      detailedRig = buildDetailedWeaponMesh(weaponId, skinId, { isStatTrack });
       mesh = detailedRig.mesh;
     } else {
       mesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, 0);
@@ -191,7 +191,7 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
     mesh.rotation.set(0.08, Math.PI * 0.44, -0.06);
     _holder.add(mesh);
 
-    const isKnife = ['tactical_knife', 'butterfly', 'karambit', 'm9', 'm9_bayonet', 'flip_knife', 'gut_knife', 'huntsman', 'falchion', 'shadow_daggers', 'bowie', 'gold_knife'].includes(weaponId);
+    const isKnife = ['butterfly', 'karambit', 'm9', 'm9_bayonet', 'gold_knife'].includes(weaponId);
     const url = frameAndRender(
       new THREE.Vector3(0.25, 0.22, 1.0),
       new THREE.Vector3(0, 0, 0),
@@ -276,7 +276,8 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
 
   try {
     clearHolder();
-    const wId = weaponId || (agentSkin?.side === 'CT' ? 'm4a1' : 'akr');
+    const isHulk = agentSkin?.archetype === 'hulk' || agentSkin?.id === 'tr_hulk';
+    const wId = weaponId || (isHulk ? null : (agentSkin?.side === 'CT' ? 'm4a1' : 'akr'));
     const op = mountSkinOnScene(
       _holder,
       null,
@@ -293,7 +294,7 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
     );
     op.poseLobbyIdle?.(0);
     const isDino = agentSkin?.archetype === 'dinossauro' || op?.skinKey === 'dino';
-    op.root.rotation.y = Math.PI + (isDino ? 0.68 : 0.36);
+    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isHulk ? 0.24 : 0.36);
 
     const url = frameAndRender(
       isDino ? new THREE.Vector3(0.42, 0.18, 1.0) : new THREE.Vector3(0.22, 0.14, 1.0),

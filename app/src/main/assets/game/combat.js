@@ -123,11 +123,21 @@ function getSparkMat(colorHex) {
 /**
  * Resolves horizontal sphere-vs-OBB (oriented bounding box) & legacy AABB collisions.
  */
-export function resolveHorizontalCollision(pos, radius, colliders, playerFeetY, playerHeight = 1.65, skipTag = null) {
-  const list = colliders._gridQuery ? colliders._gridQuery(pos.x, pos.z, radius + 4.5) : colliders;
+export function resolveHorizontalCollision(pos, radius, colliders, playerFeetY, playerHeight = 1.65, skipTag = null, mapObj = null, stepAllow = 0.60, prevPos = null) {
+  let list = colliders;
+  if (mapObj?.hasGlbTriGrid?.()) {
+    mapObj.resolveActorCollision(pos, radius, playerFeetY, playerHeight, stepAllow, prevPos);
+    if (!colliders || !colliders.length) return;
+    list = colliders._gridQuery ? colliders._gridQuery(pos.x, pos.z, radius + 4.5) : colliders;
+  } else {
+    if (!colliders || !colliders.length) return;
+    list = colliders._gridQuery ? colliders._gridQuery(pos.x, pos.z, radius + 4.5) : colliders;
+  }
+  const glbRuntimeOnly = !!mapObj?.hasGlbTriGrid?.();
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < list.length; i++) {
       const box = list[i];
+      if (glbRuntimeOnly && box.tag !== 'barrier' && box.tag !== 'wingman_block') continue;
       if (skipTag && box.tag === skipTag) continue;
       if (playerFeetY >= box.maxY - 0.15) continue;
       if (playerFeetY + playerHeight <= box.minY + 0.05) continue;
@@ -214,7 +224,7 @@ function pointInsideCollider(p, box, margin = 0.12) {
 /**
  * Prevents cylindrical characters (player & bots) from passing through one another.
  */
-export function resolveDynamicSeparation(entities, colliders = null, halfExtent = 100) {
+export function resolveDynamicSeparation(entities, colliders = null, halfExtent = 100, mapObj = null) {
   const n = entities.length;
   for (let i = 0; i < n; i++) {
     const a = entities[i];
@@ -254,14 +264,21 @@ export function resolveDynamicSeparation(entities, colliders = null, halfExtent 
     }
   }
 
-  if (colliders) {
+  if (colliders || mapObj?.hasGlbTriGrid?.()) {
+    const mb = mapObj?.mapBounds;
     const limit = Math.max(18, (halfExtent || 56) - 1.2);
     for (let i = 0; i < n; i++) {
       const e = entities[i];
       if (!e || !e.pos) continue;
-      resolveHorizontalCollision(e.pos, e.radius || 0.42, colliders, e.pos.y, e.height || 1.65);
-      e.pos.x = Math.max(-limit, Math.min(limit, e.pos.x));
-      e.pos.z = Math.max(-limit, Math.min(limit, e.pos.z));
+      const er = e.radius || 0.42;
+      resolveHorizontalCollision(e.pos, er, colliders, e.pos.y, e.height || 1.65, null, mapObj);
+      if (mb) {
+        e.pos.x = Math.max(mb.minX + er + 0.04, Math.min(mb.maxX - er - 0.04, e.pos.x));
+        e.pos.z = Math.max(mb.minZ + er + 0.04, Math.min(mb.maxZ - er - 0.04, e.pos.z));
+      } else {
+        e.pos.x = Math.max(-limit, Math.min(limit, e.pos.x));
+        e.pos.z = Math.max(-limit, Math.min(limit, e.pos.z));
+      }
     }
   }
 }
@@ -335,13 +352,26 @@ export function rayIntersectsSmoke(origin, target, smokeVolumes) {
 /**
  * Analytical ray-vs-AABB/OBB intersection against `map.colliders` so bullets and LOS never pass through solid geometry.
  */
-export function intersectRayColliders(origin, dir, maxDist, colliders) {
-  if (!colliders || !colliders.length) return null;
-  let closestT = maxDist;
+export function intersectRayColliders(origin, dir, maxDist, colliders, mapObj = null) {
+  let triHit = null;
+  let searchMax = maxDist;
+  const glbTri = !!mapObj?.hasGlbTriGrid?.();
+  if (glbTri) {
+    triHit = mapObj.raycastTriGrid(origin, dir, maxDist);
+    if (triHit) searchMax = Math.min(maxDist, triHit.distance);
+  }
+  if (!colliders || !colliders.length) return triHit;
+  const list = colliders._rayGridQuery
+    ? colliders._rayGridQuery(origin.x, origin.z, dir.x, dir.z, searchMax)
+    : colliders;
+  if (!list.length) return triHit;
+
+  let closestT = searchMax;
   let hitBox = null;
 
-  for (let i = 0; i < colliders.length; i++) {
-    const c = colliders[i];
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (glbTri && c.tag !== 'barrier' && c.tag !== 'wingman_block') continue;
     if (c.tag === 'target') continue;
 
     let ox = origin.x;
@@ -414,18 +444,22 @@ export function intersectRayColliders(origin, dir, maxDist, colliders) {
     }
   }
 
-  return hitBox ? { distance: closestT, collider: hitBox } : null;
+  return hitBox ? { distance: closestT, collider: hitBox } : triHit;
 }
 
-export function hasLineOfSight(from, to, meshObstacles, smokeVolumes = [], colliders = null) {
+export function hasLineOfSight(from, to, meshObstacles, smokeVolumes = [], colliders = null, collidersOnly = false, mapObj = null) {
   if (rayIntersectsSmoke(from, to, smokeVolumes)) return false;
   _tmpDir.subVectors(to, from);
   const dist = _tmpDir.length();
   if (dist < 0.05) return true;
   _tmpDir.divideScalar(dist);
   const maxCheck = dist - 0.12;
-  if (colliders && intersectRayColliders(from, _tmpDir, maxCheck, colliders)) {
+  const hasTri = !!mapObj?.hasGlbTriGrid?.();
+  if ((colliders || hasTri) && intersectRayColliders(from, _tmpDir, maxCheck, colliders, mapObj)) {
     return false;
+  }
+  if (collidersOnly || hasTri || !meshObstacles || !meshObstacles.length) {
+    return true;
   }
   _raycaster.set(from, _tmpDir);
   _raycaster.far = maxCheck;
@@ -679,14 +713,34 @@ export class CombatSystem {
       dir.normalize();
 
       _raycaster.set(origin, dir);
-      _raycaster.far = weapon.range || 120;
+      const maxRange = weapon.range || 120;
+      let wallDist = maxRange;
+      let hitWallSurface = false;
+      if (this.map.hasGlbTriGrid?.()) {
+        const triOrColHit = intersectRayColliders(origin, dir, maxRange, this.map.colliders, this.map);
+        if (triOrColHit) {
+          wallDist = triOrColHit.distance;
+          hitWallSurface = true;
+        }
+        _raycaster.far = wallDist;
+      } else {
+        let colliderWallHit = null;
+        if (this.map.isGlbMap && this.map.colliders?._rayGridQuery) {
+          colliderWallHit = intersectRayColliders(origin, dir, maxRange, this.map.colliders);
+          _raycaster.far = colliderWallHit ? Math.min(maxRange, colliderWallHit.distance + 0.25) : maxRange;
+        } else {
+          _raycaster.far = maxRange;
+        }
 
-      const wallHits = _raycaster.intersectObjects(this.map.meshObstacles, false);
-      const realWallHit = wallHits.find((wh) => !wh.object.userData?.isTarget);
-      const meshWallDist = realWallHit ? realWallHit.distance : _raycaster.far;
-      const colliderWallHit = intersectRayColliders(origin, dir, meshWallDist, this.map.colliders);
-      const wallDist = colliderWallHit ? Math.min(meshWallDist, colliderWallHit.distance) : meshWallDist;
-      const hitWallSurface = !!realWallHit || !!colliderWallHit;
+        const wallHits = _raycaster.intersectObjects(this.map.meshObstacles, false);
+        const realWallHit = wallHits.find((wh) => !wh.object.userData?.isTarget);
+        const meshWallDist = realWallHit ? realWallHit.distance : maxRange;
+        if (!colliderWallHit) {
+          colliderWallHit = intersectRayColliders(origin, dir, meshWallDist, this.map.colliders);
+        }
+        wallDist = colliderWallHit ? Math.min(meshWallDist, colliderWallHit.distance) : meshWallDist;
+        hitWallSurface = !!realWallHit || !!colliderWallHit;
+      }
 
       let closestDist = wallDist;
       let hitBot = null;
@@ -820,7 +874,7 @@ export class CombatSystem {
       const dist = toBot.length();
       if (dist <= bestDist) {
         toBot.normalize();
-        if (toBot.dot(forward) > 0.52 && hasLineOfSight(origin, center, this.map.meshObstacles, [], this.map.colliders)) {
+        if (toBot.dot(forward) > 0.52 && hasLineOfSight(origin, center, this.map.meshObstacles, [], this.map.colliders, false, this.map)) {
           bestDist = dist;
           bestBot = b;
         }
@@ -1133,7 +1187,7 @@ export class CombatSystem {
       if (!sh.grounded) {
         sh.vel.y -= 15.0 * dt;
         sh.mesh.position.addScaledVector(sh.vel, dt);
-        resolveHorizontalCollision(sh.mesh.position, 0.03, this.map.colliders, sh.mesh.position.y, 0.06);
+        resolveHorizontalCollision(sh.mesh.position, 0.03, this.map.colliders, sh.mesh.position.y, 0.06, null, this.map, 0.08);
         sh.mesh.rotation.x += sh.spin.x * dt;
         sh.mesh.rotation.y += sh.spin.y * dt;
 
@@ -1174,7 +1228,7 @@ export class CombatSystem {
       if (!mg.grounded) {
         mg.vel.y -= 14.5 * dt;
         mg.mesh.position.addScaledVector(mg.vel, dt);
-        resolveHorizontalCollision(mg.mesh.position, 0.06, this.map.colliders, mg.mesh.position.y, 0.14);
+        resolveHorizontalCollision(mg.mesh.position, 0.06, this.map.colliders, mg.mesh.position.y, 0.14, null, this.map, 0.08);
         mg.mesh.rotation.x += (mg.spin?.x || 4.5) * dt;
         mg.mesh.rotation.z += (mg.spin?.z || 2.5) * dt;
         const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
@@ -1209,7 +1263,7 @@ export class CombatSystem {
 
       d.vel.y -= 17.5 * dt;
       d.pos.addScaledVector(d.vel, dt);
-      resolveHorizontalCollision(d.pos, 0.35, this.map.colliders, d.pos.y);
+      resolveHorizontalCollision(d.pos, 0.35, this.map.colliders, d.pos.y, 0.45, null, this.map, 0.12);
 
       const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
       const gy = getY(d.pos.x, d.pos.z, d.pos.y) + 0.14;
@@ -1263,10 +1317,33 @@ export class CombatSystem {
       const prevZ = g.pos.z;
       g.pos.addScaledVector(g.vel, dt);
 
+      if (this.map.hasGlbTriGrid?.()) {
+        const preX = g.pos.x;
+        const preZ = g.pos.z;
+        this.map.resolveActorCollision(g.pos, 0.14, g.pos.y - 0.14, 0.28, 0.02, { x: prevX, y: g.pos.y, z: prevZ });
+        const dxN = g.pos.x - preX;
+        const dzN = g.pos.z - preZ;
+        const nLen = Math.hypot(dxN, dzN);
+        if (nLen > 0.001) {
+          const nx = dxN / nLen;
+          const nz = dzN / nLen;
+          const vn = g.vel.x * nx + g.vel.z * nz;
+          if (vn < 0) {
+            g.vel.x -= 1.52 * vn * nx;
+            g.vel.z -= 1.52 * vn * nz;
+          } else {
+            g.vel.x *= 0.65;
+            g.vel.z *= 0.65;
+          }
+          this.audio.playGrenadeBounce();
+        }
+      }
       const gColliders = this.map.colliders._gridQuery
         ? this.map.colliders._gridQuery(g.pos.x, g.pos.z, 2.5)
         : this.map.colliders;
+      const glbRuntimeOnly = !!this.map.hasGlbTriGrid?.();
       for (const box of gColliders) {
+        if (glbRuntimeOnly && box.tag !== 'barrier' && box.tag !== 'wingman_block') continue;
         if (pointInsideCollider(g.pos, box, 0.13)) {
           g.pos.x = prevX;
           g.pos.z = prevZ;
@@ -1353,7 +1430,7 @@ export class CombatSystem {
       if (isBotOwner && b.team === owner.team) continue;
       const bPos = new THREE.Vector3(b.pos.x, b.pos.y + 1.0, b.pos.z);
       const d = pos.distanceTo(bPos);
-      if (d < radius && hasLineOfSight(pos.clone().add(new THREE.Vector3(0, 0.3, 0)), bPos, this.map.meshObstacles, [], this.map.colliders)) {
+      if (d < radius && hasLineOfSight(pos.clone().add(new THREE.Vector3(0, 0.3, 0)), bPos, this.map.meshObstacles, [], this.map.colliders, false, this.map)) {
         const dmg = Math.round(92 * (1 - d / radius));
         if (dmg > 2) onHeDamageBot(b, dmg, owner);
       }
@@ -1362,7 +1439,7 @@ export class CombatSystem {
     if (playerState.alive && !(isBotOwner && owner.team === playerState.team)) {
       const pPos = new THREE.Vector3(playerState.pos.x, playerState.eyeY - 0.5, playerState.pos.z);
       const d = pos.distanceTo(pPos);
-      if (d < radius && hasLineOfSight(pos.clone().add(new THREE.Vector3(0, 0.3, 0)), pPos, this.map.meshObstacles, [], this.map.colliders)) {
+      if (d < radius && hasLineOfSight(pos.clone().add(new THREE.Vector3(0, 0.3, 0)), pPos, this.map.meshObstacles, [], this.map.colliders, false, this.map)) {
         const raw = 92 * (1 - d / radius);
         const dmg = Math.round(raw * (playerState.armor > 0 ? 0.65 : 1.0));
         onHeDamagePlayer(dmg, pos, Math.max(0, 1 - d / 14));
@@ -1411,7 +1488,7 @@ export class CombatSystem {
       const eye = new THREE.Vector3(playerState.pos.x, playerState.eyeY, playerState.pos.z);
       const toFlash = pos.clone().sub(eye);
       const dist = toFlash.length();
-      if (dist < 32 && hasLineOfSight(eye, pos.clone().add(new THREE.Vector3(0, 0.25, 0)), this.map.meshObstacles, [], this.map.colliders)) {
+      if (dist < 32 && hasLineOfSight(eye, pos.clone().add(new THREE.Vector3(0, 0.25, 0)), this.map.meshObstacles, [], this.map.colliders, false, this.map)) {
         toFlash.normalize();
         const facing = playerState.lookDir.dot(toFlash);
         if (facing > -0.15) {
@@ -1426,7 +1503,7 @@ export class CombatSystem {
       if (!b.alive) continue;
       if (isBotOwner && b.team === owner.team) continue;
       const eye = new THREE.Vector3(b.pos.x, b.pos.y + 1.5, b.pos.z);
-      if (eye.distanceTo(pos) < 22 && hasLineOfSight(eye, pos, this.map.meshObstacles, [], this.map.colliders)) {
+      if (eye.distanceTo(pos) < 22 && hasLineOfSight(eye, pos, this.map.meshObstacles, [], this.map.colliders, false, this.map)) {
         b.flashTimer = 2.6;
       }
     }

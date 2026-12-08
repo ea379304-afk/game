@@ -10,6 +10,7 @@ import {
 } from './skinMaterial.js';
 import { buildCharacterFootwear, applyCharacterOutfitDetails } from './characterDetails3D.js';
 import { createWeaponWorldMesh } from './weapons.js';
+import { buildDedicatedHulkRig } from './hulkSculpt3D.js';
 
 function makeMat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -310,18 +311,23 @@ export function createGloveHand({
     group.add(knuckleGuard);
   }
 
-  // Polegar articulado
+  // Polegar articulado com juntas suaves e 2 falanges + metacarpo móvel
   const thumbRoot = new THREE.Group();
   thumbRoot.name = 'thumb';
   thumbRoot.position.set(side * 0.039, -0.072, -0.005);
-  thumbRoot.rotation.set(0.18, -side * 0.42, side * 0.36);
+  const thumbBaseYaw = -side * 0.42;
+  const thumbBaseRoll = side * 0.36;
+  thumbRoot.rotation.set(0.18, thumbBaseYaw, thumbBaseRoll);
+
+  const thumbKnuckle = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 10, 10), fingerMat);
+  thumbRoot.add(thumbKnuckle);
 
   const t1 = new THREE.Mesh(
     latheProfile(
       [
-        [0.010, -0.028],
-        [0.0125, -0.014],
-        [0.0135, 0],
+        [0.0098, -0.026],
+        [0.0122, -0.013],
+        [0.0132, 0],
       ],
       12
     ),
@@ -330,14 +336,16 @@ export function createGloveHand({
   thumbRoot.add(t1);
 
   const thumbTip = new THREE.Group();
-  thumbTip.position.y = -0.028;
+  thumbTip.position.y = -0.026;
   thumbTip.rotation.x = 0.42;
+  const thumbMidJoint = new THREE.Mesh(new THREE.SphereGeometry(0.0096, 10, 10), fingerMat);
+  thumbTip.add(thumbMidJoint);
   const t2 = new THREE.Mesh(
     latheProfile(
       [
-        [0.008, -0.022],
-        [0.010, -0.01],
-        [0.0105, 0],
+        [0.0076, -0.022],
+        [0.0096, -0.010],
+        [0.0102, 0],
       ],
       12
     ),
@@ -347,18 +355,18 @@ export function createGloveHand({
   thumbRoot.add(thumbTip);
   group.add(thumbRoot);
 
-  // 4 dedos (curvando para o lado da palma -Z, longe do dorso +Z)
+  // 4 dedos com 3 falanges articuladas (base, mid, tip) + esferas de junta para dobrar sem vãos
   const fingersMeta = isDino
     ? [
-      { name: 'index', x: side * 0.021, l1: 0.026, l2: 0.020, r: 0.011, c1: 0.48, c2: 0.56 },
-      { name: 'middle', x: 0.0, l1: 0.029, l2: 0.022, r: 0.0115, c1: 0.52, c2: 0.60 },
-      { name: 'ring', x: -side * 0.021, l1: 0.025, l2: 0.019, r: 0.0105, c1: 0.56, c2: 0.64 },
+      { name: 'index', x: side * 0.021, l1: 0.022, l2: 0.016, l3: 0.013, r: 0.0108, c1: 0.48, c2: 0.56, c3: 0.42 },
+      { name: 'middle', x: 0.0, l1: 0.024, l2: 0.018, l3: 0.014, r: 0.0112, c1: 0.52, c2: 0.60, c3: 0.45 },
+      { name: 'ring', x: -side * 0.021, l1: 0.021, l2: 0.015, l3: 0.012, r: 0.0102, c1: 0.56, c2: 0.64, c3: 0.48 },
     ]
     : [
-      { name: 'index', x: side * 0.027, l1: 0.026, l2: 0.020, r: 0.0108, c1: 0.48, c2: 0.58 },
-      { name: 'middle', x: side * 0.009, l1: 0.028, l2: 0.022, r: 0.0112, c1: 0.52, c2: 0.62 },
-      { name: 'ring', x: -side * 0.009, l1: 0.026, l2: 0.020, r: 0.0108, c1: 0.56, c2: 0.66 },
-      { name: 'pinky', x: -side * 0.026, l1: 0.021, l2: 0.016, r: 0.0095, c1: 0.60, c2: 0.70 },
+      { name: 'index', x: side * 0.027, l1: 0.022, l2: 0.016, l3: 0.013, r: 0.0104, c1: 0.48, c2: 0.58, c3: 0.44 },
+      { name: 'middle', x: side * 0.009, l1: 0.024, l2: 0.018, l3: 0.014, r: 0.0108, c1: 0.52, c2: 0.62, c3: 0.46 },
+      { name: 'ring', x: -side * 0.009, l1: 0.022, l2: 0.016, l3: 0.013, r: 0.0104, c1: 0.56, c2: 0.66, c3: 0.48 },
+      { name: 'pinky', x: -side * 0.026, l1: 0.018, l2: 0.013, l3: 0.011, r: 0.0092, c1: 0.60, c2: 0.70, c3: 0.52 },
     ];
 
   const fingers = { thumb: { base: thumbRoot, mid: thumbTip } };
@@ -370,12 +378,15 @@ export function createGloveHand({
     base.position.set(f.x, -0.114, 0.0);
     base.rotation.x = f.c1;
 
+    const j0 = new THREE.Mesh(new THREE.SphereGeometry(f.r * 1.0, 10, 10), fingerMat);
+    base.add(j0);
+
     const s1 = new THREE.Mesh(
       latheProfile(
         [
           [f.r * 0.92, -f.l1],
           [f.r, -f.l1 * 0.5],
-          [f.r * 1.04, 0],
+          [f.r * 1.02, 0],
         ],
         12
       ),
@@ -387,12 +398,15 @@ export function createGloveHand({
     mid.position.y = -f.l1;
     mid.rotation.x = f.c2;
 
+    const j1 = new THREE.Mesh(new THREE.SphereGeometry(f.r * 0.88, 10, 10), fingerMat);
+    mid.add(j1);
+
     const s2 = new THREE.Mesh(
       latheProfile(
         [
-          [f.r * 0.72, -f.l2],
+          [f.r * 0.78, -f.l2],
           [f.r * 0.88, -f.l2 * 0.5],
-          [f.r * 0.92, 0],
+          [f.r * 0.90, 0],
         ],
         12
       ),
@@ -400,33 +414,121 @@ export function createGloveHand({
     );
     mid.add(s2);
 
+    const tip = new THREE.Group();
+    tip.position.y = -f.l2;
+    tip.rotation.x = f.c3;
+
+    const j2 = new THREE.Mesh(new THREE.SphereGeometry(f.r * 0.76, 8, 8), fingerMat);
+    tip.add(j2);
+
+    const s3 = new THREE.Mesh(
+      latheProfile(
+        [
+          [f.r * 0.56, -f.l3],
+          [f.r * 0.72, -f.l3 * 0.45],
+          [f.r * 0.78, 0],
+        ],
+        12
+      ),
+      fingerMat
+    );
+    tip.add(s3);
+
     if (isDino && clawMat) {
-      const fClaw = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.008, 0.024, 6), clawMat);
+      const fClaw = new THREE.Mesh(new THREE.CylinderGeometry(0.0015, 0.0075, 0.022, 6), clawMat);
       fClaw.rotation.x = Math.PI;
-      fClaw.position.y = -(f.l2 + 0.009);
-      mid.add(fClaw);
+      fClaw.position.y = -(f.l3 + 0.008);
+      tip.add(fClaw);
     }
 
+    mid.add(tip);
     base.add(mid);
     group.add(base);
-    fingers[f.name] = { base, mid };
+    fingers[f.name] = { base, mid, tip };
   });
 
   group.scale.setScalar(finalScale);
 
-  function setGrip(grip = 0.80) {
-    const t = THREE.MathUtils.clamp(grip, 0, 1);
-    thumbRoot.rotation.x = THREE.MathUtils.lerp(0.08, 0.48, t);
-    thumbTip.rotation.x = THREE.MathUtils.lerp(0.10, 0.62, t);
+  const curPose = {
+    thumb: 0.80,
+    index: 0.80,
+    middle: 0.80,
+    ring: 0.80,
+    pinky: 0.80,
+    thumbSpread: 0.0,
+    indexSpread: 0.0,
+  };
+  const targetPose = { ...curPose };
+
+  function _applyFingerAngles() {
+    const th = THREE.MathUtils.clamp(curPose.thumb, 0, 1);
+    thumbRoot.rotation.x = THREE.MathUtils.lerp(0.06, 0.56, th);
+    thumbRoot.rotation.y = thumbBaseYaw + curPose.thumbSpread * -side * 0.34;
+    thumbRoot.rotation.z = thumbBaseRoll + curPose.thumbSpread * side * 0.24;
+    thumbTip.rotation.x = THREE.MathUtils.lerp(0.08, 0.72, th);
+
     fingersMeta.forEach((f) => {
       const ref = fingers[f.name];
-      ref.base.rotation.x = THREE.MathUtils.lerp(0.10, f.c1 + 0.18, t);
-      ref.mid.rotation.x = THREE.MathUtils.lerp(0.08, f.c2 + 0.18, t);
+      const rawVal = curPose[f.name] !== undefined ? curPose[f.name] : curPose.middle;
+      const t = THREE.MathUtils.clamp(rawVal, 0, 1);
+      ref.base.rotation.x = THREE.MathUtils.lerp(0.06, f.c1 + 0.36, t);
+      ref.base.rotation.z = f.name === 'index' ? (side * curPose.indexSpread * 0.26) : 0;
+      ref.mid.rotation.x = THREE.MathUtils.lerp(0.05, f.c2 + 0.32, t);
+      ref.tip.rotation.x = THREE.MathUtils.lerp(0.04, f.c3 + 0.28, t);
     });
   }
 
-  setGrip(0.80);
-  return { group, setGrip, setGripAmount: setGrip, setGripPose: setGrip, fingers };
+  function setFingerPose(pose = {}, immediate = false) {
+    if (typeof pose === 'number') {
+      const t = THREE.MathUtils.clamp(pose, 0, 1);
+      targetPose.thumb = t;
+      targetPose.index = t;
+      targetPose.middle = t;
+      targetPose.ring = t;
+      targetPose.pinky = t;
+      targetPose.thumbSpread = 0;
+      targetPose.indexSpread = 0;
+    } else if (pose && typeof pose === 'object') {
+      if (pose.thumb !== undefined) targetPose.thumb = THREE.MathUtils.clamp(pose.thumb, 0, 1);
+      if (pose.index !== undefined) targetPose.index = THREE.MathUtils.clamp(pose.index, 0, 1);
+      if (pose.middle !== undefined) targetPose.middle = THREE.MathUtils.clamp(pose.middle, 0, 1);
+      if (pose.ring !== undefined) targetPose.ring = THREE.MathUtils.clamp(pose.ring, 0, 1);
+      if (pose.pinky !== undefined) targetPose.pinky = THREE.MathUtils.clamp(pose.pinky, 0, 1);
+      if (pose.thumbSpread !== undefined) targetPose.thumbSpread = THREE.MathUtils.clamp(pose.thumbSpread, -1, 1);
+      if (pose.indexSpread !== undefined) targetPose.indexSpread = THREE.MathUtils.clamp(pose.indexSpread, -1, 1);
+    }
+    if (immediate) {
+      Object.assign(curPose, targetPose);
+      _applyFingerAngles();
+    }
+  }
+
+  function updateFingers(dt = 0.016) {
+    const k = 1 - Math.exp(-26 * Math.max(0.001, dt));
+    curPose.thumb = THREE.MathUtils.lerp(curPose.thumb, targetPose.thumb, k);
+    curPose.index = THREE.MathUtils.lerp(curPose.index, targetPose.index, k);
+    curPose.middle = THREE.MathUtils.lerp(curPose.middle, targetPose.middle, k);
+    curPose.ring = THREE.MathUtils.lerp(curPose.ring, targetPose.ring, k);
+    curPose.pinky = THREE.MathUtils.lerp(curPose.pinky, targetPose.pinky, k);
+    curPose.thumbSpread = THREE.MathUtils.lerp(curPose.thumbSpread, targetPose.thumbSpread, k);
+    curPose.indexSpread = THREE.MathUtils.lerp(curPose.indexSpread, targetPose.indexSpread, k);
+    _applyFingerAngles();
+  }
+
+  function setGrip(grip = 0.80, immediate = true) {
+    setFingerPose(grip, immediate);
+  }
+
+  setGrip(0.80, true);
+  return {
+    group,
+    setGrip,
+    setGripAmount: setGrip,
+    setGripPose: setGrip,
+    setFingerPose,
+    updateFingers,
+    fingers,
+  };
 }
 
 function buildLimb({
@@ -717,6 +819,10 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
 
   const rawKey = resolveSkinKey(rawSkinId);
   const skinKey = rawKey === 'soldier' ? (isTR ? 'tr_default_raider' : 'ct_default_patrol') : rawKey;
+
+  if (skinKey === 'hulk') {
+    return buildDedicatedHulkRig({ options, createWeaponWorldMesh });
+  }
 
   const root = new THREE.Group();
   root.name = `skin_${skinKey}`;
@@ -1440,21 +1546,32 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     else _ikRightAnchor.set(0.008, -0.05, -0.06);
 
     _ikTarget.copy(_ikRightAnchor).applyMatrix4(_ikMat4);
-    solveArmToPalm(rightArm, _ikTarget, -1, -Math.PI * 0.44);
-    rightArm.glove?.setGrip(handMode === 'nade' ? 0.68 : 0.94);
+    solveArmToPalm(rightArm, _ikTarget, -1, handMode === 'knife' ? -Math.PI * 0.34 : -Math.PI * 0.44);
+    if (handMode === 'knife') {
+      rightArm.glove?.setFingerPose({ thumb: 0.92, index: 0.98, middle: 1.0, ring: 1.0, pinky: 1.0 }, true);
+    } else if (handMode === 'nade') {
+      rightArm.glove?.setFingerPose({ thumb: 0.70, index: 0.68, middle: 0.72, ring: 0.74, pinky: 0.76 }, true);
+    } else {
+      rightArm.glove?.setFingerPose({ thumb: 0.86, index: 0.62, middle: 0.94, ring: 0.96, pinky: 0.96 }, true);
+    }
 
     if (handMode === 'knife' || handMode === 'nade') {
       leftArm.root.rotation.set(-0.24 + breath * 0.02, 0.08, 0.14);
       leftArm.joint.rotation.set(-0.42, 0, 0);
       leftArm.end.rotation.set(0, 0, 0);
-      leftArm.glove?.setGrip(0.32);
+      leftArm.glove?.setGrip(0.32, true);
     } else {
       if (ud.leftGripAnchor) _ikLeftAnchor.copy(ud.leftGripAnchor);
       else _ikLeftAnchor.set(-0.02, -0.01, -0.38);
       _ikTarget.copy(_ikLeftAnchor).applyMatrix4(_ikMat4);
       const isPistol = handMode === 'pistol';
       solveArmToPalm(leftArm, _ikTarget, 1, isPistol ? Math.PI * 0.44 : Math.PI * 0.65);
-      leftArm.glove?.setGrip(isPistol ? 0.90 : 0.85);
+      leftArm.glove?.setFingerPose(
+        isPistol
+          ? { thumb: 0.86, index: 0.88, middle: 0.90, ring: 0.92, pinky: 0.92 }
+          : { thumb: 0.78, index: 0.80, middle: 0.86, ring: 0.88, pinky: 0.88 },
+        true
+      );
     }
   };
 
@@ -1488,8 +1605,8 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
         weaponMount.position.set(-0.11, 0.03 + breath * 0.004, 0.27);
         weaponMount.rotation.set(-0.22 + breath * 0.015, 0.28, 0.04);
       } else if (mode === 'knife' || mode === 'nade') {
-        weaponMount.position.set(-0.19, 0.02 + breath * 0.004, 0.27);
-        weaponMount.rotation.set(-0.28 + breath * 0.015, 0.22, -0.14);
+        weaponMount.position.set(-0.19, 0.03 + breath * 0.004, 0.27);
+        weaponMount.rotation.set(-0.10 + breath * 0.012, 0.22, -0.08);
       } else {
         // Rifle/SMG/AWM posicionado claramente à frente do colete sem encostar no tórax
         weaponMount.position.set(-0.10, -0.01 + breath * 0.004, 0.255);
@@ -1521,8 +1638,8 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
         weaponMount.position.set(-0.04, (aiming ? 0.11 : 0.08) + recoil * 0.012, 0.26 - recoil * 0.03);
         weaponMount.rotation.set(-0.02 - recoil * 0.18, 0.06, 0);
       } else if (mode === 'knife' || mode === 'nade') {
-        weaponMount.position.set(-0.16, 0.05 + recoil * 0.012, 0.26 - recoil * 0.03);
-        weaponMount.rotation.set(-0.22 - recoil * 0.20, 0.14, -0.10);
+        weaponMount.position.set(-0.16, 0.06 + recoil * 0.012, 0.26 - recoil * 0.03);
+        weaponMount.rotation.set(-0.10 - recoil * 0.45, 0.14, -0.06);
       } else {
         weaponMount.position.set(-0.09, (aiming ? 0.09 : 0.06) + recoil * 0.012, 0.225 - recoil * 0.03);
         weaponMount.rotation.set(-0.02 - recoil * 0.14, aiming ? 0.24 : 0.34, 0);

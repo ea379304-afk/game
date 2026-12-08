@@ -1,0 +1,6 @@
+Atualize APENAS a URL do modelo `.glb` do mapa **Sandstone (`dust_mirage`)** em `map.js` (`FIRST_MAP_GLB_CONFIG`) para o link raw direto do GitHub:
+https://raw.githubusercontent.com/ea379304-afk/glbs/48d1d5ccfc5be2fe736024b671c678fe7ef0cebf/de_chateau_cs_1.6_port.glb
+
+Regras:
+1. Altere APENAS esse mapa (`dust_mirage`), mantendo os outros 6 mapas, movimentação, colisões, balística, recuo e armas intactos.
+2. Mantenha o fallback automático para o mapa procedural e o indicador de status na tela para vermos se o `.glb` carrega ou se ainda ocorre algum erro/bloqueio.

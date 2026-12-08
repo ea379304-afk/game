@@ -20,15 +20,7 @@ export const WEAPON_LIST_FOR_SKINS = [
   { id: 'g22',       name: 'G22',          cat: 'Pistola' },
   { id: 'karambit',       name: 'Karambit',       cat: 'Faca' },
   { id: 'butterfly',      name: 'Butterfly',      cat: 'Faca' },
-  { id: 'm9',             name: 'M9 Bayonet',     cat: 'Faca' },
-  { id: 'm9_bayonet',     name: 'Baioneta M9',    cat: 'Faca' },
-  { id: 'tactical_knife', name: 'Faca Tática',    cat: 'Faca' },
-  { id: 'flip_knife',     name: 'Flip Knife',     cat: 'Faca' },
-  { id: 'gut_knife',      name: 'Gut Knife',      cat: 'Faca' },
-  { id: 'huntsman',       name: 'Huntsman',       cat: 'Faca' },
-  { id: 'falchion',       name: 'Falchion',       cat: 'Faca' },
-  { id: 'shadow_daggers', name: 'Shadow Daggers', cat: 'Faca' },
-  { id: 'bowie',          name: 'Bowie Knife',    cat: 'Faca' },
+  { id: 'm9_bayonet',     name: 'M9 Bayonet',     cat: 'Faca' },
 ];
 
 export const SKINS_CATALOG_40 = [
@@ -236,8 +228,8 @@ export const AGENT_SKINS = [
   {
     id: 'tr_hulk', name: 'Hulk (Colosso)', side: 'TR', rarity: 'Arcane',
     archetype: 'hulk', muscularity: 'hulk', coversHands: true, priceGold: 1380, priceCoins: 0,
-    desc: 'Gigante Esmeralda (~1.98m): trapézio elevado, peitoral largo, bíceps e abdômen esculpidos e bermuda roxa.',
-    palette: { helmet: '#142616', visor: '#dcfce7', vest: '#2e7d32', suit: '#388e3c', pants: '#6d28d9', gloves: '#2e7d32', gloveAccent: '#86efac', skin: '#388e3c' }
+    desc: 'Gigante Esmeralda (~1.94m): escultura anatômica com trapézio alto, peitoral estriado, veias nos antebraços, rosnado feroz e calça roxa rasgada.',
+    palette: { helmet: '#171413', visor: '#5f9454', vest: '#3b5930', suit: '#527143', pants: '#4d3c6b', gloves: '#527143', gloveAccent: '#70915f', skin: '#527143' }
   },
   {
     id: 'ct_ironman', name: 'Homem de Ferro', side: 'CT', rarity: 'Arcane',
@@ -532,7 +524,7 @@ export const SHOP_CASES = [
     statTrackChance: 0.35,
     dropRates: { Coins: 0.0, Common: 0.0, Uncommon: 0.10, Rare: 0.24, Epic: 0.30, Legendary: 0.22, Arcane: 0.14 },
     poolType: 'weapons',
-    weaponFilter: ['karambit', 'butterfly', 'm9', 'm9_bayonet', 'flip_knife', 'huntsman', 'bowie'],
+    weaponFilter: ['karambit', 'butterfly', 'm9_bayonet'],
   },
   {
     id: 'case_symphony_legends',

@@ -3956,6 +3956,7 @@ export function createC4LcdTexture(digitsText = '*******', armed = false) {
 export function disposeObject3D(root) {
   if (!root) return;
   root.traverse((obj) => {
+    if (obj.userData) obj.userData._disposed = true;
     if (obj.geometry && !obj.userData?.sharedGeo) {
       obj.geometry.dispose();
     }

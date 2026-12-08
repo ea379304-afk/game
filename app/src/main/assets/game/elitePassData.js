@@ -191,7 +191,7 @@ export const ELITE_PASS_TIERS = [
   },
   {
     tier: 20, xpRequired: 9120, isFinalMilestone: true,
-    free: { type: 'weapon_skin', weaponId: 'flip_knife', skinId: 86, statTrack: true, label: 'Flip Knife Carbono Âmbar', rarity: 'Legendary' },
+    free: { type: 'weapon_skin', weaponId: 'm9_bayonet', skinId: 86, statTrack: true, label: 'M9 Bayonet Carbono Âmbar', rarity: 'Legendary' },
     paid: {
       type: 'bundle',
       label: 'Phantom Specter + AKR & Karambit Corvo Ápice',
@@ -269,7 +269,7 @@ export function getElitePassGoldSummary() {
       else if (r.type === 'glove') gloves++;
       else if (r.type === 'weapon_skin') {
         weaponSkins++;
-        if (['karambit', 'm9_bayonet', 'm9', 'flip_knife', 'butterfly'].includes(r.weaponId)) knives++;
+        if (['karambit', 'm9_bayonet', 'butterfly'].includes(r.weaponId)) knives++;
       } else if (r.type === 'bundle' && Array.isArray(r.items)) {
         r.items.forEach(countReward);
       }

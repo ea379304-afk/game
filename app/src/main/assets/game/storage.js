@@ -13,17 +13,9 @@ import {
 const STORAGE_KEY = 'standoff_dustops_v3_save';
 export const RENAME_COOLDOWN_MS = 5 * 60 * 60 * 1000;
 export const KNIFE_WEAPON_IDS = [
-  'tactical_knife',
-  'butterfly',
   'karambit',
-  'm9',
+  'butterfly',
   'm9_bayonet',
-  'flip_knife',
-  'gut_knife',
-  'huntsman',
-  'falchion',
-  'shadow_daggers',
-  'bowie',
 ];
 
 export const DEFAULT_HUD_LAYOUT = {
@@ -189,15 +181,42 @@ export function loadSaveData() {
     if (!merged.equippedAgentTR) merged.equippedAgentTR = 'tr_default_raider';
     if (!merged.equippedGloveCT) merged.equippedGloveCT = 'glove_tactical_black';
     if (!merged.equippedGloveTR) merged.equippedGloveTR = 'glove_tactical_black';
-    if (!merged.equippedLobbyWeaponCT) merged.equippedLobbyWeaponCT = 'm4a1';
-    if (!merged.equippedLobbyWeaponTR) merged.equippedLobbyWeaponTR = 'akr';
+    if (!['m4a1', 'akr', 'm16', 'awm', 'mp7', 'p90', 'sm1014', 'deagle', 'usp', 'g22', ...KNIFE_WEAPON_IDS].includes(merged.equippedLobbyWeaponCT)) {
+      merged.equippedLobbyWeaponCT = merged.equippedLobbyWeaponCT === 'm9' ? 'm9_bayonet' : 'm4a1';
+    }
+    if (!['m4a1', 'akr', 'm16', 'awm', 'mp7', 'p90', 'sm1014', 'deagle', 'usp', 'g22', ...KNIFE_WEAPON_IDS].includes(merged.equippedLobbyWeaponTR)) {
+      merged.equippedLobbyWeaponTR = merged.equippedLobbyWeaponTR === 'm9' ? 'm9_bayonet' : 'akr';
+    }
     if (![60, 90, 120].includes(Number(merged.settings.targetFps))) merged.settings.targetFps = 60;
     merged.settings.targetFps = Number(merged.settings.targetFps);
-    if (!KNIFE_WEAPON_IDS.includes(merged.equippedKnifeCT)) merged.equippedKnifeCT = 'karambit';
-    if (!KNIFE_WEAPON_IDS.includes(merged.equippedKnifeTR)) merged.equippedKnifeTR = 'karambit';
+    const validTeamSizes = [5, 7, 10, 15];
+    const parsedSize = Number(parsed.matchPrefs?.teamSize);
+    merged.matchPrefs.teamSize = validTeamSizes.includes(parsedSize) ? parsedSize : 5;
+    const normalizeKnifeId = (k) => {
+      if (k === 'm9' || k === 'm9_bayonet') return 'm9_bayonet';
+      if (k === 'butterfly') return 'butterfly';
+      if (k === 'karambit') return 'karambit';
+      return 'karambit';
+    };
+    merged.equippedKnifeCT = normalizeKnifeId(merged.equippedKnifeCT);
+    merged.equippedKnifeTR = normalizeKnifeId(merged.equippedKnifeTR);
+
+    const legacyKnifeRemap = new Set(['tactical_knife', 'flip_knife', 'gut_knife', 'huntsman', 'falchion', 'shadow_daggers', 'bowie']);
     if (merged.equippedWeaponSkins.CT?.dagger) delete merged.equippedWeaponSkins.CT.dagger;
     if (merged.equippedWeaponSkins.TR?.dagger) delete merged.equippedWeaponSkins.TR.dagger;
-    merged.unlockedWeaponSkins = merged.unlockedWeaponSkins.filter((x) => x && x.weaponId !== 'dagger');
+    for (const sideKey of ['CT', 'TR']) {
+      const sideMap = merged.equippedWeaponSkins[sideKey];
+      if (sideMap?.m9 && !sideMap.m9_bayonet) {
+        sideMap.m9_bayonet = sideMap.m9;
+      }
+      if (sideMap?.m9) delete sideMap.m9;
+      for (const oldK of legacyKnifeRemap) {
+        if (sideMap?.[oldK]) delete sideMap[oldK];
+      }
+    }
+    merged.unlockedWeaponSkins = merged.unlockedWeaponSkins
+      .filter((x) => x && x.weaponId !== 'dagger' && !legacyKnifeRemap.has(x.weaponId))
+      .map((x) => (x.weaponId === 'm9' ? { ...x, weaponId: 'm9_bayonet' } : x));
     if (merged.matchPrefs.gameMode === 'battleroyale') merged.matchPrefs.gameMode = 'defuse';
     if (merged.matchPrefs.mapId === 'br_city') merged.matchPrefs.mapId = 'sandstone';
     if (typeof merged.lastDailyCrateMs !== 'number') merged.lastDailyCrateMs = 0;

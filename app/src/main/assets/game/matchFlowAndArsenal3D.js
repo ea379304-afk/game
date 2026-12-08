@@ -649,20 +649,13 @@ export function createPreMatchRectangularBarrier({
 
 /**
  * ============================================================================
- * 3. CATÁLOGO DE TODAS AS FACAS + EFEITO DE PEGAR + BUTTERFLY SEM BUG NA MÃO
+ * 3. CATÁLOGO EXCLUSIVO DE 3 FACAS (KARAMBIT, BUTTERFLY, M9 BAYONET) + ANIMAÇÕES
  * ============================================================================
  */
 export const ALL_KNIVES_CATALOG = [
-  { id: 'tactical_knife', name: 'Faca Tática', price: 0, drawStyle: 'slash', bladeColor: 0xcfd8dc, handleColor: 0x1e242b },
-  { id: 'butterfly', name: 'Butterfly', price: 900, drawStyle: 'butterfly_flip', bladeColor: 0xe2e8f0, handleColor: 0x334155 },
   { id: 'karambit', name: 'Karambit', price: 1100, drawStyle: 'karambit_spin', bladeColor: 0xdbeafe, handleColor: 0x111827 },
+  { id: 'butterfly', name: 'Butterfly', price: 900, drawStyle: 'butterfly_flip', bladeColor: 0xe2e8f0, handleColor: 0x334155 },
   { id: 'm9_bayonet', name: 'Baioneta M9', price: 1000, drawStyle: 'bayonet_thrust', bladeColor: 0xe5e7eb, handleColor: 0x27272a },
-  { id: 'flip_knife', name: 'Flip Knife', price: 850, drawStyle: 'flip_snap', bladeColor: 0xf1f5f9, handleColor: 0x1f2937 },
-  { id: 'gut_knife', name: 'Gut Knife', price: 800, drawStyle: 'gut_arc', bladeColor: 0xe2e8f0, handleColor: 0x3f2e21 },
-  { id: 'huntsman', name: 'Huntsman', price: 950, drawStyle: 'huntsman_cleave', bladeColor: 0xf8fafc, handleColor: 0x18181b },
-  { id: 'falchion', name: 'Falchion', price: 900, drawStyle: 'falchion_twirl', bladeColor: 0xe2e8f0, handleColor: 0x292524 },
-  { id: 'shadow_daggers', name: 'Shadow Daggers', price: 1050, drawStyle: 'twin_strike', bladeColor: 0xf1f5f9, handleColor: 0x0f172a },
-  { id: 'bowie', name: 'Bowie Knife', price: 1000, drawStyle: 'bowie_heavy', bladeColor: 0xe5e7eb, handleColor: 0x3b2f2f },
 ];
 
 function _extrudeKnifeProfile(pts, thickness, bevel = 0.0018, holes = null) {
@@ -689,195 +682,245 @@ function _extrudeKnifeProfile(pts, thickness, bevel = 0.0018, holes = null) {
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: 2,
-    curveSegments: 10,
+    curveSegments: 12,
   });
   geo.translate(0, 0, -thickness / 2);
-  // ExtrudeGeometry uses X=length, Y=width, Z=thickness; rotate -PI/2 around Y so +X -> +Z (forward)!
+  // ExtrudeGeometry uses X=length, Y=width, Z=thickness; rotate -PI/2 around Y so +X -> +Z (blade axis)
   geo.rotateY(-Math.PI / 2);
   geo.computeVertexNormals();
   return geo;
 }
 
+function _addKnifeTorxScrew(parent, x, y, z, radius = 0.0020, headMat, slotMat) {
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 1.05, 0.0022, 10), headMat);
+  head.rotation.z = Math.PI / 2;
+  head.position.set(x, y, z);
+  parent.add(head);
+  const sock = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, 0.0026, 6), slotMat);
+  sock.rotation.z = Math.PI / 2;
+  sock.position.set(x, y, z);
+  parent.add(sock);
+}
+
 /**
- * Cria o modelo 3D da faca com pivô no cabo para encaixar na mão sem bug.
- * Suporta todas as 10 facas do catálogo (`ALL_KNIVES_CATALOG` + alias `m9`).
+ * Cria o modelo 3D hiperdetalhado de uma das 3 facas permitidas (karambit, butterfly, m9_bayonet).
+ * Pivô do cabo centrado próximo à origem para encaixar perfeitamente no punho fechado.
  */
-export function buildKnifeMesh(knifeId = 'tactical_knife', customMats = {}) {
-  const normalizedId = knifeId === 'm9' ? 'm9_bayonet' : knifeId;
+export function buildKnifeMesh(knifeId = 'karambit', customMats = {}) {
+  const normalizedId = (knifeId === 'm9' || knifeId === 'gold_knife') ? 'm9_bayonet' : knifeId;
   const spec = ALL_KNIVES_CATALOG.find((k) => k.id === normalizedId) || ALL_KNIVES_CATALOG[0];
   const root = new THREE.Group();
   root.name = `knife_${spec.id}`;
 
-  const handleMat = customMats.handleMat || new THREE.MeshStandardMaterial({ color: spec.handleColor, roughness: 0.55, metalness: 0.25 });
-  const bladeMat = customMats.bladeMat || new THREE.MeshStandardMaterial({ color: spec.bladeColor, roughness: 0.22, metalness: 0.88 });
-  const guardMat = customMats.guardMat || new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.75 });
+  const handleMat = customMats.handleMat || new THREE.MeshStandardMaterial({ color: spec.handleColor, roughness: 0.56, metalness: 0.22 });
+  const bladeMat = customMats.bladeMat || new THREE.MeshStandardMaterial({ color: spec.bladeColor, roughness: 0.20, metalness: 0.90 });
+  const guardMat = customMats.guardMat || new THREE.MeshStandardMaterial({ color: 0x3b4453, roughness: 0.30, metalness: 0.82 });
+  const screwMat = new THREE.MeshStandardMaterial({ color: 0x9aa6b5, roughness: 0.22, metalness: 0.92 });
+  const darkSlotMat = new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.50, metalness: 0.70 });
 
   let leftHandlePivot = null;
   let rightHandlePivot = null;
 
   if (spec.id === 'karambit') {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0052, 12, 24), bladeMat);
+    // Anel tático de retenção chanfrado + colar metálico
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0050, 14, 28), bladeMat);
     ring.rotation.y = Math.PI / 2;
-    ring.position.set(0, -0.022, -0.058);
+    ring.position.set(0, -0.020, -0.060);
     root.add(ring);
 
-    const handle = new THREE.Mesh(
-      _extrudeKnifeProfile([
-        [-0.045, -0.010], [-0.015, 0.005], [0.032, 0.012], [0.062, 0.008],
-        [0.066, -0.018], [0.030, -0.016], [-0.015, -0.018],
-      ], 0.015, 0.0024),
-      handleMat
-    );
-    root.add(handle);
+    const ringCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.010, 0.014, 14), guardMat);
+    ringCollar.rotation.x = Math.PI * 0.42;
+    ringCollar.position.set(0, -0.010, -0.044);
+    root.add(ringCollar);
 
-    const blade = new THREE.Mesh(
-      _extrudeKnifeProfile([
-        [0.058, 0.006],
-        [0.135, 0.032, 0.195, 0.012],
-        [0.238, -0.024, 0.226, -0.076],
-        [0.172, -0.022, 0.062, -0.016],
-      ], 0.005, 0.0018),
-      bladeMat
-    );
-    root.add(blade);
-  } else if (spec.id === 'butterfly') {
-    // Pivô central em (0, 0, 0) onde os dedos seguram o punho
+    // Espinha full-tang metálica + talas G10 ergonômicas nos dois lados com 3 parafusos Torx cada
     const tang = new THREE.Mesh(
       _extrudeKnifeProfile([
-        [-0.008, 0.018], [0.012, 0.022], [0.016, 0.010],
-        [0.016, -0.010], [0.012, -0.022], [-0.008, -0.018],
-      ], 0.006, 0.0015),
+        [-0.046, -0.011], [-0.016, 0.006], [0.034, 0.013], [0.066, 0.009],
+        [0.070, -0.019], [0.030, -0.017], [-0.016, -0.019],
+      ], 0.0055, 0.0014),
       guardMat
     );
-    tang.position.z = 0.055;
     root.add(tang);
 
+    const handleScales = new THREE.Mesh(
+      _extrudeKnifeProfile([
+        [-0.040, -0.009], [-0.012, 0.005], [0.032, 0.011], [0.060, 0.007],
+        [0.062, -0.016], [0.030, -0.015], [-0.012, -0.017],
+      ], 0.0165, 0.0028),
+      handleMat
+    );
+    root.add(handleScales);
+
+    // 3 parafusos Torx em cada lado da tala do cabo
+    for (const sx of [-0.0098, 0.0098]) {
+      _addKnifeTorxScrew(root, sx, -0.006, -0.024, 0.0019, screwMat, darkSlotMat);
+      _addKnifeTorxScrew(root, sx, -0.002, 0.010, 0.0019, screwMat, darkSlotMat);
+      _addKnifeTorxScrew(root, sx, -0.004, 0.046, 0.0021, screwMat, darkSlotMat);
+    }
+
+    // Lâmina Hawkbill curva com sulco fuller nos dois lados e bisel afiado
     const blade = new THREE.Mesh(
       _extrudeKnifeProfile([
-        [0.010, 0.011], [0.145, 0.011], [0.175, 0.004],
-        [0.205, -0.006], [0.160, -0.012], [0.010, -0.011],
-      ], 0.0046, 0.0016),
+        [0.060, 0.008],
+        [0.135, 0.034, 0.198, 0.014],
+        [0.242, -0.022, 0.228, -0.078],
+        [0.175, -0.024, 0.064, -0.016],
+      ], 0.0048, 0.0018),
       bladeMat
     );
-    blade.position.z = 0.055;
     root.add(blade);
+
+    // Sulco fuller curvo reforçado ao longo da espinha da lâmina
+    const fullerCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.003, 0.078),
+      new THREE.Vector3(0, 0.014, 0.138),
+      new THREE.Vector3(0, 0.002, 0.195),
+    ]);
+    const fullerRib = new THREE.Mesh(new THREE.TubeGeometry(fullerCurve, 14, 0.0028, 8, false), guardMat);
+    root.add(fullerRib);
+  } else if (spec.id === 'butterfly') {
+    // Pivô central próximo a (0,0,0) onde a mão envolve os cabos fechados
+    const tang = new THREE.Mesh(
+      _extrudeKnifeProfile([
+        [-0.008, 0.019], [0.014, 0.023], [0.018, 0.011],
+        [0.018, -0.011], [0.014, -0.023], [-0.008, -0.019],
+      ], 0.0062, 0.0016),
+      guardMat
+    );
+    tang.position.z = 0.056;
+    root.add(tang);
+
+    // Pinos limitadores (tang pins)
+    const tangPin = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.016, 10), screwMat);
+    tangPin.rotation.z = Math.PI / 2;
+    tangPin.position.set(0, 0, 0.064);
+    root.add(tangPin);
+
+    // Lâmina Clip-Point Balisong chanfrada com swedge dorsal e fuller central
+    const blade = new THREE.Mesh(
+      _extrudeKnifeProfile([
+        [0.012, 0.011], [0.148, 0.011], [0.178, 0.004],
+        [0.214, -0.006], [0.162, -0.013], [0.012, -0.011],
+      ], 0.0044, 0.0016),
+      bladeMat
+    );
+    blade.position.z = 0.056;
+    root.add(blade);
+
+    const bladeFuller = new THREE.Mesh(
+      _extrudeKnifeProfile([[0.028, 0.003], [0.140, 0.003], [0.140, -0.002], [0.028, -0.002]], 0.0050, 0.0008),
+      guardMat
+    );
+    bladeFuller.position.z = 0.056;
+    root.add(bladeFuller);
 
     const buildBalisongHandle = (yOff, hasLatch) => {
       const piv = new THREE.Group();
-      piv.position.set(0, yOff, 0.055);
+      piv.position.set(0, yOff, 0.056);
+
+      // Cabo usinado com janelas ovais de alívio de peso
+      const handleHoles = [];
+      for (let i = 0; i < 3; i++) {
+        const zA = -0.028 - i * 0.028;
+        const zB = zA - 0.018;
+        handleHoles.push([[zA, 0.0045], [zB, 0.0045], [zB, -0.0045], [zA, -0.0045]]);
+      }
       const bar = new THREE.Mesh(
         _extrudeKnifeProfile([
-          [0.006, -0.008], [0.006, 0.008], [-0.118, 0.0095],
-          [-0.124, 0.0], [-0.118, -0.0095],
-        ], 0.009, 0.0018),
+          [0.007, -0.0085], [0.007, 0.0085], [-0.118, 0.0098],
+          [-0.125, 0.0], [-0.118, -0.0098],
+        ], 0.0096, 0.0018, handleHoles),
         handleMat
       );
       piv.add(bar);
-      for (let i = 0; i < 4; i++) {
-        const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.012, 10), guardMat);
-        hole.rotation.z = Math.PI / 2;
-        hole.position.set(0, 0, -0.022 - i * 0.022);
-        piv.add(hole);
+
+      // Bolster metálico + 2 parafusos Torx do pivô e do espaçador traseiro nos dois lados
+      for (const sx of [-0.0062, 0.0062]) {
+        _addKnifeTorxScrew(piv, sx, 0, -0.002, 0.0026, screwMat, darkSlotMat);
+        _addKnifeTorxScrew(piv, sx, 0, -0.114, 0.0021, screwMat, darkSlotMat);
       }
+
       if (hasLatch) {
-        const latch = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.022, 8), guardMat);
-        latch.rotation.x = Math.PI * 0.35;
-        latch.position.set(0, -0.010, -0.118);
+        const latch = new THREE.Mesh(new THREE.CylinderGeometry(0.0024, 0.0024, 0.024, 10), screwMat);
+        latch.rotation.x = Math.PI * 0.36;
+        latch.position.set(0, -0.010, -0.120);
         piv.add(latch);
       }
       root.add(piv);
       return piv;
     };
 
-    leftHandlePivot = buildBalisongHandle(0.011, false);
-    rightHandlePivot = buildBalisongHandle(-0.011, true);
-  } else if (spec.id === 'm9_bayonet') {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.0155, 0.115, 14), handleMat);
-    grip.rotation.x = Math.PI / 2;
+    leftHandlePivot = buildBalisongHandle(0.0115, false);
+    rightHandlePivot = buildBalisongHandle(-0.0115, true);
+  } else {
+    // M9 BAYONET — Cabo anelado ergonômico, pomo com trava e parafuso, guarda com anel de cano, serrilhado e sulco fuller
+    const gripGeo = new THREE.LatheGeometry([
+      new THREE.Vector2(0.006, -0.058),
+      new THREE.Vector2(0.0155, -0.052),
+      new THREE.Vector2(0.0168, -0.044),
+      new THREE.Vector2(0.0138, -0.036),
+      new THREE.Vector2(0.0172, -0.028),
+      new THREE.Vector2(0.0140, -0.020),
+      new THREE.Vector2(0.0175, -0.012),
+      new THREE.Vector2(0.0140, -0.004),
+      new THREE.Vector2(0.0175, 0.004),
+      new THREE.Vector2(0.0140, 0.012),
+      new THREE.Vector2(0.0172, 0.020),
+      new THREE.Vector2(0.0138, 0.028),
+      new THREE.Vector2(0.0162, 0.038),
+      new THREE.Vector2(0.0152, 0.052),
+      new THREE.Vector2(0.006, 0.055),
+    ], 18);
+    gripGeo.rotateX(Math.PI / 2);
+    const grip = new THREE.Mesh(gripGeo, handleMat);
     root.add(grip);
 
+    // Pomo metálico traseiro + pino passante + parafuso da espiga
+    const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.0168, 0.0152, 0.014, 16), guardMat);
+    pommel.rotation.x = Math.PI / 2;
+    pommel.position.z = -0.059;
+    root.add(pommel);
+    const buttScrew = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.004, 12), screwMat);
+    buttScrew.rotation.x = Math.PI / 2;
+    buttScrew.position.z = -0.066;
+    root.add(buttScrew);
+    for (const sx of [-0.016, 0.016]) {
+      _addKnifeTorxScrew(root, sx, 0, -0.058, 0.0022, screwMat, darkSlotMat);
+    }
+
+    // Guarda-mão pesada em aço + furo para cano do fuzil + trava
     const guard = new THREE.Mesh(
-      _extrudeKnifeProfile([[0.054, 0.022], [0.068, 0.022], [0.068, -0.036], [0.054, -0.036]], 0.020, 0.002),
+      _extrudeKnifeProfile([[0.052, 0.024], [0.068, 0.024], [0.068, -0.036], [0.052, -0.036]], 0.021, 0.0024),
       guardMat
     );
     root.add(guard);
 
-    const barrelRing = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0034, 10, 18), guardMat);
-    barrelRing.position.set(0, 0.030, 0.061);
+    const barrelRing = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0036, 12, 22), guardMat);
+    barrelRing.position.set(0, 0.032, 0.060);
     root.add(barrelRing);
 
+    // Lâmina Bowie militar M9 com 10 dentes de serra no dorso e furo cortador de arame
     const blade = new THREE.Mesh(
       _extrudeKnifeProfile([
-        [0.068, 0.018], [0.084, 0.018], [0.090, 0.024], [0.098, 0.018],
-        [0.106, 0.024], [0.114, 0.018], [0.122, 0.024], [0.132, 0.018],
-        [0.195, 0.018], [0.258, 0.002], [0.212, -0.017], [0.068, -0.017],
-      ], 0.0054, 0.0018, [[[0.180, 0.004], [0.198, 0.004], [0.198, 0.011], [0.180, 0.011]]]),
+        [0.068, 0.019], [0.082, 0.019],
+        [0.088, 0.024], [0.095, 0.019],
+        [0.101, 0.024], [0.108, 0.019],
+        [0.114, 0.024], [0.121, 0.019],
+        [0.127, 0.024], [0.134, 0.019],
+        [0.140, 0.024], [0.148, 0.019],
+        [0.198, 0.019], [0.262, 0.002], [0.214, -0.018], [0.068, -0.018],
+      ], 0.0054, 0.0018, [[[0.180, 0.004], [0.200, 0.004], [0.200, 0.012], [0.180, 0.012]]]),
       bladeMat
     );
     root.add(blade);
-  } else if (spec.id === 'shadow_daggers') {
-    const tBar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.086, 12), handleMat);
-    tBar.rotation.z = Math.PI / 2;
-    root.add(tBar);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.012, 0.035, 10), guardMat);
-    neck.rotation.x = Math.PI / 2;
-    neck.position.z = 0.018;
-    root.add(neck);
-
-    const blade = new THREE.Mesh(
-      _extrudeKnifeProfile([
-        [0.030, 0.022], [0.120, 0.016], [0.178, 0.0], [0.120, -0.016], [0.030, -0.022],
-      ], 0.0055, 0.002),
-      bladeMat
-    );
-    root.add(blade);
-  } else {
-    // Handle centered at (0,0,0) pointing along +Z
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.0155, 0.11, 14), handleMat);
-    handle.rotation.x = Math.PI / 2;
-    root.add(handle);
-
-    const guard = new THREE.Mesh(
-      _extrudeKnifeProfile([[0.050, 0.020], [0.064, 0.020], [0.064, -0.024], [0.050, -0.024]], 0.018, 0.002),
+    // Sulco fuller longitudinal nos dois lados da lâmina
+    const m9Fuller = new THREE.Mesh(
+      _extrudeKnifeProfile([[0.078, 0.008], [0.168, 0.008], [0.168, 0.001], [0.078, 0.001]], 0.0062, 0.0008),
       guardMat
     );
-    root.add(guard);
-
-    let bladePts;
-    if (spec.id === 'gut_knife') {
-      bladePts = [
-        [0.062, 0.016], [0.165, 0.018], [0.182, 0.028], [0.194, 0.016],
-        [0.228, 0.004], [0.190, -0.018], [0.062, -0.016],
-      ];
-    } else if (spec.id === 'flip_knife') {
-      bladePts = [
-        [0.062, 0.010], [0.155, 0.018], [0.224, 0.016], [0.185, -0.014], [0.062, -0.014],
-      ];
-    } else if (spec.id === 'huntsman') {
-      bladePts = [
-        [0.062, 0.022], [0.095, 0.022], [0.105, 0.028], [0.115, 0.022],
-        [0.125, 0.028], [0.135, 0.022], [0.195, 0.020], [0.252, -0.002],
-        [0.205, -0.022], [0.062, -0.020],
-      ];
-    } else if (spec.id === 'falchion') {
-      bladePts = [
-        [0.062, 0.014], [0.155, 0.018], [0.190, 0.008], [0.232, 0.014],
-        [0.196, -0.018], [0.062, -0.014],
-      ];
-    } else if (spec.id === 'bowie') {
-      bladePts = [
-        [0.062, 0.022], [0.175, 0.022], [0.215, 0.010], [0.268, 0.008],
-        [0.220, -0.022], [0.062, -0.020],
-      ];
-    } else {
-      // tactical_knife (tanto combat blade)
-      bladePts = [
-        [0.062, 0.016], [0.182, 0.016], [0.232, 0.004], [0.196, -0.016], [0.062, -0.016],
-      ];
-    }
-    const blade = new THREE.Mesh(_extrudeKnifeProfile(bladePts, 0.0052, 0.0018), bladeMat);
-    root.add(blade);
+    root.add(m9Fuller);
   }
 
   return {
@@ -890,18 +933,19 @@ export function buildKnifeMesh(knifeId = 'tactical_knife', customMats = {}) {
 
 /**
  * Controlador de animação ao pegar/equipar faca.
- * Na Butterfly, o giro é aplicado de forma sincronizada no `knifeRig.mesh` e nos dois cabos,
- * mantendo a mão do boneco (`rightHandNode`) acompanhando o punho sem desconectar.
+ * Calcula `fingerOpenRatio` (0 = punho fechado, 1 = dedos abertos durante o lançamento/giro)
+ * para os dedos da mão acompanharem os movimentos em tempo real sem atravessar a faca.
  */
 export class KnifeEquipAnimator {
   constructor() {
     this.active = false;
     this.elapsed = 0;
-    this.duration = 1.55;
+    this.duration = 1.45;
     this.trickType = 'aerial_toss_catch';
     this.knifeRig = null;
     this.rightHandNode = null;
     this.hasFx = false;
+    this.fingerOpenRatio = 0;
     this._handBasePos = new THREE.Vector3();
     this._handBaseRot = new THREE.Euler();
     this._fxGroup = null;
@@ -921,7 +965,7 @@ export class KnifeEquipAnimator {
     const grp = new THREE.Group();
     grp.name = 'knife_equip_fx';
 
-    const style = knifeRig.spec?.drawStyle || 'slash';
+    const style = knifeRig.spec?.drawStyle || 'bayonet_thrust';
     const fxColor = style === 'butterfly_flip' ? 0x38bdf8 : style === 'karambit_spin' ? 0xfacc15 : 0xf97316;
 
     const ringGeo = new THREE.TorusGeometry(0.11, 0.0045, 8, 28);
@@ -991,23 +1035,24 @@ export class KnifeEquipAnimator {
     this.knifeRig = knifeRig;
     this.rightHandNode = rightHandNode;
     this.hasFx = !!hasSkin;
+    this.fingerOpenRatio = 0;
     if (rightHandNode) {
       this._handBasePos.copy(rightHandNode.position);
       this._handBaseRot.copy(rightHandNode.rotation);
     }
-    const style = knifeRig?.spec?.drawStyle || 'slash';
+    const style = knifeRig?.spec?.drawStyle || 'bayonet_thrust';
     if (style === 'butterfly_flip') {
       const variants = ['aerial_toss_flip', 'tornado_fan', 'reverse_aerial_catch'];
       this.trickType = variants[Math.floor(Math.random() * variants.length)];
-      this.duration = 1.48 + Math.random() * 0.42; // 1.48s - 1.90s
-    } else if (style === 'karambit_spin' || style === 'falchion_twirl') {
+      this.duration = 1.42 + Math.random() * 0.36;
+    } else if (style === 'karambit_spin') {
       const variants = ['finger_ring_orbit', 'aerial_toss_catch'];
       this.trickType = variants[Math.floor(Math.random() * variants.length)];
-      this.duration = 1.32 + Math.random() * 0.45; // 1.32s - 1.77s
+      this.duration = 1.24 + Math.random() * 0.36;
     } else {
       const variants = ['aerial_toss_catch', 'wrist_roll_flick', 'backhand_spin'];
       this.trickType = variants[Math.floor(Math.random() * variants.length)];
-      this.duration = 1.25 + Math.random() * 0.50; // 1.25s - 1.75s
+      this.duration = 1.18 + Math.random() * 0.38;
     }
 
     if (this.hasFx) {
@@ -1031,102 +1076,107 @@ export class KnifeEquipAnimator {
   }
 
   update(dt) {
-    if (!this.active || !this.knifeRig) return false;
+    if (!this.active || !this.knifeRig) {
+      this.fingerOpenRatio = 0;
+      return false;
+    }
     this.elapsed += dt;
     const t = Math.min(1, this.elapsed / this.duration);
-    const style = this.knifeRig.spec?.drawStyle || 'slash';
+    const style = this.knifeRig.spec?.drawStyle || 'bayonet_thrust';
 
     // Parabolic toss arc: 0 -> peak 1 at t=0.52 -> catch 0 at t=0.84 -> settle shock at 1.0
-    const tossPhase = Math.max(0, Math.min(1, (t - 0.14) / 0.68));
+    const tossPhase = Math.max(0, Math.min(1, (t - 0.12) / 0.68));
     const tossArc = Math.sin(tossPhase * Math.PI);
-    const catchImpact = t > 0.80 ? Math.sin(((t - 0.80) / 0.20) * Math.PI) : 0;
+    const catchImpact = t > 0.78 ? Math.sin(((t - 0.78) / 0.22) * Math.PI) : 0;
 
     if (style === 'butterfly_flip') {
+      this.fingerOpenRatio = tossArc * 0.85;
       if (this.trickType === 'tornado_fan') {
         const spin = Math.pow(1 - t, 1.15) * Math.PI * 6;
-        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.028, tossArc * 0.11 - catchImpact * 0.025, 0);
-        this.knifeRig.mesh.rotation.set(spin, Math.sin(t * Math.PI * 3) * 0.55, spin * 0.35);
+        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.024, 0, tossArc * 0.11 - catchImpact * 0.022);
+        this.knifeRig.mesh.rotation.set(spin, Math.sin(t * Math.PI * 3) * 0.45, spin * 0.35);
       } else if (this.trickType === 'reverse_aerial_catch') {
-        this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.03, tossArc * 0.22 - catchImpact * 0.03, -tossArc * 0.04);
-        this.knifeRig.mesh.rotation.set(-tossPhase * Math.PI * 4, Math.PI * Math.sin(t * Math.PI), Math.sin(t * Math.PI * 2) * 0.6);
+        this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.026, -tossArc * 0.03, tossArc * 0.18 - catchImpact * 0.026);
+        this.knifeRig.mesh.rotation.set(-tossPhase * Math.PI * 4, Math.PI * Math.sin(t * Math.PI), Math.sin(t * Math.PI * 2) * 0.55);
       } else {
-        // aerial_toss_flip: throw butterfly upward while twin handles fan wide open, then snatch back in hand
-        this.knifeRig.mesh.position.set(0, tossArc * 0.25 - catchImpact * 0.032, tossArc * 0.03);
-        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI * 2) * 0.4, Math.sin(t * Math.PI) * 0.5);
+        this.knifeRig.mesh.position.set(0, tossArc * 0.026, tossArc * 0.22 - catchImpact * 0.028);
+        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI * 2) * 0.36, Math.sin(t * Math.PI) * 0.45);
       }
 
       if (this.knifeRig.leftHandlePivot && this.knifeRig.rightHandlePivot) {
-        const fan = Math.sin(t * Math.PI * 2.5) * 1.15 * (1 - t * 0.35);
+        const fan = Math.sin(t * Math.PI * 2.5) * 1.12 * (1 - t * 0.35);
         this.knifeRig.leftHandlePivot.rotation.x = fan;
         this.knifeRig.rightHandlePivot.rotation.x = -fan;
       }
 
       if (this.rightHandNode) {
-        // Hand flips upward to release, opens briefly mid-air, reaches up to snatch & cushion catch
-        const reachY = tossArc * 0.035 - catchImpact * 0.03;
+        const reachY = tossArc * 0.03 - catchImpact * 0.026;
         this.rightHandNode.position.set(
           this._handBasePos.x,
           this._handBasePos.y + reachY,
           this._handBasePos.z
         );
         this.rightHandNode.rotation.set(
-          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.42 - catchImpact * 0.22,
-          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.22,
-          this._handBaseRot.z + Math.sin(t * Math.PI * 3) * 0.25
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.34 - catchImpact * 0.20,
+          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.20,
+          this._handBaseRot.z + Math.sin(t * Math.PI * 3) * 0.22
         );
       }
-    } else if (style === 'karambit_spin' || style === 'falchion_twirl') {
+    } else if (style === 'karambit_spin') {
+      this.fingerOpenRatio = this.trickType === 'aerial_toss_catch' ? tossArc * 0.78 : Math.sin(t * Math.PI) * 0.48;
       if (this.trickType === 'aerial_toss_catch') {
-        this.knifeRig.mesh.position.set(0, tossArc * 0.22 - catchImpact * 0.025, 0);
-        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, (1 - t) * Math.PI * 2, Math.sin(t * Math.PI) * 0.4);
+        this.knifeRig.mesh.position.set(0, 0, tossArc * 0.19 - catchImpact * 0.022);
+        this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, (1 - t) * Math.PI * 2, Math.sin(t * Math.PI) * 0.35);
       } else {
-        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.02, Math.sin(t * Math.PI) * 0.05, 0);
-        this.knifeRig.mesh.rotation.set(Math.sin(t * Math.PI * 2) * 0.45, (1 - t) * Math.PI * 6, Math.cos(t * Math.PI * 2) * 0.28);
+        this.knifeRig.mesh.position.set(Math.sin(t * Math.PI * 2) * 0.018, 0, Math.sin(t * Math.PI) * 0.045);
+        this.knifeRig.mesh.rotation.set(Math.sin(t * Math.PI * 2) * 0.38, (1 - t) * Math.PI * 6, Math.cos(t * Math.PI * 2) * 0.24);
       }
       if (this.rightHandNode) {
-        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.025, this._handBasePos.z);
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.022, this._handBasePos.z);
         this.rightHandNode.rotation.set(
-          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.30,
-          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.45,
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.26,
+          this._handBaseRot.y + Math.sin(t * Math.PI) * 0.36,
           this._handBaseRot.z
         );
       }
     } else if (this.trickType === 'aerial_toss_catch') {
-      this.knifeRig.mesh.position.set(Math.sin(t * Math.PI) * 0.025, tossArc * 0.24 - catchImpact * 0.03, -tossArc * 0.03);
-      this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI) * 0.35, Math.sin(t * Math.PI * 2) * 0.3);
+      this.fingerOpenRatio = tossArc * 0.80;
+      this.knifeRig.mesh.position.set(Math.sin(t * Math.PI) * 0.022, -tossArc * 0.025, tossArc * 0.20 - catchImpact * 0.025);
+      this.knifeRig.mesh.rotation.set(tossPhase * Math.PI * 4, Math.sin(t * Math.PI) * 0.32, Math.sin(t * Math.PI * 2) * 0.28);
       if (this.rightHandNode) {
-        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y + tossArc * 0.03 - catchImpact * 0.03, this._handBasePos.z);
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y + tossArc * 0.026 - catchImpact * 0.026, this._handBasePos.z);
         this.rightHandNode.rotation.set(
-          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.38 - catchImpact * 0.25,
+          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.34 - catchImpact * 0.22,
           this._handBaseRot.y,
-          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.16
+          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.14
         );
       }
     } else if (this.trickType === 'backhand_spin') {
-      this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.03, Math.sin(t * Math.PI) * 0.10, -Math.sin(t * Math.PI) * 0.05);
-      this.knifeRig.mesh.rotation.set(-Math.sin(t * Math.PI) * 0.65, (1 - t) * Math.PI * 4, (1 - t) * Math.PI * 2);
+      this.fingerOpenRatio = Math.sin(t * Math.PI) * 0.56;
+      this.knifeRig.mesh.position.set(-Math.sin(t * Math.PI) * 0.024, -Math.sin(t * Math.PI) * 0.04, Math.sin(t * Math.PI) * 0.08);
+      this.knifeRig.mesh.rotation.set(-Math.sin(t * Math.PI) * 0.58, (1 - t) * Math.PI * 4, (1 - t) * Math.PI * 2);
       if (this.rightHandNode) {
         this.rightHandNode.rotation.set(
-          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.34,
-          this._handBaseRot.y - Math.sin(t * Math.PI) * 0.38,
-          this._handBaseRot.z + Math.sin(t * Math.PI * 2) * 0.24
+          this._handBaseRot.x + Math.sin(t * Math.PI) * 0.30,
+          this._handBaseRot.y - Math.sin(t * Math.PI) * 0.32,
+          this._handBaseRot.z + Math.sin(t * Math.PI * 2) * 0.20
         );
       }
     } else {
       // wrist_roll_flick
-      this.knifeRig.mesh.position.set(0, Math.sin(t * Math.PI) * 0.08 - catchImpact * 0.02, -Math.sin(t * Math.PI) * 0.06);
-      this.knifeRig.mesh.rotation.set((1 - t) * Math.PI * 2, Math.sin(t * Math.PI * 3) * 0.45, Math.sin(t * Math.PI * 2) * 0.85);
+      this.fingerOpenRatio = Math.sin(t * Math.PI) * 0.52;
+      this.knifeRig.mesh.position.set(0, -Math.sin(t * Math.PI) * 0.04, Math.sin(t * Math.PI) * 0.07 - catchImpact * 0.018);
+      this.knifeRig.mesh.rotation.set((1 - t) * Math.PI * 2, Math.sin(t * Math.PI * 3) * 0.40, Math.sin(t * Math.PI * 2) * 0.72);
       if (this.rightHandNode) {
-        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.02, this._handBasePos.z);
+        this.rightHandNode.position.set(this._handBasePos.x, this._handBasePos.y - catchImpact * 0.018, this._handBasePos.z);
         this.rightHandNode.rotation.set(
-          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.35,
+          this._handBaseRot.x + Math.sin(t * Math.PI * 2) * 0.30,
           this._handBaseRot.y,
-          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.30
+          this._handBaseRot.z + Math.sin(t * Math.PI) * 0.26
         );
       }
     }
 
-    // Update special glowing kinetic arc + spark particles (skinned knives only)
     if (this.hasFx && this._fxGroup) {
       const fxAlpha = Math.sin(t * Math.PI);
       this._fxGroup.visible = fxAlpha > 0.03;
@@ -1159,6 +1209,7 @@ export class KnifeEquipAnimator {
 
     if (t >= 1) {
       this.active = false;
+      this.fingerOpenRatio = 0;
       this.knifeRig.mesh.rotation.set(0, 0, 0);
       this.knifeRig.mesh.position.set(0, 0, 0);
       if (this.knifeRig.leftHandlePivot) this.knifeRig.leftHandlePivot.rotation.set(0, 0, 0);

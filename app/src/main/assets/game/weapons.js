@@ -16,13 +16,6 @@ const ALL_KNIFE_IDS = [
   'butterfly',
   'm9',
   'm9_bayonet',
-  'tactical_knife',
-  'flip_knife',
-  'gut_knife',
-  'huntsman',
-  'falchion',
-  'shadow_daggers',
-  'bowie',
   'gold_knife',
 ];
 
@@ -112,6 +105,34 @@ export const WEAPONS = {
     adsPose: { x: 0.16, y: -0.18, z: -0.25, rx: 0, ry: 0 },
     desc: 'Baioneta militar serrilhada de combate.',
   },
+  m9_bayonet: {
+    id: 'm9_bayonet',
+    name: 'M9 BAYONET',
+    category: 'Faca',
+    slot: 3,
+    price: 1000,
+    team: 'BOTH',
+    damage: 48,
+    heavyDamage: 95,
+    headshotMult: 1.35,
+    armorPen: 0.88,
+    fireRate: 0.43,
+    heavyFireRate: 0.82,
+    clipSize: 0,
+    reserveMax: 0,
+    reloadTime: 0,
+    spreadBase: 0,
+    recoilPitch: 0.01,
+    recoilYaw: 0.01,
+    moveSpeed: 7.5,
+    pellets: 1,
+    range: 2.75,
+    automatic: false,
+    scopeMode: 'none',
+    killReward: 1500,
+    adsPose: { x: 0.16, y: -0.18, z: -0.25, rx: 0, ry: 0 },
+    desc: 'Baioneta militar serrilhada de combate.',
+  },
   gold_knife: {
     id: 'gold_knife',
     name: 'FACA DOURADA',
@@ -140,41 +161,6 @@ export const WEAPONS = {
     adsPose: { x: 0.16, y: -0.18, z: -0.25, rx: 0, ry: 0 },
     desc: 'Arma final da Corrida Armada. Eliminação instantânea.',
   },
-  ...Object.fromEntries(
-    ALL_KNIVES_CATALOG
-      .filter((k) => !['karambit', 'butterfly'].includes(k.id))
-      .map((k) => [
-        k.id,
-        {
-          id: k.id,
-          name: k.name.toUpperCase(),
-          category: 'Faca',
-          slot: 3,
-          price: k.price,
-          team: 'BOTH',
-          damage: k.id === 'bowie' || k.id === 'huntsman' ? 50 : 46,
-          heavyDamage: k.id === 'bowie' || k.id === 'huntsman' ? 98 : 92,
-          headshotMult: 1.35,
-          armorPen: 0.86,
-          fireRate: k.id === 'shadow_daggers' || k.id === 'flip_knife' ? 0.37 : 0.42,
-          heavyFireRate: 0.80,
-          clipSize: 0,
-          reserveMax: 0,
-          reloadTime: 0,
-          spreadBase: 0,
-          recoilPitch: 0.01,
-          recoilYaw: 0.01,
-          moveSpeed: 7.55,
-          pellets: 1,
-          range: k.id === 'bowie' || k.id === 'm9_bayonet' ? 2.75 : 2.6,
-          automatic: false,
-          scopeMode: 'none',
-          killReward: 1500,
-          adsPose: { x: 0.16, y: -0.18, z: -0.25, rx: 0, ry: 0 },
-          desc: `${k.name} tática com animação exclusiva ao equipar.`,
-        },
-      ])
-  ),
 
   // === PISTOLS (SLOT 2) ===
   g22: {
@@ -763,6 +749,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
   let boltMesh = null;
   let butterflyRig = null;
   let knifeRig = null;
+  let knifeHolder = null;
   const muzzlePos = new THREE.Vector3(0, 0.025, -0.62);
   const ejectPos = new THREE.Vector3(0.03, 0.038, -0.18);
   const leftGripAnchor = new THREE.Vector3(-0.02, -0.025, -0.34);
@@ -773,55 +760,30 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
 
   if (isKnife) {
     handMode = 'knife';
-    const bladeMat = weaponId === 'gold_knife' ? goldMat : (skinId > 0 ? skinMat : gunmetal);
-
-    if (weaponId === 'gold_knife') {
-      const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.015, 0.105, 10, 18), polymer);
-      handle.rotation.x = Math.PI / 2;
-      handle.position.set(0, -0.006, -0.082);
-      weaponRoot.add(handle);
-
-      const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.017, 14, 12), goldMat);
-      pommel.position.set(0, -0.006, -0.022);
-      weaponRoot.add(pommel);
-
-      const guardGeo = createExtrudedProfile([
-        [0.138, 0.034], [0.156, 0.034], [0.156, -0.038], [0.138, -0.038]
-      ], 0.024, 0.0042);
-      weaponRoot.add(new THREE.Mesh(guardGeo, goldMat));
-
-      const bladeGeo = createExtrudedProfile([
-        [0.156, 0.019],
-        [0.290, 0.021, 0.345, 0.016],
-        [0.405, 0.0],
-        [0.320, -0.019],
-        [0.156, -0.019],
-      ], 0.0062, 0.0026);
-      weaponRoot.add(new THREE.Mesh(bladeGeo, bladeMat));
-      rightGripAnchor.set(0.015, -0.012, -0.082);
-      muzzlePos.set(0, 0.0, -0.41);
-    } else {
-      const builtKnife = buildKnifeMesh(weaponId, {
-        bladeMat: skinId > 0 ? skinMat : null,
-        handleMat: polymer,
-        guardMat: darkMetal,
-      });
-      const knifeHolder = new THREE.Group();
-      knifeHolder.position.set(0.014, -0.008, -0.088);
-      knifeHolder.rotation.y = Math.PI;
-      knifeHolder.add(builtKnife.mesh);
-      weaponRoot.add(knifeHolder);
-      knifeRig = builtKnife;
-      if (builtKnife.leftHandlePivot && builtKnife.rightHandlePivot) {
-        butterflyRig = {
-          bladeGroup: builtKnife.mesh,
-          handleL: builtKnife.leftHandlePivot,
-          handleR: builtKnife.rightHandlePivot,
-        };
-      }
-      rightGripAnchor.set(0.014, -0.008, -0.088);
-      muzzlePos.set(0, 0.0, -0.36);
+    const isGold = weaponId === 'gold_knife';
+    const builtKnife = buildKnifeMesh(isGold ? 'm9_bayonet' : weaponId, {
+      bladeMat: isGold ? goldMat : (skinId > 0 ? skinMat : null),
+      handleMat: polymer,
+      guardMat: isGold ? goldMat : darkMetal,
+    });
+    knifeHolder = new THREE.Group();
+    knifeHolder.name = 'knife_holder';
+    // Faca posicionada em pé na vertical (+Y) encaixada dentro da mão fechada em punho,
+    // com o gume apontado para frente (-Z). No ataque, rotaciona X de +PI/2 até 0 (reta para frente).
+    knifeHolder.position.set(0.014, -0.010, -0.092);
+    knifeHolder.rotation.set(Math.PI * 0.5, Math.PI, 0);
+    knifeHolder.add(builtKnife.mesh);
+    weaponRoot.add(knifeHolder);
+    knifeRig = builtKnife;
+    if (builtKnife.leftHandlePivot && builtKnife.rightHandlePivot) {
+      butterflyRig = {
+        bladeGroup: builtKnife.mesh,
+        handleL: builtKnife.leftHandlePivot,
+        handleR: builtKnife.rightHandlePivot,
+      };
     }
+    rightGripAnchor.set(0.014, -0.012, -0.092);
+    muzzlePos.set(0, 0.22, -0.10);
   } else if (weaponId === 'g22') {
     // =========================================================================
     // G22 (GLOCK 22 GEN5 — Rounded chamfered slide, trigger safety, mag release)
@@ -1903,7 +1865,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     weaponRoot.add(stScreen);
   }
 
-  return { weaponRoot, magMesh, boltMesh, butterflyRig, knifeRig, muzzlePos, ejectPos, leftGripAnchor, rightGripAnchor, handMode };
+  return { weaponRoot, magMesh, boltMesh, butterflyRig, knifeRig, knifeHolder, muzzlePos, ejectPos, leftGripAnchor, rightGripAnchor, handMode };
 }
 
 // =========================================================================
@@ -3363,14 +3325,14 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
 
   const gloveTex = createGloveTexture(effectiveGlove);
 
-  const sleeveColor = isHulk ? (palette.skin || '#388e3c') : palette.suit;
+  const sleeveColor = isHulk ? (palette.skin || '#527143') : palette.suit;
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: sleeveColor,
-    roughness: isIronman ? 0.24 : archetype === 'symbiote' ? 0.22 : 0.72,
-    metalness: isIronman ? 0.85 : archetype === 'symbiote' ? 0.35 : 0.14,
+    roughness: isIronman ? 0.24 : archetype === 'symbiote' ? 0.22 : isHulk ? 0.62 : 0.72,
+    metalness: isIronman ? 0.85 : archetype === 'symbiote' ? 0.35 : isHulk ? 0.04 : 0.14,
   });
   const gloveMat = isBareMonsterSkin
-    ? new THREE.MeshStandardMaterial({ color: isDino ? (palette.suit || '#15803d') : (palette.skin || '#388e3c'), roughness: 0.62, metalness: 0.08 })
+    ? new THREE.MeshStandardMaterial({ color: isDino ? (palette.suit || '#15803d') : (palette.skin || '#527143'), roughness: 0.62, metalness: 0.04 })
     : new THREE.MeshStandardMaterial({
         map: coversHands ? null : gloveTex,
         color: coversHands ? (palette.gloves || palette.suit) : 0xffffff,
@@ -3440,7 +3402,7 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   const rightHandNode = new THREE.Group();
   const handRoll = new THREE.Group();
   const rollZ = isRight
-    ? Math.PI * 0.44
+    ? (handMode === 'knife' ? Math.PI * 0.48 : Math.PI * 0.44)
     : (handMode === 'pistol' ? -Math.PI * 0.40 : -Math.PI * 0.20);
   handRoll.rotation.z = rollZ;
 
@@ -3470,10 +3432,10 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   handMount.add(rightHandNode);
   armRoot.add(handMount);
 
-  const setGripPose = (gripAmount = 0.78) => {
-    gloveApi.setGrip(gripAmount);
+  const setGripPose = (gripAmount = 0.78, immediate = false) => {
+    gloveApi.setFingerPose(gripAmount, immediate);
   };
-  setGripPose(0.78);
+  setGripPose(handMode === 'knife' ? 0.96 : 0.78, true);
 
   const _up = new THREE.Vector3(0, 1, 0);
   const _dir = new THREE.Vector3();
@@ -3481,30 +3443,32 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   const _palmPos = new THREE.Vector3();
   const _cuffPos = new THREE.Vector3();
   const _elbowPos = new THREE.Vector3();
-  // Offset of cuff center inside handRoll rotated to handMount space
-  const cuffLocalX = -palmOffsetY * Math.sin(rollZ);
-  const cuffLocalY = palmOffsetY * Math.cos(rollZ);
   const cuffLocalZ = wristCuffZ - 0.008;
 
-  const poseToWrist = (wristTarget) => {
-    const wx = clampAngle(wristTarget.x, -0.35, 0.35);
-    const wy = clampAngle(wristTarget.y, -0.36, 0.14);
-    const wz = clampAngle(wristTarget.z, -0.62, -0.02);
+  const poseToWrist = (wristTarget, wristOrient = null) => {
+    const wx = clampAngle(wristTarget.x, -0.42, 0.42);
+    const wy = clampAngle(wristTarget.y, -0.42, 0.24);
+    const wz = clampAngle(wristTarget.z, -0.68, 0.14);
     _palmPos.set(wx, wy, wz);
 
     // Subtle natural wrist yaw/pitch angled slightly inward along weapon (NOT Group.lookAt which flips +Z!)
-    const yawWrist = isRight ? -0.10 : 0.14;
-    const pitchWrist = 0.04;
+    const yawWrist = (isRight ? -0.10 : 0.14) + (wristOrient?.yaw || 0);
+    const pitchWrist = 0.04 + (wristOrient?.pitch || 0);
+    const curRollZ = rollZ + (wristOrient?.roll || 0);
+    handRoll.rotation.z = curRollZ;
+
     handMount.position.copy(_palmPos);
     handMount.rotation.set(pitchWrist, yawWrist, 0);
 
     // Compute exact cuff center in armRoot coordinates so forearm inserts cleanly into the wrist collar
     const cosY = Math.cos(yawWrist);
     const sinY = Math.sin(yawWrist);
+    const locX = -palmOffsetY * Math.sin(curRollZ);
+    const locY = palmOffsetY * Math.cos(curRollZ);
     _cuffPos.set(
-      wx + cuffLocalX * cosY + cuffLocalZ * sinY,
-      wy + cuffLocalY - cuffLocalZ * Math.sin(pitchWrist),
-      wz - cuffLocalX * sinY + cuffLocalZ * cosY
+      wx + locX * cosY + cuffLocalZ * sinY,
+      wy + locY - cuffLocalZ * Math.sin(pitchWrist),
+      wz - locX * sinY + cuffLocalZ * cosY
     );
 
     _elbowPos.addVectors(shoulderOrigin, _cuffPos).multiplyScalar(0.5);
@@ -3526,7 +3490,16 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
     foreMesh.scale.y = fLen / 0.258;
   };
 
-  return { armRoot, handGroup: handMount, rightHandNode, poseToWrist, setGripPose, shoulderOrigin };
+  return {
+    armRoot,
+    handGroup: handMount,
+    rightHandNode,
+    poseToWrist,
+    setGripPose,
+    setFingerPose: gloveApi.setFingerPose,
+    updateFingers: gloveApi.updateFingers,
+    shoulderOrigin,
+  };
 }
 
 function createRealisticMuzzleFlashGroup(muzzlePos, isSuppressed = false) {
@@ -3632,8 +3605,10 @@ export function createWeaponViewModel(
   let weaponRoot;
   let magMesh = null;
   let boltMesh = null;
+  let triggerMesh = null;
   let butterflyRig = null;
   let knifeRig = null;
+  let knifeHolder = null;
   let muzzlePos;
   let ejectPos;
   let leftGripAnchor;
@@ -3641,45 +3616,23 @@ export function createWeaponViewModel(
   let handMode;
   let detailedRig = null;
   let adsPoseOverride = null;
+  let cockConfig = null;
+  let gripFingerConfig = null;
 
   if (DETAILED_WEAPON_IDS.has(weaponId)) {
-    detailedRig = buildDetailedWeaponMesh(weaponId, skinId);
-    weaponRoot = new THREE.Group();
-    const isPistol = weaponId === 'deagle' || weaponId === 'usp';
-    handMode = isPistol ? 'pistol' : 'rifle';
-    const zOff = isPistol ? -0.15 : -0.24;
-
-    const offsetGroup = new THREE.Group();
-    offsetGroup.position.set(0, 0, zOff);
-    offsetGroup.add(detailedRig.mesh);
-    weaponRoot.add(offsetGroup);
-
-    if (isStatTrack) {
-      attachStatTrackCounter(offsetGroup, statCount, 0.030, 0.042, 0.03);
-    }
-
+    detailedRig = buildDetailedWeaponMesh(weaponId, skinId, { isStatTrack, statCount, viewMode: 'firstPerson' });
+    weaponRoot = detailedRig.mesh;
+    handMode = detailedRig.handMode;
     magMesh = detailedRig.magGroup;
-    rightGripAnchor = isPistol
-      ? new THREE.Vector3(0.014, -0.058, -0.087)
-      : new THREE.Vector3(0.014, -0.062, -0.121);
-    leftGripAnchor = isPistol
-      ? new THREE.Vector3(-0.016, -0.072, -0.095)
-      : new THREE.Vector3(-0.012, -0.022, weaponId === 'awm' ? -0.48 : -0.45);
-    ejectPos = isPistol
-      ? new THREE.Vector3(0.024, 0.045, -0.14)
-      : new THREE.Vector3(0.032, 0.042, -0.19);
-    const localMuzzleZ = detailedRig.muzzlePoint?.position?.z ?? -0.53;
-    muzzlePos = new THREE.Vector3(0, 0.035, zOff + localMuzzleZ);
-
-    if (isPistol) {
-      adsPoseOverride = { x: 0.0, y: -0.054, z: -0.20, rx: 0, ry: 0 };
-    } else if (weaponId === 'm4a1') {
-      adsPoseOverride = { x: 0.0, y: -0.075, z: -0.20, rx: 0, ry: 0 };
-    } else if (weaponId === 'awm') {
-      adsPoseOverride = { x: 0.0, y: -0.088, z: -0.20, rx: 0, ry: 0 };
-    } else {
-      adsPoseOverride = { x: 0.0, y: -0.055, z: -0.22, rx: 0, ry: 0 };
-    }
+    boltMesh = detailedRig.boltMesh;
+    triggerMesh = detailedRig.triggerMesh;
+    rightGripAnchor = detailedRig.rightGripAnchor.clone();
+    leftGripAnchor = detailedRig.leftGripAnchor.clone();
+    ejectPos = detailedRig.ejectPos.clone();
+    muzzlePos = detailedRig.muzzlePoint.position.clone();
+    adsPoseOverride = detailedRig.adsPose;
+    cockConfig = detailedRig.cockConfig || null;
+    gripFingerConfig = detailedRig.gripFingerConfig || null;
   } else {
     const sculpted = buildSculptedWeaponGeometry(weaponId, skinId, isStatTrack, statCount);
     weaponRoot = sculpted.weaponRoot;
@@ -3687,6 +3640,7 @@ export function createWeaponViewModel(
     boltMesh = sculpted.boltMesh;
     butterflyRig = sculpted.butterflyRig;
     knifeRig = sculpted.knifeRig;
+    knifeHolder = sculpted.knifeHolder || null;
     muzzlePos = sculpted.muzzlePos;
     ejectPos = sculpted.ejectPos;
     leftGripAnchor = sculpted.leftGripAnchor;
@@ -3700,12 +3654,29 @@ export function createWeaponViewModel(
   const leftArm = buildArticulatedArm(charPalette, false, gloveSkin, agentSkin, handMode);
 
   rightArm.poseToWrist(rightGripAnchor);
-  rightArm.setGripPose(handMode === 'nade' ? 0.65 : 0.88);
+  if (handMode === 'knife') {
+    rightArm.setFingerPose({ thumb: 0.92, index: 0.98, middle: 1.0, ring: 1.0, pinky: 1.0 }, true);
+  } else if (gripFingerConfig?.right) {
+    const rg = gripFingerConfig.right;
+    rightArm.setFingerPose({
+      thumb: rg.thumb,
+      index: rg.indexIdle,
+      middle: rg.middle,
+      ring: rg.ring,
+      pinky: rg.pinky,
+    }, true);
+  } else {
+    rightArm.setGripPose(handMode === 'nade' ? 0.65 : 0.88, true);
+  }
   if (handMode === 'knife' || handMode === 'nade') {
     leftArm.armRoot.visible = false;
   } else {
     leftArm.poseToWrist(leftGripAnchor);
-    leftArm.setGripPose(handMode === 'pistol' ? 0.82 : 0.60);
+    if (gripFingerConfig?.left) {
+      leftArm.setFingerPose(gripFingerConfig.left, true);
+    } else {
+      leftArm.setGripPose(handMode === 'pistol' ? 0.82 : 0.60, true);
+    }
   }
 
   root.add(rightArm.armRoot, leftArm.armRoot);
@@ -3728,8 +3699,10 @@ export function createWeaponViewModel(
     detailedRig,
     magMesh,
     boltMesh,
+    triggerMesh,
     butterflyRig,
     knifeRig,
+    knifeHolder,
     rightHandNode: rightArm.rightHandNode,
     boltRestPos: boltMesh ? boltMesh.position.clone() : new THREE.Vector3(),
     flash,
@@ -3738,6 +3711,8 @@ export function createWeaponViewModel(
     leftGripAnchor,
     rightGripAnchor,
     handMode,
+    cockConfig,
+    gripFingerConfig,
     rightArm,
     leftArm,
     adsPose,
@@ -4019,17 +3994,32 @@ export function createDefuserViewModel(charPalette = null, gloveSkin = null, age
  * 3D World / Dropped / Lobby / Bot Weapon Mesh (uses sculpted geometry, ZERO boxes).
  */
 export function createWeaponWorldMesh(weaponId, skinId = 0, isStatTrack = false, statCount = 0) {
-  const { weaponRoot, rightGripAnchor, leftGripAnchor, handMode } = buildSculptedWeaponGeometry(
-    weaponId,
-    skinId,
-    isStatTrack,
-    statCount
-  );
+  let weaponRoot;
+  let rightGripAnchor;
+  let leftGripAnchor;
+  let handMode;
+  let detailedRig = null;
+
+  if (DETAILED_WEAPON_IDS.has(weaponId)) {
+    detailedRig = buildDetailedWeaponMesh(weaponId, skinId, { isStatTrack, statCount, viewMode: 'world' });
+    weaponRoot = detailedRig.mesh;
+    rightGripAnchor = detailedRig.rightGripAnchor;
+    leftGripAnchor = detailedRig.leftGripAnchor;
+    handMode = detailedRig.handMode;
+  } else {
+    const sculpted = buildSculptedWeaponGeometry(weaponId, skinId, isStatTrack, statCount);
+    weaponRoot = sculpted.weaponRoot;
+    rightGripAnchor = sculpted.rightGripAnchor;
+    leftGripAnchor = sculpted.leftGripAnchor;
+    handMode = sculpted.handMode;
+  }
+
   const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(skinId));
   const allowFx = !(handMode === 'knife' && Number(skinId) <= 0 && weaponId !== 'gold_knife');
   const specialFx = allowFx ? createWeaponSpecialEffects(weaponRoot, skinMeta, handMode === 'knife') : null;
   if (specialFx) specialFx.trigger?.();
   weaponRoot.userData.specialFx = specialFx;
+  weaponRoot.userData.detailedRig = detailedRig;
   weaponRoot.userData.rightGripAnchor = rightGripAnchor.clone();
   weaponRoot.userData.leftGripAnchor = leftGripAnchor.clone();
   weaponRoot.userData.handMode = handMode;

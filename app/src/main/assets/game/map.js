@@ -1,5 +1,1601 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildMapNavMesh } from './navmesh.js';
+
+/**
+ * ============================================================================
+ * CONFIGURAÇÃO DO MODELO .GLB EXCLUSIVO DO PRIMEIRO MAPA (SANDSTONE)
+ * - Altera APENAS o primeiro mapa ('sandstone' / 'dust_mirage').
+ * - Os outros 6 mapas, movimentação, colisões, balística e armas ficam intactos.
+ * - Em caso de erro, CORS no navegador/WebView ou demora (timeout), ativa
+ *   automaticamente o primeiro mapa procedural como fallback sem erros fatais.
+ * ============================================================================
+ */
+export const FIRST_MAP_GLB_CONFIG = {
+  enabled: true,
+  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/48d1d5ccfc5be2fe736024b671c678fe7ef0cebf/de_chateau_cs_1.6_port.glb',
+  timeoutMs: 45000,
+  autoNormalizeSize: true,
+  targetFootprint: 100.0,
+  alignFloorToZero: true,
+  alignFloorMode: 'dominant',
+  replaceProceduralVisuals: true,
+  syncGlbCollisions: true,
+  showDebugStatus: false,
+  scale: 1.0,
+  position: { x: 0.0, y: 0.0, z: 0.0 },
+  rotation: { x: 0.0, y: 0.0, z: 0.0 },
+};
+
+let _firstMapGlbTemplateCache = null;
+let _firstMapGlbLoadPromise = null;
+let _firstMapGlbLastError = null;
+
+export function preloadFirstMapGlb() {
+  return loadFirstMapGlbTemplate();
+}
+
+function setSandstoneDebugBanner(state, message, detail = '') {
+  if (typeof document === 'undefined' || !FIRST_MAP_GLB_CONFIG.showDebugStatus) return;
+  let el = document.getElementById('sandstone-glb-debug-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sandstone-glb-debug-banner';
+    Object.assign(el.style, {
+      position: 'fixed',
+      top: '10px',
+      left: '50%',
+      transform: 'translateX(-50%)',
+      zIndex: '99999',
+      pointerEvents: 'none',
+      maxWidth: '92vw',
+      padding: '7px 13px',
+      borderRadius: '10px',
+      background: 'rgba(10, 14, 20, 0.88)',
+      color: '#f8fafc',
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '12px',
+      lineHeight: '1.35',
+      textAlign: 'center',
+      boxShadow: '0 4px 14px rgba(0, 0, 0, 0.45)',
+      border: '1px solid rgba(255, 255, 255, 0.16)',
+    });
+    document.body.appendChild(el);
+  }
+  const borderColor =
+    state === 'loaded' ? '#22c55e' : state === 'fallback' ? '#ef4444' : '#f59e0b';
+  const dotColor = borderColor;
+  el.style.borderColor = borderColor;
+  el.textContent = '';
+
+  const row = document.createElement('div');
+  row.style.display = 'flex';
+  row.style.alignItems = 'center';
+  row.style.justifyContent = 'center';
+  row.style.gap = '7px';
+  row.style.fontWeight = '700';
+
+  const dot = document.createElement('span');
+  Object.assign(dot.style, {
+    width: '8px',
+    height: '8px',
+    borderRadius: '50%',
+    background: dotColor,
+    display: 'inline-block',
+    flexShrink: '0',
+  });
+  row.appendChild(dot);
+
+  const label = document.createElement('span');
+  label.textContent = message;
+  row.appendChild(label);
+  el.appendChild(row);
+
+  if (detail) {
+    const sub = document.createElement('div');
+    Object.assign(sub.style, {
+      marginTop: '2px',
+      fontSize: '11px',
+      color: '#cbd5e1',
+      fontWeight: '500',
+    });
+    sub.textContent = detail;
+    el.appendChild(sub);
+  }
+}
+
+function removeSandstoneDebugBanner() {
+  if (typeof document === 'undefined') return;
+  const el = document.getElementById('sandstone-glb-debug-banner');
+  if (el && el.parentNode) el.parentNode.removeChild(el);
+}
+
+function classifyFirstMapGlbError(err) {
+  const msg = String(err?.message || err || '');
+  if (err?.name === 'AbortError' || msg.toLowerCase().includes('abort')) {
+    return `Timeout (> ${Math.round((FIRST_MAP_GLB_CONFIG.timeoutMs || 15000) / 1000)}s)`;
+  }
+  if (
+    err?.name === 'TypeError' ||
+    /failed to fetch|networkerror|load failed|cors/i.test(msg)
+  ) {
+    return 'Bloqueio CORS/WebView ou erro de rede';
+  }
+  if (/HTTP 404/i.test(msg)) return 'Arquivo não encontrado (HTTP 404)';
+  if (/HTTP (401|403)/i.test(msg)) return `Acesso negado no link (${msg})`;
+  if (/HTTP \d+/i.test(msg)) return `Erro do servidor (${msg})`;
+  if (/não é um arquivo \.glb/i.test(msg)) {
+    return 'Link retornou página HTML/redirect do Drive em vez do .glb';
+  }
+  if (/vazia/i.test(msg)) return 'Cena do arquivo .glb veio vazia';
+  return msg || 'Erro desconhecido ao carregar .glb';
+}
+
+function isLikelyMapGltfBuffer(buffer) {
+  if (!buffer || buffer.byteLength < 12) return false;
+  const bytes = new Uint8Array(buffer, 0, Math.min(32, buffer.byteLength));
+  // Cabeçalho binário GLB ("glTF")
+  if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+    return true;
+  }
+  // JSON .gltf começando com '{'
+  for (let i = 0; i < bytes.length; i++) {
+    const ch = bytes[i];
+    if (ch === 0x20 || ch === 0x09 || ch === 0x0a || ch === 0x0d) continue;
+    return ch === 0x7b;
+  }
+  return false;
+}
+
+function detectDominantFloorY(root) {
+  const areaByBucket = new Map();
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+
+  root.updateMatrixWorld(true);
+  root.traverse((node) => {
+    if (!node.isMesh || !node.geometry) return;
+    const posAttr = node.geometry.attributes?.position;
+    if (!posAttr) return;
+    const idxAttr = node.geometry.index;
+    const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+    const matW = node.matrixWorld;
+
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+      const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+      vA.fromBufferAttribute(posAttr, i0).applyMatrix4(matW);
+      vB.fromBufferAttribute(posAttr, i1).applyMatrix4(matW);
+      vC.fromBufferAttribute(posAttr, i2).applyMatrix4(matW);
+
+      e1.subVectors(vB, vA);
+      e2.subVectors(vC, vA);
+      norm.crossVectors(e1, e2);
+      const area2 = norm.length();
+      if (area2 < 1e-8) continue;
+      if (norm.y / area2 > 0.70) {
+        const avgY = (vA.y + vB.y + vC.y) / 3;
+        const bucket = Math.round(avgY * 4) / 4;
+        areaByBucket.set(bucket, (areaByBucket.get(bucket) || 0) + area2 * 0.5);
+      }
+    }
+  });
+
+  if (areaByBucket.size === 0) return null;
+  let bestBucket = 0;
+  let bestArea = -1;
+  for (const [bucket, area] of areaByBucket.entries()) {
+    if (area > bestArea) {
+      bestArea = area;
+      bestBucket = bucket;
+    }
+  }
+  return bestBucket;
+}
+
+function prepareFirstMapGlbTemplate(rawScene) {
+  if (!rawScene) return null;
+  const template = new THREE.Group();
+  template.name = 'first_map_glb_template';
+
+  rawScene.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(rawScene);
+  if (!box.isEmpty()) {
+    let size = box.getSize(new THREE.Vector3());
+    if (FIRST_MAP_GLB_CONFIG.autoNormalizeSize) {
+      const footprint = Math.max(size.x, size.z, 0.001);
+      const normScale = (FIRST_MAP_GLB_CONFIG.targetFootprint || 100.0) / footprint;
+      rawScene.scale.multiplyScalar(normScale);
+      rawScene.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(rawScene);
+      size = box.getSize(new THREE.Vector3());
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    rawScene.position.x -= center.x;
+    rawScene.position.z -= center.z;
+    if (FIRST_MAP_GLB_CONFIG.alignFloorToZero) {
+      const domFloorY =
+        FIRST_MAP_GLB_CONFIG.alignFloorMode === 'dominant'
+          ? detectDominantFloorY(rawScene)
+          : null;
+      rawScene.position.y -= domFloorY !== null ? domFloorY : box.min.y;
+    } else {
+      rawScene.position.y -= center.y;
+    }
+    rawScene.updateMatrixWorld(true);
+  }
+
+  const tmpNodeBox = new THREE.Box3();
+  const tmpNodeSize = new THREE.Vector3();
+
+  rawScene.traverse((node) => {
+    if (node.isLight) {
+      // Evita sobrecarga de shadow maps / estouro de brilho no WebGL mobile
+      node.castShadow = false;
+      if (typeof node.intensity === 'number') {
+        node.intensity = Math.min(3.0, Math.max(0.0, node.intensity));
+      }
+      return;
+    }
+    if (!node.isMesh) return;
+
+    if (node.geometry) {
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+    }
+    tmpNodeBox.setFromObject(node);
+    tmpNodeBox.getSize(tmpNodeSize);
+    const maxDim = Math.max(tmpNodeSize.x, tmpNodeSize.y, tmpNodeSize.z);
+    const isFlatFloorMesh = tmpNodeSize.y < 0.25 && maxDim > 8.0;
+    const isTinyProp = maxDim < 1.35;
+
+    node.castShadow = !isFlatFloorMesh && !isTinyProp;
+    node.receiveShadow = true;
+    node.frustumCulled = true;
+    node.userData = node.userData || {};
+    node.userData.sharedGeo = true;
+
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.userData = mat.userData || {};
+      mat.userData.sharedMat = true;
+      if (typeof mat.envMapIntensity === 'number') {
+        mat.envMapIntensity = Math.min(1.0, mat.envMapIntensity);
+      }
+
+      const colorMaps = [mat.map, mat.emissiveMap];
+      for (const tex of colorMaps) {
+        if (tex && tex.isTexture) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+          tex.needsUpdate = true;
+        }
+      }
+      const dataMaps = [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.bumpMap];
+      for (const tex of dataMaps) {
+        if (tex && tex.isTexture) {
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+        }
+      }
+      mat.needsUpdate = true;
+    }
+  });
+
+  template.add(rawScene);
+  return template;
+}
+
+function instantiateFirstMapGlb(template) {
+  const instance = new THREE.Group();
+  instance.name = 'first_map_glb_instance';
+  instance.add(template.clone(true));
+
+  const s = typeof FIRST_MAP_GLB_CONFIG.scale === 'number' && FIRST_MAP_GLB_CONFIG.scale > 0
+    ? FIRST_MAP_GLB_CONFIG.scale
+    : 1.0;
+  instance.scale.setScalar(s);
+
+  const pos = FIRST_MAP_GLB_CONFIG.position || {};
+  instance.position.set(pos.x || 0, pos.y || 0, pos.z || 0);
+
+  const rot = FIRST_MAP_GLB_CONFIG.rotation || {};
+  instance.rotation.set(rot.x || 0, rot.y || 0, rot.z || 0);
+
+  instance.updateMatrixWorld(true);
+  instance.traverse((node) => {
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+  });
+
+  return instance;
+}
+
+async function loadFirstMapGlbTemplate() {
+  if (_firstMapGlbTemplateCache) return _firstMapGlbTemplateCache;
+  if (_firstMapGlbLoadPromise) return _firstMapGlbLoadPromise;
+  if (!FIRST_MAP_GLB_CONFIG.enabled || !FIRST_MAP_GLB_CONFIG.url) return null;
+
+  _firstMapGlbLoadPromise = (async () => {
+    const maxAttempts = 2;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller
+        ? setTimeout(() => {
+            try {
+              controller.abort();
+            } catch (_) {}
+          }, FIRST_MAP_GLB_CONFIG.timeoutMs || 45000)
+        : null;
+
+      try {
+        const response = await fetch(FIRST_MAP_GLB_CONFIG.url, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'force-cache',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!response || !response.ok) {
+          throw new Error(`HTTP ${response ? response.status : 'unknown'}`);
+        }
+        const buffer = await response.arrayBuffer();
+        if (!isLikelyMapGltfBuffer(buffer)) {
+          throw new Error('Resposta não é um arquivo .glb/.gltf válido (possível bloqueio/redirect HTML).');
+        }
+
+        const loader = new GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        const gltf = await new Promise((resolve, reject) => {
+          loader.parse(buffer, '', resolve, reject);
+        });
+
+        const prepared = prepareFirstMapGlbTemplate(gltf?.scene || gltf?.scenes?.[0]);
+        if (!prepared) {
+          throw new Error('Cena GLB do mapa está vazia.');
+        }
+        _firstMapGlbTemplateCache = prepared;
+        _firstMapGlbLastError = null;
+        return prepared;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
+    }
+
+    const reason = classifyFirstMapGlbError(lastErr);
+    _firstMapGlbLastError = reason;
+    _firstMapGlbLoadPromise = null;
+    console.warn(`[FirstMap GLB] Fallback procedural ativado | Motivo: ${reason}`, lastErr);
+    return null;
+  })();
+
+  return _firstMapGlbLoadPromise;
+}
+
+function sampleTriHeightXZ(px, pz, a, b, c, expandWorld = 0) {
+  const v0x = c.x - a.x;
+  const v0z = c.z - a.z;
+  const v1x = b.x - a.x;
+  const v1z = b.z - a.z;
+  const v2x = px - a.x;
+  const v2z = pz - a.z;
+
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+  const denom = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(denom) < 1e-10) return null;
+
+  const inv = 1 / denom;
+  let u = (dot11 * dot02 - dot01 * dot12) * inv;
+  let v = (dot00 * dot12 - dot01 * dot02) * inv;
+  let w = 1 - u - v;
+
+  if (u >= -0.06 && v >= -0.06 && w >= -0.06) {
+    u = Math.max(0, Math.min(1, u));
+    v = Math.max(0, Math.min(1, v));
+    w = Math.max(0, 1 - u - v);
+    const sum = u + v + w || 1;
+    return (w / sum) * a.y + (v / sum) * b.y + (u / sum) * c.y;
+  }
+
+  if (expandWorld > 0) {
+    const d1 = distPtSegXZSq(px, pz, a.x, a.z, b.x, b.z);
+    const d2 = distPtSegXZSq(px, pz, b.x, b.z, c.x, c.z);
+    const d3 = distPtSegXZSq(px, pz, c.x, c.z, a.x, a.z);
+    if (Math.min(d1, d2, d3) <= expandWorld * expandWorld) {
+      return (a.y + b.y + c.y) / 3;
+    }
+  }
+  return null;
+}
+
+function distPtSegXZSq(px, pz, ax, az, bx, bz) {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  if (l2 < 1e-10) {
+    const ex = px - ax;
+    const ez = pz - az;
+    return ex * ex + ez * ez;
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2));
+  const cx = ax + t * dx;
+  const cz = az + t * dz;
+  const rx = px - cx;
+  const rz = pz - cz;
+  return rx * rx + rz * rz;
+}
+
+function attachColliderSpatialGrid(colliders, halfExtent) {
+  const bucketSize = 4.0;
+  const cols = Math.ceil((halfExtent * 2) / bucketSize);
+  const buckets = new Array(cols * cols);
+  const indexedCount = colliders.length;
+
+  for (let i = 0; i < indexedCount; i++) {
+    const c = colliders[i];
+    const minGx = Math.max(0, Math.floor((c.minX + halfExtent) / bucketSize));
+    const maxGx = Math.min(cols - 1, Math.floor((c.maxX + halfExtent) / bucketSize));
+    const minGz = Math.max(0, Math.floor((c.minZ + halfExtent) / bucketSize));
+    const maxGz = Math.min(cols - 1, Math.floor((c.maxZ + halfExtent) / bucketSize));
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const idx = gz * cols + gx;
+        if (!buckets[idx]) buckets[idx] = [c];
+        else buckets[idx].push(c);
+      }
+    }
+  }
+
+  let queryStamp = 0;
+  const stampMap = new WeakMap();
+  const scratch = [];
+
+  colliders._gridQuery = (x, z, radius = 4.5) => {
+    queryStamp++;
+    scratch.length = 0;
+    const minGx = Math.max(0, Math.floor((x - radius + halfExtent) / bucketSize));
+    const maxGx = Math.min(cols - 1, Math.floor((x + radius + halfExtent) / bucketSize));
+    const minGz = Math.max(0, Math.floor((z - radius + halfExtent) / bucketSize));
+    const maxGz = Math.min(cols - 1, Math.floor((z + radius + halfExtent) / bucketSize));
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        const list = buckets[gz * cols + gx];
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const item = list[k];
+          if (stampMap.get(item) !== queryStamp) {
+            stampMap.set(item, queryStamp);
+            scratch.push(item);
+          }
+        }
+      }
+    }
+    // Inclui barreiras adicionadas em runtime (ex.: roundBarriers) após a indexação
+    for (let k = indexedCount; k < colliders.length; k++) {
+      scratch.push(colliders[k]);
+    }
+    return scratch;
+  };
+
+  colliders._rayGridQuery = (ox, oz, dx, dz, maxDist) => {
+    queryStamp++;
+    scratch.length = 0;
+
+    // Intersect 2D segment [0, maxDist] with map bounds [-halfExtent, halfExtent]
+    let tEnter = 0;
+    let tExit = maxDist;
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < -halfExtent || ox > halfExtent) tEnter = tExit + 1;
+    } else {
+      const invX = 1 / dx;
+      let tx1 = (-halfExtent - ox) * invX;
+      let tx2 = (halfExtent - ox) * invX;
+      if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+      tEnter = Math.max(tEnter, tx1);
+      tExit = Math.min(tExit, tx2);
+    }
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < -halfExtent || oz > halfExtent) tEnter = tExit + 1;
+    } else {
+      const invZ = 1 / dz;
+      let tz1 = (-halfExtent - oz) * invZ;
+      let tz2 = (halfExtent - oz) * invZ;
+      if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+      tEnter = Math.max(tEnter, tz1);
+      tExit = Math.min(tExit, tz2);
+    }
+
+    if (tEnter <= tExit) {
+      const tStart = Math.min(tExit, tEnter + 1e-4);
+      const sx = ox + dx * tStart;
+      const sz = oz + dz * tStart;
+      let gx = Math.max(0, Math.min(cols - 1, Math.floor((sx + halfExtent) / bucketSize)));
+      let gz = Math.max(0, Math.min(cols - 1, Math.floor((sz + halfExtent) / bucketSize)));
+
+      const stepX = dx >= 0 ? 1 : -1;
+      const stepZ = dz >= 0 ? 1 : -1;
+      const tDeltaX = Math.abs(dx) > 1e-7 ? bucketSize / Math.abs(dx) : Infinity;
+      const tDeltaZ = Math.abs(dz) > 1e-7 ? bucketSize / Math.abs(dz) : Infinity;
+      const nextX = -halfExtent + (gx + (stepX > 0 ? 1 : 0)) * bucketSize;
+      const nextZ = -halfExtent + (gz + (stepZ > 0 ? 1 : 0)) * bucketSize;
+      let tMaxX = Math.abs(dx) > 1e-7 ? (nextX - ox) / dx : Infinity;
+      let tMaxZ = Math.abs(dz) > 1e-7 ? (nextZ - oz) / dz : Infinity;
+
+      let tCur = tStart;
+      let guard = cols * 2 + 6;
+      while (tCur <= tExit + 1e-4 && guard-- > 0 && gx >= 0 && gx < cols && gz >= 0 && gz < cols) {
+        const list = buckets[gz * cols + gx];
+        if (list) {
+          for (let k = 0; k < list.length; k++) {
+            const item = list[k];
+            if (stampMap.get(item) !== queryStamp) {
+              stampMap.set(item, queryStamp);
+              scratch.push(item);
+            }
+          }
+        }
+        if (tMaxX < tMaxZ) {
+          tCur = tMaxX;
+          tMaxX += tDeltaX;
+          gx += stepX;
+        } else {
+          tCur = tMaxZ;
+          tMaxZ += tDeltaZ;
+          gz += stepZ;
+        }
+      }
+    }
+
+    for (let k = indexedCount; k < colliders.length; k++) {
+      scratch.push(colliders[k]);
+    }
+    return scratch;
+  };
+}
+
+const MAX_GLB_STEP_UP = 0.65;
+const GLB_STEP_ALLOW = 0.60;
+
+// Buffers estáticos zero-GC para recorte Sutherland-Hodgman de triângulos por faixa Y
+const _clipInX = new Float32Array(8);
+const _clipInY = new Float32Array(8);
+const _clipInZ = new Float32Array(8);
+const _clipMidX = new Float32Array(8);
+const _clipMidY = new Float32Array(8);
+const _clipMidZ = new Float32Array(8);
+const _clipOutX = new Float32Array(8);
+const _clipOutZ = new Float32Array(8);
+
+function clipTriToYBandXZ(ax, ay, az, bx, by, bz, cx, cy, cz, loY, hiY) {
+  _clipInX[0] = ax; _clipInY[0] = ay; _clipInZ[0] = az;
+  _clipInX[1] = bx; _clipInY[1] = by; _clipInZ[1] = bz;
+  _clipInX[2] = cx; _clipInY[2] = cy; _clipInZ[2] = cz;
+  let inCount = 3;
+
+  // Clip against Y >= loY
+  let midCount = 0;
+  for (let i = 0; i < inCount; i++) {
+    const j = (i + 1) % inCount;
+    const iy = _clipInY[i];
+    const jy = _clipInY[j];
+    const iIn = iy >= loY;
+    const jIn = jy >= loY;
+    if (iIn && jIn) {
+      _clipMidX[midCount] = _clipInX[j];
+      _clipMidY[midCount] = jy;
+      _clipMidZ[midCount] = _clipInZ[j];
+      midCount++;
+    } else if (iIn && !jIn) {
+      const t = (loY - iy) / (jy - iy || -1e-8);
+      _clipMidX[midCount] = _clipInX[i] + t * (_clipInX[j] - _clipInX[i]);
+      _clipMidY[midCount] = loY;
+      _clipMidZ[midCount] = _clipInZ[i] + t * (_clipInZ[j] - _clipInZ[i]);
+      midCount++;
+    } else if (!iIn && jIn) {
+      const t = (loY - iy) / (jy - iy || 1e-8);
+      _clipMidX[midCount] = _clipInX[i] + t * (_clipInX[j] - _clipInX[i]);
+      _clipMidY[midCount] = loY;
+      _clipMidZ[midCount] = _clipInZ[i] + t * (_clipInZ[j] - _clipInZ[i]);
+      midCount++;
+      _clipMidX[midCount] = _clipInX[j];
+      _clipMidY[midCount] = jy;
+      _clipMidZ[midCount] = _clipInZ[j];
+      midCount++;
+    }
+  }
+  if (midCount < 2) return 0;
+
+  // Clip against Y <= hiY
+  let outCount = 0;
+  for (let i = 0; i < midCount; i++) {
+    const j = (i + 1) % midCount;
+    const iy = _clipMidY[i];
+    const jy = _clipMidY[j];
+    const iIn = iy <= hiY;
+    const jIn = jy <= hiY;
+    if (iIn && jIn) {
+      _clipOutX[outCount] = _clipMidX[j];
+      _clipOutZ[outCount] = _clipMidZ[j];
+      outCount++;
+    } else if (iIn && !jIn) {
+      const t = (hiY - iy) / (jy - iy || 1e-8);
+      _clipOutX[outCount] = _clipMidX[i] + t * (_clipMidX[j] - _clipMidX[i]);
+      _clipOutZ[outCount] = _clipMidZ[i] + t * (_clipMidZ[j] - _clipMidZ[i]);
+      outCount++;
+    } else if (!iIn && jIn) {
+      const t = (hiY - iy) / (jy - iy || -1e-8);
+      _clipOutX[outCount] = _clipMidX[i] + t * (_clipMidX[j] - _clipMidX[i]);
+      _clipOutZ[outCount] = _clipMidZ[i] + t * (_clipMidZ[j] - _clipMidZ[i]);
+      outCount++;
+      _clipOutX[outCount] = _clipMidX[j];
+      _clipOutZ[outCount] = _clipMidZ[j];
+      outCount++;
+    }
+  }
+  return outCount;
+}
+
+function pointInClippedXZ(px, pz, count) {
+  if (count < 3) return false;
+  let inside = false;
+  for (let i = 0, j = count - 1; i < count; j = i++) {
+    const xi = _clipOutX[i], zi = _clipOutZ[i];
+    const xj = _clipOutX[j], zj = _clipOutZ[j];
+    const intersect = ((zi > pz) !== (zj > pz)) &&
+      (px < ((xj - xi) * (pz - zi)) / ((zj - zi) || 1e-9) + xi);
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function sampleTriCoordsXZ(px, pz, ax, ay, az, bx, by, bz, cx, cy, cz, expandWorld = 0) {
+  const v0x = cx - ax;
+  const v0z = cz - az;
+  const v1x = bx - ax;
+  const v1z = bz - az;
+  const v2x = px - ax;
+  const v2z = pz - az;
+
+  const dot00 = v0x * v0x + v0z * v0z;
+  const dot01 = v0x * v1x + v0z * v1z;
+  const dot02 = v0x * v2x + v0z * v2z;
+  const dot11 = v1x * v1x + v1z * v1z;
+  const dot12 = v1x * v2x + v1z * v2z;
+  const denom = dot00 * dot11 - dot01 * dot01;
+  if (Math.abs(denom) < 1e-10) return null;
+
+  const inv = 1 / denom;
+  let u = (dot11 * dot02 - dot01 * dot12) * inv;
+  let v = (dot00 * dot12 - dot01 * dot02) * inv;
+  let w = 1 - u - v;
+
+  if (u >= -0.05 && v >= -0.05 && w >= -0.05) {
+    u = Math.max(0, Math.min(1, u));
+    v = Math.max(0, Math.min(1, v));
+    w = Math.max(0, 1 - u - v);
+    const sum = u + v + w || 1;
+    return (w / sum) * ay + (v / sum) * by + (u / sum) * cy;
+  }
+
+  if (expandWorld > 0) {
+    const d1 = distPtSegXZSq(px, pz, ax, az, bx, bz);
+    const d2 = distPtSegXZSq(px, pz, bx, bz, cx, cz);
+    const d3 = distPtSegXZSq(px, pz, cx, cz, ax, az);
+    if (Math.min(d1, d2, d3) <= expandWorld * expandWorld) {
+      return (ay + by + cy) / 3;
+    }
+  }
+  return null;
+}
+
+function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo) {
+  let maxEstTris = 0;
+  for (let i = 0; i < glbMeshes.length; i++) {
+    const geo = glbMeshes[i].geometry;
+    const pos = geo?.attributes?.position;
+    if (!pos) continue;
+    const idx = geo.index;
+    maxEstTris += idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3);
+  }
+  const cap = Math.max(64, maxEstTris);
+
+  const axArr = new Float32Array(cap);
+  const ayArr = new Float32Array(cap);
+  const azArr = new Float32Array(cap);
+  const bxArr = new Float32Array(cap);
+  const byArr = new Float32Array(cap);
+  const bzArr = new Float32Array(cap);
+  const cxArr = new Float32Array(cap);
+  const cyArr = new Float32Array(cap);
+  const czArr = new Float32Array(cap);
+  const nxArr = new Float32Array(cap);
+  const nzArr = new Float32Array(cap);
+  const minYArr = new Float32Array(cap);
+  const maxYArr = new Float32Array(cap);
+  const typeArr = new Uint8Array(cap); // 0 = floor, 1 = ceil, 2 = wall
+
+  const cellSize = 1.5;
+  const gridPad = 2.5;
+  const gridMinX = Math.min(-64, glbBox.min.x - gridPad);
+  const gridMaxX = Math.max(64, glbBox.max.x + gridPad);
+  const gridMinZ = Math.min(-64, glbBox.min.z - gridPad);
+  const gridMaxZ = Math.max(64, glbBox.max.z + gridPad);
+  const colsX = Math.max(1, Math.ceil((gridMaxX - gridMinX) / cellSize));
+  const colsZ = Math.max(1, Math.ceil((gridMaxZ - gridMinZ) / cellSize));
+  const totalCells = colsX * colsZ;
+
+  const floorBuckets = new Array(totalCells);
+  const ceilBuckets = new Array(totalCells);
+  const wallBuckets = new Array(totalCells);
+  const rayBuckets = new Array(totalCells);
+
+  const insertIntoBuckets = (buckets, triIdx, minX, maxX, minZ, maxZ, pad) => {
+    const gx0 = Math.max(0, Math.floor((minX - pad - gridMinX) / cellSize));
+    const gx1 = Math.min(colsX - 1, Math.floor((maxX + pad - gridMinX) / cellSize));
+    const gz0 = Math.max(0, Math.floor((minZ - pad - gridMinZ) / cellSize));
+    const gz1 = Math.min(colsZ - 1, Math.floor((maxZ + pad - gridMinZ) / cellSize));
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = gz * colsX;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const c = row + gx;
+        if (!buckets[c]) buckets[c] = [triIdx];
+        else buckets[c].push(triIdx);
+      }
+    }
+  };
+
+  const isNonSolidMat = (mat) => {
+    const name = String(mat?.name || '');
+    return /invisible|nodraw|aaatrigger|trigger|\bsky\b/i.test(name);
+  };
+
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+  const norm = new THREE.Vector3();
+  let triCountTotal = 0;
+  let minFloorY = Infinity;
+
+  for (let mIdx = 0; mIdx < glbMeshes.length; mIdx++) {
+    const mesh = glbMeshes[mIdx];
+    const geo = mesh.geometry;
+    const posAttr = geo.attributes?.position;
+    if (!posAttr) continue;
+
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const hasGroups = Array.isArray(mesh.material) && Array.isArray(geo.groups) && geo.groups.length > 0;
+    if (!hasGroups && mats.length === 1 && isNonSolidMat(mats[0])) continue;
+
+    const idxAttr = geo.index;
+    const mTriCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(posAttr.count / 3);
+    const matW = mesh.matrixWorld;
+
+    let groupIdx = 0;
+    for (let t = 0; t < mTriCount; t++) {
+      if (hasGroups) {
+        const vOff = t * 3;
+        while (
+          groupIdx < geo.groups.length - 1 &&
+          vOff >= geo.groups[groupIdx].start + geo.groups[groupIdx].count
+        ) {
+          groupIdx++;
+        }
+        const g = geo.groups[groupIdx];
+        if (g && isNonSolidMat(mats[g.materialIndex])) continue;
+      }
+
+      const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+      const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+      const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+
+      vA.fromBufferAttribute(posAttr, i0).applyMatrix4(matW);
+      vB.fromBufferAttribute(posAttr, i1).applyMatrix4(matW);
+      vC.fromBufferAttribute(posAttr, i2).applyMatrix4(matW);
+
+      e1.subVectors(vB, vA);
+      e2.subVectors(vC, vA);
+      norm.crossVectors(e1, e2);
+      const area2 = norm.length();
+      if (area2 < 1e-5) continue;
+
+      const ny = norm.y / area2;
+      const minX = Math.min(vA.x, vB.x, vC.x);
+      const maxX = Math.max(vA.x, vB.x, vC.x);
+      const minZ = Math.min(vA.z, vB.z, vC.z);
+      const maxZ = Math.max(vA.z, vB.z, vC.z);
+      const minY = Math.min(vA.y, vB.y, vC.y);
+      const maxY = Math.max(vA.y, vB.y, vC.y);
+
+      let tType = 2;
+      if (ny >= 0.49) {
+        if (maxY < -6.5 || minY > 16.0) continue;
+        tType = 0;
+        const avgY = (vA.y + vB.y + vC.y) / 3;
+        if (avgY < minFloorY) minFloorY = avgY;
+      } else if (ny <= -0.49) {
+        if (maxY < -2.5 || minY > 16.0) continue;
+        tType = 1;
+      } else {
+        if (maxY - minY <= 0.05 || maxY < -6.0 || minY > 14.0) continue;
+        tType = 2;
+      }
+
+      const ti = triCountTotal++;
+      axArr[ti] = vA.x; ayArr[ti] = vA.y; azArr[ti] = vA.z;
+      bxArr[ti] = vB.x; byArr[ti] = vB.y; bzArr[ti] = vB.z;
+      cxArr[ti] = vC.x; cyArr[ti] = vC.y; czArr[ti] = vC.z;
+      const hLen = Math.hypot(norm.x, norm.z) || 1;
+      nxArr[ti] = norm.x / hLen;
+      nzArr[ti] = norm.z / hLen;
+      minYArr[ti] = minY;
+      maxYArr[ti] = maxY;
+      typeArr[ti] = tType;
+
+      if (tType === 0) {
+        insertIntoBuckets(floorBuckets, ti, minX, maxX, minZ, maxZ, 0.22);
+      } else if (tType === 1) {
+        insertIntoBuckets(ceilBuckets, ti, minX, maxX, minZ, maxZ, 0.08);
+      } else {
+        insertIntoBuckets(wallBuckets, ti, minX, maxX, minZ, maxZ, 0.22);
+      }
+      insertIntoBuckets(rayBuckets, ti, minX, maxX, minZ, maxZ, 0.04);
+    }
+  }
+
+  const stamp = new Int32Array(Math.max(1, triCountTotal));
+  let stampCounter = 0;
+  const resolvedMinFloorY = Number.isFinite(minFloorY)
+    ? minFloorY
+    : (boundsInfo ? boundsInfo.minY : -4.0);
+
+  const getGroundHeightAt = (x, z, currentY = 0) => {
+    const gx0 = Math.max(0, Math.min(colsX - 1, Math.floor((x - 0.22 - gridMinX) / cellSize)));
+    const gx1 = Math.max(0, Math.min(colsX - 1, Math.floor((x + 0.22 - gridMinX) / cellSize)));
+    const gz0 = Math.max(0, Math.min(colsZ - 1, Math.floor((z - 0.22 - gridMinZ) / cellSize)));
+    const gz1 = Math.max(0, Math.min(colsZ - 1, Math.floor((z + 0.22 - gridMinZ) / cellSize)));
+
+    stampCounter++;
+    let bestExactY = -Infinity;
+    let bestPadY = -Infinity;
+    const maxAcceptY = currentY + MAX_GLB_STEP_UP;
+
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = gz * colsX;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const list = floorBuckets[row + gx];
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const ti = list[k];
+          if (stamp[ti] === stampCounter) continue;
+          stamp[ti] = stampCounter;
+
+          if (minYArr[ti] > maxAcceptY) continue;
+          const ax = axArr[ti], ay = ayArr[ti], az = azArr[ti];
+          const bx = bxArr[ti], by = byArr[ti], bz = bzArr[ti];
+          const cx = cxArr[ti], cy = cyArr[ti], cz = czArr[ti];
+
+          const exact = sampleTriCoordsXZ(x, z, ax, ay, az, bx, by, bz, cx, cy, cz, 0);
+          if (exact !== null) {
+            if (exact <= maxAcceptY && exact > bestExactY) {
+              bestExactY = exact;
+            }
+          } else {
+            const padded = sampleTriCoordsXZ(x, z, ax, ay, az, bx, by, bz, cx, cy, cz, 0.22);
+            if (padded !== null && padded <= maxAcceptY && padded > bestPadY) {
+              bestPadY = padded;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestExactY >= currentY - MAX_GLB_STEP_UP) return bestExactY;
+    if (bestPadY > bestExactY) return bestPadY;
+    if (bestExactY !== -Infinity) return bestExactY;
+    return resolvedMinFloorY - 2.0;
+  };
+
+  const _layerScratch = [];
+  const getGroundLayersAt = (x, z) => {
+    const gx = Math.floor((x - gridMinX) / cellSize);
+    const gz = Math.floor((z - gridMinZ) / cellSize);
+    if (gx < 0 || gx >= colsX || gz < 0 || gz >= colsZ) return [];
+    const gx0 = Math.max(0, gx - 1);
+    const gx1 = Math.min(colsX - 1, gx + 1);
+    const gz0 = Math.max(0, gz - 1);
+    const gz1 = Math.min(colsZ - 1, gz + 1);
+
+    stampCounter++;
+    _layerScratch.length = 0;
+
+    for (let cz = gz0; cz <= gz1; cz++) {
+      const row = cz * colsX;
+      for (let cx = gx0; cx <= gx1; cx++) {
+        const list = floorBuckets[row + cx];
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const ti = list[k];
+          if (stamp[ti] === stampCounter) continue;
+          stamp[ti] = stampCounter;
+
+          const yVal = sampleTriCoordsXZ(
+            x, z,
+            axArr[ti], ayArr[ti], azArr[ti],
+            bxArr[ti], byArr[ti], bzArr[ti],
+            cxArr[ti], cyArr[ti], czArr[ti],
+            0.14
+          );
+          if (yVal === null || yVal < -6.0 || yVal > 14.0) continue;
+
+          let merged = false;
+          for (let i = 0; i < _layerScratch.length; i++) {
+            if (Math.abs(_layerScratch[i] - yVal) < 0.55) {
+              if (yVal > _layerScratch[i]) _layerScratch[i] = yVal;
+              merged = true;
+              break;
+            }
+          }
+          if (!merged) _layerScratch.push(yVal);
+        }
+      }
+    }
+
+    if (_layerScratch.length > 1) _layerScratch.sort((a, b) => a - b);
+    return _layerScratch.slice(0, 4);
+  };
+
+  const getCeilingHeightAt = (x, z, feetY = 0) => {
+    const gx = Math.floor((x - gridMinX) / cellSize);
+    const gz = Math.floor((z - gridMinZ) / cellSize);
+    if (gx < 0 || gx >= colsX || gz < 0 || gz >= colsZ) return Infinity;
+
+    let bestCeilY = Infinity;
+    const ceilList = ceilBuckets[gz * colsX + gx];
+    if (ceilList) {
+      for (let k = 0; k < ceilList.length; k++) {
+        const ti = ceilList[k];
+        const cy = sampleTriCoordsXZ(
+          x, z,
+          axArr[ti], ayArr[ti], azArr[ti],
+          bxArr[ti], byArr[ti], bzArr[ti],
+          cxArr[ti], cyArr[ti], czArr[ti],
+          0.08
+        );
+        if (cy !== null && cy > feetY + 0.85 && cy < bestCeilY) {
+          bestCeilY = cy;
+        }
+      }
+    }
+
+    const floorList = floorBuckets[gz * colsX + gx];
+    if (floorList) {
+      for (let k = 0; k < floorList.length; k++) {
+        const ti = floorList[k];
+        const fy = sampleTriCoordsXZ(
+          x, z,
+          axArr[ti], ayArr[ti], azArr[ti],
+          bxArr[ti], byArr[ti], bzArr[ti],
+          cxArr[ti], cyArr[ti], czArr[ti],
+          0.04
+        );
+        if (fy !== null) {
+          const slabBottom = fy - 0.22;
+          if (slabBottom > feetY + 1.35 && slabBottom < bestCeilY) {
+            bestCeilY = slabBottom;
+          }
+        }
+      }
+    }
+    return bestCeilY;
+  };
+
+  const resolveActorCollision = (pos, radius, feetY, height = 1.65, stepAllow = GLB_STEP_ALLOW, prevPos = null) => {
+    const loY = feetY + stepAllow;
+    const hiY = feetY + height;
+    const r2 = radius * radius;
+    const queryPad = radius + 0.14;
+
+    for (let pass = 0; pass < 3; pass++) {
+      const gx0 = Math.max(0, Math.floor((pos.x - queryPad - gridMinX) / cellSize));
+      const gx1 = Math.min(colsX - 1, Math.floor((pos.x + queryPad - gridMinX) / cellSize));
+      const gz0 = Math.max(0, Math.floor((pos.z - queryPad - gridMinZ) / cellSize));
+      const gz1 = Math.min(colsZ - 1, Math.floor((pos.z + queryPad - gridMinZ) / cellSize));
+
+      stampCounter++;
+      for (let gz = gz0; gz <= gz1; gz++) {
+        const row = gz * colsX;
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const list = wallBuckets[row + gx];
+          if (!list) continue;
+          for (let k = 0; k < list.length; k++) {
+            const ti = list[k];
+            if (stamp[ti] === stampCounter) continue;
+            stamp[ti] = stampCounter;
+
+            if (maxYArr[ti] <= loY || minYArr[ti] >= hiY) continue;
+
+            const nVerts = clipTriToYBandXZ(
+              axArr[ti], ayArr[ti], azArr[ti],
+              bxArr[ti], byArr[ti], bzArr[ti],
+              cxArr[ti], cyArr[ti], czArr[ti],
+              loY, hiY
+            );
+            if (nVerts < 2) continue;
+
+            let bestD2 = Infinity;
+            let bestNx = pos.x;
+            let bestNz = pos.z;
+
+            for (let i = 0; i < nVerts; i++) {
+              const j = (i + 1) % nVerts;
+              const x1 = _clipOutX[i], z1 = _clipOutZ[i];
+              const x2 = _clipOutX[j], z2 = _clipOutZ[j];
+              const edx = x2 - x1;
+              const edz = z2 - z1;
+              const l2 = edx * edx + edz * edz;
+              let nearX = x1;
+              let nearZ = z1;
+              if (l2 > 1e-10) {
+                const t = Math.max(0, Math.min(1, ((pos.x - x1) * edx + (pos.z - z1) * edz) / l2));
+                nearX = x1 + t * edx;
+                nearZ = z1 + t * edz;
+              }
+              const rx = pos.x - nearX;
+              const rz = pos.z - nearZ;
+              const d2 = rx * rx + rz * rz;
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                bestNx = nearX;
+                bestNz = nearZ;
+              }
+            }
+
+            const inside = nVerts >= 3 && pointInClippedXZ(pos.x, pos.z, nVerts);
+            if (!inside && bestD2 >= r2) continue;
+
+            const dist = Math.sqrt(bestD2);
+            let pushX = 0;
+            let pushZ = 0;
+            if (dist > 1e-5 && !inside) {
+              pushX = (pos.x - bestNx) / dist;
+              pushZ = (pos.z - bestNz) / dist;
+              const pen = radius - dist;
+              pos.x += pushX * pen;
+              pos.z += pushZ * pen;
+            } else {
+              if (prevPos) {
+                const bx = prevPos.x - pos.x;
+                const bz = prevPos.z - pos.z;
+                const bl = Math.hypot(bx, bz);
+                if (bl > 1e-5) {
+                  pushX = bx / bl;
+                  pushZ = bz / bl;
+                }
+              }
+              if (pushX === 0 && pushZ === 0) {
+                pushX = nxArr[ti];
+                pushZ = nzArr[ti];
+                if (prevPos) {
+                  const toPrevX = prevPos.x - bestNx;
+                  const toPrevZ = prevPos.z - bestNz;
+                  if (toPrevX * pushX + toPrevZ * pushZ < 0) {
+                    pushX = -pushX;
+                    pushZ = -pushZ;
+                  }
+                }
+              }
+              const pen = inside ? radius + dist : radius;
+              pos.x += pushX * pen;
+              pos.z += pushZ * pen;
+            }
+          }
+        }
+      }
+    }
+
+    if (boundsInfo) {
+      if (pos.x < boundsInfo.minX + radius) pos.x = boundsInfo.minX + radius;
+      else if (pos.x > boundsInfo.maxX - radius) pos.x = boundsInfo.maxX - radius;
+      if (pos.z < boundsInfo.minZ + radius) pos.z = boundsInfo.minZ + radius;
+      else if (pos.z > boundsInfo.maxZ - radius) pos.z = boundsInfo.maxZ - radius;
+    }
+    return pos;
+  };
+
+  const isActorBlockedAt = (x, feetY, z, radius = 0.32, height = 1.62, stepAllow = GLB_STEP_ALLOW) => {
+    if (boundsInfo) {
+      if (x <= boundsInfo.minX + radius + 0.15 || x >= boundsInfo.maxX - radius - 0.15 ||
+          z <= boundsInfo.minZ + radius + 0.15 || z >= boundsInfo.maxZ - radius - 0.15) {
+        return true;
+      }
+    }
+    const loY = feetY + stepAllow;
+    const hiY = feetY + height;
+    const r2 = radius * radius;
+    const queryPad = radius + 0.12;
+    const gx0 = Math.max(0, Math.floor((x - queryPad - gridMinX) / cellSize));
+    const gx1 = Math.min(colsX - 1, Math.floor((x + queryPad - gridMinX) / cellSize));
+    const gz0 = Math.max(0, Math.floor((z - queryPad - gridMinZ) / cellSize));
+    const gz1 = Math.min(colsZ - 1, Math.floor((z + queryPad - gridMinZ) / cellSize));
+
+    stampCounter++;
+    for (let gz = gz0; gz <= gz1; gz++) {
+      const row = gz * colsX;
+      for (let gx = gx0; gx <= gx1; gx++) {
+        const list = wallBuckets[row + gx];
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const ti = list[k];
+          if (stamp[ti] === stampCounter) continue;
+          stamp[ti] = stampCounter;
+
+          if (maxYArr[ti] <= loY || minYArr[ti] >= hiY) continue;
+          const nVerts = clipTriToYBandXZ(
+            axArr[ti], ayArr[ti], azArr[ti],
+            bxArr[ti], byArr[ti], bzArr[ti],
+            cxArr[ti], cyArr[ti], czArr[ti],
+            loY, hiY
+          );
+          if (nVerts < 2) continue;
+
+          if (nVerts >= 3 && pointInClippedXZ(x, z, nVerts)) return true;
+          for (let i = 0; i < nVerts; i++) {
+            const j = (i + 1) % nVerts;
+            const d2 = distPtSegXZSq(x, z, _clipOutX[i], _clipOutZ[i], _clipOutX[j], _clipOutZ[j]);
+            if (d2 < r2) return true;
+          }
+        }
+      }
+    }
+    return false;
+  };
+
+  const raycastTriGrid = (origin, dir, maxDist = 160) => {
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const dx = dir.x, dy = dir.y, dz = dir.z;
+
+    let tEnter = 0;
+    let tExit = maxDist;
+    if (Math.abs(dx) < 1e-8) {
+      if (ox < gridMinX || ox > gridMaxX) return null;
+    } else {
+      const invX = 1 / dx;
+      let tx1 = (gridMinX - ox) * invX;
+      let tx2 = (gridMaxX - ox) * invX;
+      if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+      tEnter = Math.max(tEnter, tx1);
+      tExit = Math.min(tExit, tx2);
+    }
+    if (Math.abs(dz) < 1e-8) {
+      if (oz < gridMinZ || oz > gridMaxZ) return null;
+    } else {
+      const invZ = 1 / dz;
+      let tz1 = (gridMinZ - oz) * invZ;
+      let tz2 = (gridMaxZ - oz) * invZ;
+      if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+      tEnter = Math.max(tEnter, tz1);
+      tExit = Math.min(tExit, tz2);
+    }
+    if (tEnter > tExit) return null;
+
+    const tStart = Math.min(tExit, tEnter + 1e-4);
+    const sx = ox + dx * tStart;
+    const sz = oz + dz * tStart;
+    let gx = Math.max(0, Math.min(colsX - 1, Math.floor((sx - gridMinX) / cellSize)));
+    let gz = Math.max(0, Math.min(colsZ - 1, Math.floor((sz - gridMinZ) / cellSize)));
+
+    const stepX = dx >= 0 ? 1 : -1;
+    const stepZ = dz >= 0 ? 1 : -1;
+    const tDeltaX = Math.abs(dx) > 1e-7 ? cellSize / Math.abs(dx) : Infinity;
+    const tDeltaZ = Math.abs(dz) > 1e-7 ? cellSize / Math.abs(dz) : Infinity;
+    const nextX = gridMinX + (gx + (stepX > 0 ? 1 : 0)) * cellSize;
+    const nextZ = gridMinZ + (gz + (stepZ > 0 ? 1 : 0)) * cellSize;
+    let tMaxX = Math.abs(dx) > 1e-7 ? (nextX - ox) / dx : Infinity;
+    let tMaxZ = Math.abs(dz) > 1e-7 ? (nextZ - oz) / dz : Infinity;
+
+    stampCounter++;
+    let tCur = tStart;
+    let guard = colsX + colsZ + 12;
+    let bestT = maxDist;
+
+    while (tCur <= tExit + 1e-4 && tCur <= bestT && guard-- > 0 && gx >= 0 && gx < colsX && gz >= 0 && gz < colsZ) {
+      const list = rayBuckets[gz * colsX + gx];
+      if (list) {
+        for (let k = 0; k < list.length; k++) {
+          const ti = list[k];
+          if (stamp[ti] === stampCounter) continue;
+          stamp[ti] = stampCounter;
+
+          // Double-sided Möller-Trumbore ray-triangle intersection
+          const ax = axArr[ti], ay = ayArr[ti], az = azArr[ti];
+          const e1x = bxArr[ti] - ax, e1y = byArr[ti] - ay, e1z = bzArr[ti] - az;
+          const e2x = cxArr[ti] - ax, e2y = cyArr[ti] - ay, e2z = czArr[ti] - az;
+
+          const px = dy * e2z - dz * e2y;
+          const py = dz * e2x - dx * e2z;
+          const pz = dx * e2y - dy * e2x;
+          const det = e1x * px + e1y * py + e1z * pz;
+          if (det > -1e-7 && det < 1e-7) continue;
+
+          const invDet = 1 / det;
+          const tx = ox - ax, ty = oy - ay, tz = oz - az;
+          const u = (tx * px + ty * py + tz * pz) * invDet;
+          if (u < 0 || u > 1) continue;
+
+          const qx = ty * e1z - tz * e1y;
+          const qy = tz * e1x - tx * e1z;
+          const qz = tx * e1y - ty * e1x;
+          const v = (dx * qx + dy * qy + dz * qz) * invDet;
+          if (v < 0 || u + v > 1) continue;
+
+          const tHit = (e2x * qx + e2y * qy + e2z * qz) * invDet;
+          if (tHit > 0.05 && tHit < bestT) {
+            bestT = tHit;
+          }
+        }
+      }
+
+      if (tMaxX < tMaxZ) {
+        tCur = tMaxX;
+        tMaxX += tDeltaX;
+        gx += stepX;
+      } else {
+        tCur = tMaxZ;
+        tMaxZ += tDeltaZ;
+        gz += stepZ;
+      }
+    }
+
+    if (bestT < maxDist) {
+      return {
+        distance: bestT,
+        point: new THREE.Vector3(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT),
+        tag: 'glb_structure',
+      };
+    }
+    return null;
+  };
+
+  return {
+    triCount: triCountTotal,
+    minFloorY: resolvedMinFloorY,
+    boundsInfo,
+    getGroundHeightAt,
+    getGroundLayersAt,
+    getCeilingHeightAt,
+    resolveActorCollision,
+    isActorBlockedAt,
+    raycastTriGrid,
+  };
+}
+
+function syncGlbMapCollisions({
+  glbInstance,
+  colliders,
+  meshObstacles,
+  walkableSurfaces,
+  ramps,
+  spawnPoints,
+  bombSites,
+  waypoints,
+  siteMarkers,
+  halfExtent,
+  setGlbTriGrid,
+  setMapBounds,
+}) {
+  if (!glbInstance) return;
+  glbInstance.updateMatrixWorld(true);
+
+  // Preserva apenas bloqueios de modo (wingman) e barreiras de round; remove caixas antigas
+  for (let i = colliders.length - 1; i >= 0; i--) {
+    const tag = colliders[i]?.tag;
+    if (tag !== 'wingman_block' && tag !== 'barrier') {
+      colliders.splice(i, 1);
+    }
+  }
+  meshObstacles.length = 0;
+  walkableSurfaces.length = 0;
+  ramps.length = 0;
+
+  const glbBox = new THREE.Box3().setFromObject(glbInstance);
+  let boundsInfo = null;
+  if (!glbBox.isEmpty()) {
+    const boundPad = 0.72;
+    const bMinX = glbBox.min.x + boundPad;
+    const bMaxX = glbBox.max.x - boundPad;
+    const bMinZ = glbBox.min.z + boundPad;
+    const bMaxZ = glbBox.max.z - boundPad;
+    const bMinY = glbBox.min.y - 2.0;
+    const bMaxY = glbBox.max.y + 8.0;
+    boundsInfo = {
+      minX: bMinX,
+      maxX: bMaxX,
+      minZ: bMinZ,
+      maxZ: bMaxZ,
+      minY: glbBox.min.y,
+      maxY: glbBox.max.y,
+    };
+    if (setMapBounds) setMapBounds(boundsInfo);
+
+    const wallT = 2.0;
+    const spanX = (bMaxX - bMinX) + wallT * 2;
+    const spanZ = (bMaxZ - bMinZ) + wallT * 2;
+    const midX = (bMinX + bMaxX) * 0.5;
+    const midZ = (bMinZ + bMaxZ) * 0.5;
+    for (const b of [
+      { minX: bMinX - wallT, maxX: bMaxX + wallT, minY: bMinY, maxY: bMaxY, minZ: bMinZ - wallT, maxZ: bMinZ, cx: midX, cz: bMinZ - wallT * 0.5, halfW: spanX * 0.5, halfD: wallT * 0.5 },
+      { minX: bMinX - wallT, maxX: bMaxX + wallT, minY: bMinY, maxY: bMaxY, minZ: bMaxZ, maxZ: bMaxZ + wallT, cx: midX, cz: bMaxZ + wallT * 0.5, halfW: spanX * 0.5, halfD: wallT * 0.5 },
+      { minX: bMinX - wallT, maxX: bMinX, minY: bMinY, maxY: bMaxY, minZ: bMinZ - wallT, maxZ: bMaxZ + wallT, cx: bMinX - wallT * 0.5, cz: midZ, halfW: wallT * 0.5, halfD: spanZ * 0.5 },
+      { minX: bMaxX, maxX: bMaxX + wallT, minY: bMinY, maxY: bMaxY, minZ: bMinZ - wallT, maxZ: bMaxZ + wallT, cx: bMaxX + wallT * 0.5, cz: midZ, halfW: wallT * 0.5, halfD: spanZ * 0.5 },
+    ]) {
+      colliders.push({ ...b, rotY: 0, cos: 1, sin: 0, tag: 'perimeter_bound' });
+    }
+  }
+
+  const glbMeshes = [];
+  const filterBox = new THREE.Box3();
+  const filterSize = new THREE.Vector3();
+  glbInstance.traverse((node) => {
+    if (!node.isMesh || !node.geometry) return;
+    filterBox.setFromObject(node);
+    filterBox.getSize(filterSize);
+    if (Math.max(filterSize.x, filterSize.y, filterSize.z) < 0.15) return;
+    meshObstacles.push(node);
+    glbMeshes.push(node);
+  });
+  if (glbMeshes.length === 0) return;
+
+  const triGrid = buildGlbTriGrid(glbMeshes, glbBox, boundsInfo);
+  if (setGlbTriGrid) setGlbTriGrid(triGrid);
+  attachColliderSpatialGrid(colliders, halfExtent);
+
+  // Identifica o maior componente jogável conectado por BFS usando a física real de triângulos
+  const sampleStep = 1.5;
+  const sMinX = boundsInfo ? boundsInfo.minX + 1.0 : -46;
+  const sMaxX = boundsInfo ? boundsInfo.maxX - 1.0 : 46;
+  const sMinZ = boundsInfo ? boundsInfo.minZ + 1.0 : -46;
+  const sMaxZ = boundsInfo ? boundsInfo.maxZ - 1.0 : 46;
+  const sCols = Math.max(4, Math.floor((sMaxX - sMinX) / sampleStep));
+  const sRows = Math.max(4, Math.floor((sMaxZ - sMinZ) / sampleStep));
+  const rawOpen = [];
+  const cellToNode = new Map();
+
+  for (let rz = 0; rz < sRows; rz++) {
+    const z = sMinZ + (rz + 0.5) * sampleStep;
+    for (let rx = 0; rx < sCols; rx++) {
+      const x = sMinX + (rx + 0.5) * sampleStep;
+      const layers = triGrid.getGroundLayersAt(x, z);
+      for (let li = 0; li < layers.length; li++) {
+        const fy = layers[li];
+        if (fy < -4.5 || fy > 6.0) continue;
+        if (!triGrid.isActorBlockedAt(x, fy, z, 0.42, 1.62, GLB_STEP_ALLOW)) {
+          const id = rawOpen.length;
+          rawOpen.push({ x, y: fy, z, rx, rz, li });
+          if (!cellToNode.has(rz * sCols + rx)) {
+            cellToNode.set(rz * sCols + rx, []);
+          }
+          cellToNode.get(rz * sCols + rx).push(id);
+        }
+      }
+    }
+  }
+
+  let openCells = rawOpen;
+  if (rawOpen.length > 0) {
+    const visited = new Uint8Array(rawOpen.length);
+    const bfsQ = new Int32Array(rawOpen.length);
+    let bestComp = [];
+    const nDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+    for (let i = 0; i < rawOpen.length; i++) {
+      if (visited[i]) continue;
+      let head = 0;
+      let tail = 0;
+      visited[i] = 1;
+      bfsQ[tail++] = i;
+      const comp = [];
+
+      while (head < tail) {
+        const curId = bfsQ[head++];
+        const cur = rawOpen[curId];
+        comp.push(cur);
+
+        for (let d = 0; d < 4; d++) {
+          const nrx = cur.rx + nDirs[d][0];
+          const nrz = cur.rz + nDirs[d][1];
+          if (nrx < 0 || nrx >= sCols || nrz < 0 || nrz >= sRows) continue;
+          const nList = cellToNode.get(nrz * sCols + nrx);
+          if (!nList) continue;
+          for (let j = 0; j < nList.length; j++) {
+            const nid = nList[j];
+            if (visited[nid]) continue;
+            const nb = rawOpen[nid];
+            if (Math.abs(nb.y - cur.y) > 1.25) continue;
+            const mx = (cur.x + nb.x) * 0.5;
+            const mz = (cur.z + nb.z) * 0.5;
+            if (triGrid.isActorBlockedAt(mx, Math.min(cur.y, nb.y), mz, 0.30, 1.60, GLB_STEP_ALLOW)) {
+              continue;
+            }
+            visited[nid] = 1;
+            bfsQ[tail++] = nid;
+          }
+        }
+      }
+
+      if (comp.length > bestComp.length) {
+        bestComp = comp;
+      }
+    }
+
+    if (bestComp.length > 0) {
+      openCells = bestComp;
+    }
+  }
+
+  const pickSpawnSquad = (candidates, preferCenterZ) => {
+    if (!candidates.length) return [];
+    let bestAnchor = candidates[0];
+    let bestDensity = -1e9;
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      if (cand.y > 2.8) continue;
+      let neighbors = 0;
+      for (let j = 0; j < candidates.length; j++) {
+        const o = candidates[j];
+        const d2 = (o.x - cand.x) ** 2 + (o.z - cand.z) ** 2;
+        if (d2 < 36.0 && Math.abs(o.y - cand.y) < 0.7) neighbors++;
+      }
+      const score = neighbors * 3.0 - Math.abs(cand.z - preferCenterZ) * 0.25 - Math.abs(cand.x) * 0.08;
+      if (score > bestDensity) {
+        bestDensity = score;
+        bestAnchor = cand;
+      }
+    }
+
+    const sorted = candidates
+      .filter((c) => Math.abs(c.y - bestAnchor.y) < 0.85)
+      .sort((a, b) => {
+        const da = (a.x - bestAnchor.x) ** 2 + (a.z - bestAnchor.z) ** 2;
+        const db = (b.x - bestAnchor.x) ** 2 + (b.z - bestAnchor.z) ** 2;
+        return da - db;
+      });
+
+    const chosen = [];
+    for (let i = 0; i < sorted.length && chosen.length < 15; i++) {
+      const pt = sorted[i];
+      let tooClose = false;
+      for (let j = 0; j < chosen.length; j++) {
+        const c = chosen[j];
+        if ((pt.x - c.x) ** 2 + (pt.z - c.z) ** 2 < 2.1) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (!tooClose) chosen.push(pt);
+    }
+    while (chosen.length > 0 && chosen.length < 15) {
+      chosen.push(chosen[chosen.length % chosen.length]);
+    }
+    return chosen;
+  };
+
+  if (spawnPoints && openCells.length > 0) {
+    const lowCells = openCells.filter((c) => c.y <= 3.0);
+    const basePool = lowCells.length ? lowCells : openCells;
+    const ctPool = basePool.filter((c) => c.z <= -16);
+    const trPool = basePool.filter((c) => c.z >= 14);
+    const ctSquad = pickSpawnSquad(ctPool.length ? ctPool : basePool.filter((c) => c.z < 0), -40);
+    const trSquad = pickSpawnSquad(trPool.length ? trPool : basePool.filter((c) => c.z > 0), 30);
+
+    if (ctSquad.length) {
+      spawnPoints.ct.length = 0;
+      for (let i = 0; i < ctSquad.length; i++) {
+        spawnPoints.ct.push(new THREE.Vector3(ctSquad[i].x, ctSquad[i].y, ctSquad[i].z));
+      }
+    }
+    if (trSquad.length) {
+      spawnPoints.tr.length = 0;
+      for (let i = 0; i < trSquad.length; i++) {
+        spawnPoints.tr.push(new THREE.Vector3(trSquad[i].x, trSquad[i].y, trSquad[i].z));
+      }
+    }
+  }
+
+  const pickClosestOpenCell = (tx, tz, maxY = 4.2) => {
+    if (!openCells.length) return null;
+    let best = null;
+    let bestD2 = Infinity;
+    for (let i = 0; i < openCells.length; i++) {
+      const c = openCells[i];
+      if (c.y > maxY) continue;
+      const d2 = (c.x - tx) ** 2 + (c.z - tz) ** 2;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = c;
+      }
+    }
+    if (best) return best;
+    return openCells[0];
+  };
+
+  if (bombSites && openCells.length > 0) {
+    const siteACell = pickClosestOpenCell(-16, -24);
+    const siteBCell = pickClosestOpenCell(18, 4);
+    if (siteACell) {
+      bombSites.A.set(siteACell.x, siteACell.y, siteACell.z);
+      if (siteMarkers?.A) {
+        for (const m of siteMarkers.A) {
+          m.position.set(siteACell.x, siteACell.y + (m.userData?.yOffset || 0.04), siteACell.z);
+        }
+      }
+    }
+    if (siteBCell) {
+      bombSites.B.set(siteBCell.x, siteBCell.y, siteBCell.z);
+      if (siteMarkers?.B) {
+        for (const m of siteMarkers.B) {
+          m.position.set(siteBCell.x, siteBCell.y + (m.userData?.yOffset || 0.04), siteBCell.z);
+        }
+      }
+    }
+  }
+
+  if (waypoints && openCells.length > 0) {
+    const midCell = pickClosestOpenCell(0, 0);
+    const tMid = spawnPoints.tr[0] || pickClosestOpenCell(0, 28);
+    const ctMid = spawnPoints.ct[0] || pickClosestOpenCell(0, -40);
+    const aCell = bombSites?.A || pickClosestOpenCell(-16, -24);
+    const bCell = bombSites?.B || pickClosestOpenCell(18, 4);
+
+    if (tMid) waypoints.t_mid = { x: tMid.x, y: tMid.y || 0, z: tMid.z };
+    if (midCell) waypoints.mid_center = { x: midCell.x, y: midCell.y || 0, z: midCell.z };
+    if (ctMid) waypoints.ct_mid = { x: ctMid.x, y: ctMid.y || 0, z: ctMid.z };
+
+    if (aCell) {
+      waypoints.site_a = { x: aCell.x, y: aCell.y || 0, z: aCell.z };
+      const aEntry = pickClosestOpenCell(aCell.x, aCell.z + 20);
+      const aLane = pickClosestOpenCell(aCell.x, aCell.z + 10);
+      const aCt = pickClosestOpenCell((aCell.x + ctMid.x) * 0.5, ctMid.z);
+      if (aEntry) waypoints.a_entry = { x: aEntry.x, y: aEntry.y, z: aEntry.z };
+      if (aLane) waypoints.a_lane = { x: aLane.x, y: aLane.y, z: aLane.z };
+      if (aCt) waypoints.site_a_ct = { x: aCt.x, y: aCt.y, z: aCt.z };
+    }
+    if (bCell) {
+      waypoints.site_b = { x: bCell.x, y: bCell.y || 0, z: bCell.z };
+      const bEntry = pickClosestOpenCell(bCell.x, bCell.z + 18);
+      const bLane = pickClosestOpenCell(bCell.x, bCell.z + 8);
+      const bCt = pickClosestOpenCell((bCell.x + ctMid.x) * 0.5, ctMid.z);
+      if (bEntry) waypoints.b_entry = { x: bEntry.x, y: bEntry.y, z: bEntry.z };
+      if (bLane) waypoints.b_lane = { x: bLane.x, y: bLane.y, z: bLane.z };
+      if (bCt) waypoints.site_b_ct = { x: bCt.x, y: bCt.y, z: bCt.z };
+    }
+  }
+
+  console.log(
+    `[FirstMap GLB] Física exata sincronizada: ${triGrid.triCount} triângulos indexados, ${openCells.length} células conectadas, CT=(${spawnPoints.ct[0]?.x.toFixed(1)}, ${spawnPoints.ct[0]?.y.toFixed(2)}, ${spawnPoints.ct[0]?.z.toFixed(1)}), TR=(${spawnPoints.tr[0]?.x.toFixed(1)}, ${spawnPoints.tr[0]?.y.toFixed(2)}, ${spawnPoints.tr[0]?.z.toFixed(1)})`
+  );
+}
 
 export const MAPS_META = [
   {
@@ -277,6 +1873,37 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   const group = new THREE.Group();
   group.name = `cs_world_${mapId}`;
 
+  const rawClean = String(rawMapId || '').toLowerCase().trim();
+  const isFirstMap = mapId === 'dust_mirage';
+  const isKnownSandstoneAlias =
+    !rawClean ||
+    rawClean.includes('sandstone') ||
+    rawClean.includes('dust') ||
+    rawClean.includes('mirage') ||
+    rawClean.includes('kasbah');
+
+  console.log(`[MapLoader] Mapa ativo: raw="${rawMapId}" -> chave="${mapId}"`);
+  if (isFirstMap && !isKnownSandstoneAlias) {
+    console.warn(`[FirstMap GLB] Nome de mapa "${rawMapId}" não encontrado; fallback para "${mapId}".`);
+  }
+
+  const hasCachedGlbFirstMap = !!(
+    isFirstMap &&
+    FIRST_MAP_GLB_CONFIG.enabled &&
+    FIRST_MAP_GLB_CONFIG.url &&
+    _firstMapGlbTemplateCache
+  );
+  const proceduralWorldGroup = isFirstMap ? new THREE.Group() : group;
+  if (isFirstMap) {
+    proceduralWorldGroup.name = 'first_map_procedural_fallback';
+    proceduralWorldGroup.visible = false;
+  }
+  let isMapDisposed = false;
+  let glbTriGrid = null;
+  let mapBounds = null;
+  let buildProceduralSandstoneFallback = null;
+  let isProceduralFallbackBuilt = false;
+
   const halfExtent = 64;
   const colliders = [];
   const meshObstacles = [];
@@ -373,7 +2000,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     mesh.rotation.set(rx, ry, rz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    proceduralWorldGroup.add(mesh);
     if (raycastBlock) meshObstacles.push(mesh);
 
     if (solid && rx === 0 && ry === 0 && rz === 0) {
@@ -448,7 +2075,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       stepMesh.position.set(sx, stepBase + stepH / 2, sz);
       stepMesh.castShadow = true;
       stepMesh.receiveShadow = true;
-      group.add(stepMesh);
+      proceduralWorldGroup.add(stepMesh);
       meshObstacles.push(stepMesh);
     }
 
@@ -468,7 +2095,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
           rail.position.set(x, midY, z + side * (width / 2 - 0.08));
           rail.rotation.z = direction === '+x' ? slopeAng : -slopeAng;
         }
-        group.add(rail);
+        proceduralWorldGroup.add(rail);
       }
     }
   }
@@ -514,7 +2141,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       }
     }
     inst.instanceMatrix.needsUpdate = true;
-    group.add(inst);
+    proceduralWorldGroup.add(inst);
   }
 
   /**
@@ -554,7 +2181,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     if (!alongX) mesh.rotation.y = Math.PI / 2;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    proceduralWorldGroup.add(mesh);
     meshObstacles.push(mesh);
 
     // Colisores somente nos 2 pilares laterais (vão central livre!)
@@ -601,7 +2228,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     hillMesh.position.set(x, 0, z);
     hillMesh.receiveShadow = true;
     hillMesh.castShadow = false;
-    group.add(hillMesh);
+    proceduralWorldGroup.add(hillMesh);
     meshObstacles.push(hillMesh);
 
     if (walkableHill) {
@@ -643,7 +2270,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       stone.rotation.set((rand() - 0.5) * 0.4, rand() * Math.PI * 2, (rand() - 0.5) * 0.4);
       stone.castShadow = largeCover;
       stone.receiveShadow = true;
-      group.add(stone);
+      proceduralWorldGroup.add(stone);
 
       // Cluster 2-3 smaller pebble/rock chips around each main rock for natural ground transition
       const chipCount = largeCover ? 3 : 2;
@@ -659,7 +2286,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         chip.position.set(cx, cy + cs * 0.32, cz);
         chip.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
         chip.receiveShadow = true;
-        group.add(chip);
+        proceduralWorldGroup.add(chip);
       }
 
       if (largeCover) {
@@ -738,7 +2365,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       band.position.y = by;
       grp.add(band);
     }
-    group.add(grp);
+    proceduralWorldGroup.add(grp);
     meshObstacles.push(body);
     colliders.push({
       minX: x - 0.52, maxX: x + 0.52, minY: gy, maxY: gy + 1.15,
@@ -753,7 +2380,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const carGroup = new THREE.Group();
     carGroup.position.set(x, 0, z);
     carGroup.rotation.y = rotateY;
-    group.add(carGroup);
+    proceduralWorldGroup.add(carGroup);
 
     const paintMat = getStdMat(bodyColor, 0.30, 0.52);
     const glassMat = getStdMat(0x132232, 0.08, 0.90);
@@ -1006,7 +2633,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const dGroup = new THREE.Group();
     dGroup.position.set(x, 0, z);
     dGroup.rotation.y = rotateY;
-    group.add(dGroup);
+    proceduralWorldGroup.add(dGroup);
 
     const bodyMat = getStdMat(color, 0.62, 0.32);
     const lidMat = getStdMat(0x18181b, 0.72, 0.14);
@@ -1090,7 +2717,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const gy = evalHillHeight(x, z);
     dog.position.set(x, gy, z);
     dog.rotation.y = rotateY;
-    group.add(dog);
+    proceduralWorldGroup.add(dog);
 
     const furMat = getStdMat(coatColor, 0.82, 0.04);
     const darkFurMat = getStdMat(0x1c1917, 0.78, 0.05);
@@ -1177,7 +2804,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const tGroup = new THREE.Group();
     tGroup.position.set(x, gy, z);
     tGroup.scale.setScalar(scale);
-    group.add(tGroup);
+    proceduralWorldGroup.add(tGroup);
 
     const trunkColor = style === 'sakura' ? 0x4a2c20 : (style === 'palm' ? 0x7c5836 : 0x543822);
     const trunkMat = getStdMat(trunkColor, 0.92, 0.02);
@@ -1317,7 +2944,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       depthWrite: false,
     }));
     const pts = new THREE.Points(geo, mat);
-    group.add(pts);
+    proceduralWorldGroup.add(pts);
     particleSystems.push({ pts, geo, phases, count, fallSpeed, windX, windZ, time: 0 });
   }
 
@@ -1534,14 +3161,14 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     addBox({ x: roofPropX, y: topTarget, z: roofPropZ, w: 1.55, h: 0.88, d: 1.15, mat: hvacMat, tag: 'roof_hvac' });
     const fanRim = new THREE.Mesh(track(new THREE.CylinderGeometry(0.40, 0.40, 0.08, 14)), fanMat);
     fanRim.position.set(roofPropX - 0.28, topTarget + 0.92, roofPropZ);
-    group.add(fanRim);
+    proceduralWorldGroup.add(fanRim);
     const ventPipe = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.18, 0.72, 10)), fanMat);
     ventPipe.position.set(roofPropX + 0.55, topTarget + 0.36, roofPropZ - 0.32);
     ventPipe.castShadow = true;
-    group.add(ventPipe);
+    proceduralWorldGroup.add(ventPipe);
     const antennaPole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.055, 2.1, 8)), fanMat);
     antennaPole.position.set(x + w / 2 - 0.55, topTarget + 1.05, z + d / 2 - 0.55);
-    group.add(antennaPole);
+    proceduralWorldGroup.add(antennaPole);
   }
 
   /**
@@ -1635,7 +3262,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const lampMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
     const lampFixture = new THREE.Mesh(getBoxGeo(1.4, 0.12, 0.45), lampMat);
     lampFixture.position.set(x, wallH - 0.25, z);
-    group.add(lampFixture);
+    proceduralWorldGroup.add(lampFixture);
 
     // OBJETOS VARIADOS NO INTERIOR (corredor central >= 3.2m sempre livre!)
     // 1. Estante metálica pesada de 2 andares com caixas armazenadas (canto noroeste interno)
@@ -1692,7 +3319,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     board.position.y = 1.62;
     board.castShadow = true;
     tGroup.add(board);
-    group.add(tGroup);
+    proceduralWorldGroup.add(tGroup);
     meshObstacles.push(board);
     colliders.push({
       minX: x - 0.7, maxX: x + 0.7, minY: gy, maxY: gy + 2.35, minZ: z - 0.35, maxZ: z + 0.35,
@@ -1707,7 +3334,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const g = new THREE.Group();
     g.position.set(x, 0, z);
     g.rotation.y = rotateY;
-    group.add(g);
+    proceduralWorldGroup.add(g);
 
     const pillarOff = width * 0.38;
     const legH = height - 0.9;
@@ -1800,7 +3427,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const ground = new THREE.Mesh(track(new THREE.PlaneGeometry(162, 162)), mat);
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
-    group.add(ground);
+    proceduralWorldGroup.add(ground);
     meshObstacles.push(ground);
 
     // Lightweight GPU-instanced surface pebbles & small ground rocks across playable floor
@@ -1830,91 +3457,112 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     pebbles.count = placed;
     pebbles.instanceMatrix.needsUpdate = true;
     pebbles.receiveShadow = true;
-    group.add(pebbles);
+    proceduralWorldGroup.add(pebbles);
   };
 
   // =========================================================================
   // 1. SANDSTONE — CS:GO Mirage / Dust2 Kasbah (Palácio A, Arcos Mid, Mercado B)
   // =========================================================================
   if (mapId === 'dust_mirage') {
-    const sandTex = track(makeMapTexture('desert_ground', '#d7be8e', '#bfa36e'));
-    sandTex.repeat.set(32, 32);
-    const sandstone = track(makeMapTexture('stone_wall', '#cfa870', '#b58d54', '#7a5c32'));
-    sandstone.repeat.set(4, 2);
-    const brickTex = track(makeMapTexture('bricks', '#b8764b', '#965a34', '#522c14'));
-    brickTex.repeat.set(4, 2);
-    const wood = track(makeMapTexture('crate_wood', '#9c6b3b', '#5e3b1a'));
+    buildProceduralSandstoneFallback = () => {
+      if (isProceduralFallbackBuilt) return;
+      isProceduralFallbackBuilt = true;
+      proceduralWorldGroup.visible = true;
+      if (proceduralWorldGroup.parent !== group) {
+        group.add(proceduralWorldGroup);
+      }
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.92 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: sandstone, roughness: 0.84 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.82 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0xa68353, roughness: 0.85 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x7a5630, roughness: 0.78 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.74 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4e78, metalness: 0.40, roughness: 0.52 }));
-    const sandHillMat = getStdMat(0xd1b37c, 0.94, 0.0);
-    const rockMat = getStdMat(0x9a7b56, 0.9, 0.04);
+      const sandTex = track(makeMapTexture('desert_ground', '#d7be8e', '#bfa36e'));
+      sandTex.repeat.set(32, 32);
+      const sandstone = track(makeMapTexture('stone_wall', '#cfa870', '#b58d54', '#7a5c32'));
+      sandstone.repeat.set(4, 2);
+      const brickTex = track(makeMapTexture('bricks', '#b8764b', '#965a34', '#522c14'));
+      brickTex.repeat.set(4, 2);
+      const wood = track(makeMapTexture('crate_wood', '#9c6b3b', '#5e3b1a'));
 
-    makeGround(groundMat);
-    addNaturalPerimeter(sandHillMat, 'rocks', 'palm', rockMat);
+      groundMat = track(new THREE.MeshStandardMaterial({ map: sandTex, roughness: 0.92 }));
+      wallMat = track(new THREE.MeshStandardMaterial({ map: sandstone, roughness: 0.84 }));
+      altWallMat = track(new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.82 }));
+      roofMat = track(new THREE.MeshStandardMaterial({ color: 0xa68353, roughness: 0.85 }));
+      trimMat = track(new THREE.MeshStandardMaterial({ color: 0x7a5630, roughness: 0.78 }));
+      crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.74 }));
+      metalMat = track(new THREE.MeshStandardMaterial({ color: 0x1d4e78, metalness: 0.40, roughness: 0.52 }));
+      const sandHillMat = getStdMat(0xd1b37c, 0.94, 0.0);
+      const rockMat = getStdMat(0x9a7b56, 0.9, 0.04);
 
-    // Dunas naturais nas bordas & flancos
-    addSculptedHill({ x: -20, z: 26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 22, z: -28, rx: 7.5, rz: 7.0, height: 1.55, mat: sandHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: -53, z: 6, rx: 8.0, rz: 10.5, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 52, z: -8, rx: 9.0, rz: 11.0, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
+      makeGround(groundMat);
+      addNaturalPerimeter(sandHillMat, 'rocks', 'palm', rockMat);
 
-    // Palácio A no flanco oeste (varanda alinhada sem obstáculo nem falha na rampa)
-    addComplexBuilding({ x: -38, z: -22, w: 15, d: 12, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right', frontBalconyWidth: 11.0 });
-    addBox({ x: -38, y: 4.0, z: -12, w: 11, h: 0.35, d: 8, mat: roofMat, tag: 'palace_balcony' });
-    addBox({ x: -32.64, y: 4.35, z: -12, w: 0.28, h: 0.90, d: 8.0, mat: trimMat, walkable: false, tag: 'roof_rail' });
-    addBox({ x: -38, y: 4.35, z: -8.14, w: 10.8, h: 0.90, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
-    addRamp({ x: -47.2, z: -12, width: 2.7, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 16 });
+      // Dunas naturais nas bordas & flancos
+      addSculptedHill({ x: -20, z: 26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
+      addSculptedHill({ x: 22, z: -28, rx: 7.5, rz: 7.0, height: 1.55, mat: sandHillMat, addRocks: true, rockMat });
+      addSculptedHill({ x: -53, z: 6, rx: 8.0, rz: 10.5, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
+      addSculptedHill({ x: 52, z: -8, rx: 9.0, rz: 11.0, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
 
-    // Arcos de tijolo no Meio (Catwalk & Janelão Sniper CT)
-    addBrickArchway({ x: 0, z: 16, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat: altWallMat, trimMat });
-    addComplexBuilding({ x: 0, z: -24, w: 14, d: 10, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    addBrickArchway({ x: -16, z: -2, spanW: 5.4, height: 4.5, thickness: 1.1, alongX: false, wallMat, trimMat });
+      // Palácio A no flanco oeste (varanda alinhada sem obstáculo nem falha na rampa)
+      addComplexBuilding({ x: -38, z: -22, w: 15, d: 12, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right', frontBalconyWidth: 11.0 });
+      addBox({ x: -38, y: 4.0, z: -12, w: 11, h: 0.35, d: 8, mat: roofMat, tag: 'palace_balcony' });
+      addBox({ x: -32.64, y: 4.35, z: -12, w: 0.28, h: 0.90, d: 8.0, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x: -38, y: 4.35, z: -8.14, w: 10.8, h: 0.90, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addRamp({ x: -47.2, z: -12, width: 2.7, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 16 });
 
-    // Mercado & Apartamentos B no flanco leste (tenda curva de feira + escada traseira)
-    addComplexBuilding({ x: 38, z: 18, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
-    for (const [mx, mz, col] of [[31, -18, 0xb91c1c], [42, -18, 0x1d4ed8]]) {
-      const canopy = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.6, 4.6, 12, 1, true, 0, Math.PI)), getStdMat(col, 0.85, 0.02));
-      canopy.rotation.z = Math.PI / 2;
-      canopy.position.set(mx, 2.8, mz);
-      group.add(canopy);
-      addBox({ x: mx, y: 0, z: mz, w: 4.2, h: 1.0, d: 1.8, mat: crateMat, addCover: true, tag: 'market_stall' });
+      // Arcos de tijolo no Meio (Catwalk & Janelão Sniper CT)
+      addBrickArchway({ x: 0, z: 16, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat: altWallMat, trimMat });
+      addComplexBuilding({ x: 0, z: -24, w: 14, d: 10, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+      addBrickArchway({ x: -16, z: -2, spanW: 5.4, height: 4.5, thickness: 1.1, alongX: false, wallMat, trimMat });
+
+      // Mercado & Apartamentos B no flanco leste (tenda curva de feira + escada traseira)
+      addComplexBuilding({ x: 38, z: 18, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+      for (const [mx, mz, col] of [[31, -18, 0xb91c1c], [42, -18, 0x1d4ed8]]) {
+        const canopy = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.6, 4.6, 12, 1, true, 0, Math.PI)), getStdMat(col, 0.85, 0.02));
+        canopy.rotation.z = Math.PI / 2;
+        canopy.position.set(mx, 2.8, mz);
+        proceduralWorldGroup.add(canopy);
+        addBox({ x: mx, y: 0, z: mz, w: 4.2, h: 1.0, d: 1.8, mat: crateMat, addCover: true, tag: 'market_stall' });
+      }
+
+      // Galpão Fechado do Deserto (Depósito Sul-Oeste) com interior detalhado
+      addEnclosedWarehouse({ x: -37, z: 19, w: 12.5, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xf59e0b, barrelColor: 0x991b1b });
+
+      // Portas azuis duplas clássicas + muros quebrados com tijolos caídos no chão
+      addBox({ x: -24, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
+      addBox({ x: -20, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
+      addBrickMasonryWall({ x: -16, z: 22, length: 9.0, height: 2.8, alongX: true, wallMat: altWallMat, capMat: trimMat, broken: true });
+      addBrickMasonryWall({ x: 18, z: 6, length: 8.5, height: 2.6, alongX: false, wallMat, capMat: trimMat, broken: true });
+      addLooseBricksCluster({ centers: [[-16, 22], [18, 6], [-26, -6], [28, 28]], countPerCenter: 22, color: 0xb06c42, radius: 5.0, seed: 111 });
+
+      addRoundedCar({ x: -12, z: -2, bodyColor: 0xb71c1c, variant: 'pickup', rotateY: 0.35 });
+      addRoundedCar({ x: 16, z: 28, bodyColor: 0x1e40af, variant: 'sedan', rotateY: -0.45 });
+      addRoundedCar({ x: -34, z: 33, bodyColor: 0xd97706, variant: 'suv', rotateY: 1.25 });
+      addDumpster({ x: -10, z: 18, rotateY: 0.15, color: 0x365314 });
+      addDumpster({ x: 30, z: -29, rotateY: 1.5, color: 0x7c2d12 });
+      addDumpster({ x: -49, z: -6, rotateY: 0.0, color: 0x1e3a8a });
+
+      for (const [px, pz] of [[-48, -38], [48, -38], [-48, 38], [48, 38], [-24, 34], [24, -36]]) {
+        addDetailedTree({ x: px, z: pz, style: 'palm', scale: 1.08 });
+      }
+      addBox({ x: -38, y: 0, z: 2, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
+      addBox({ x: -30, y: 0, z: -6, w: 2.0, h: 1.6, d: 2.0, mat: crateMat, addCover: true });
+      addBox({ x: 38, y: 0, z: -5.0, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
+      addBox({ x: 38, y: 0, z: -1.4, w: 2.2, h: 2.4, d: 2.2, mat: crateMat, addCover: true });
+
+      addScatteredStones({ x: 6, z: 14, count: 8, radius: 6.0, mat: rockMat, seed: 101 });
+      addMapDog({ x: -9.5, z: 5.5, rotateY: 0.6, coatColor: 0xc27832, collarColor: 0x2563eb });
+      addMapDog({ x: 26.5, z: 24.5, rotateY: -2.2, coatColor: 0x78350f, collarColor: 0xdc2626 });
+      addAmbientParticles({ color: 0xfef3c7, size: 0.16, count: 75, fallSpeed: 0.85, windX: 1.8, windZ: 0.6 });
+
+      if (gameMode === 'training') {
+        addShootingTarget(-10, -30, 0);
+        addShootingTarget(0, -34, 0);
+        addShootingTarget(10, -30, 0);
+        addShootingTarget(-36, -34, 0.25);
+        addShootingTarget(36, -34, -0.25);
+      }
+    };
+
+    if (!FIRST_MAP_GLB_CONFIG.enabled || !FIRST_MAP_GLB_CONFIG.url) {
+      buildProceduralSandstoneFallback();
     }
-
-    // Galpão Fechado do Deserto (Depósito Sul-Oeste) com interior detalhado
-    addEnclosedWarehouse({ x: -37, z: 19, w: 12.5, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xf59e0b, barrelColor: 0x991b1b });
-
-    // Portas azuis duplas clássicas + muros quebrados com tijolos caídos no chão
-    addBox({ x: -24, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
-    addBox({ x: -20, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
-    addBrickMasonryWall({ x: -16, z: 22, length: 9.0, height: 2.8, alongX: true, wallMat: altWallMat, capMat: trimMat, broken: true });
-    addBrickMasonryWall({ x: 18, z: 6, length: 8.5, height: 2.6, alongX: false, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-16, 22], [18, 6], [-26, -6], [28, 28]], countPerCenter: 22, color: 0xb06c42, radius: 5.0, seed: 111 });
-
-    addRoundedCar({ x: -12, z: -2, bodyColor: 0xb71c1c, variant: 'pickup', rotateY: 0.35 });
-    addRoundedCar({ x: 16, z: 28, bodyColor: 0x1e40af, variant: 'sedan', rotateY: -0.45 });
-    addRoundedCar({ x: -34, z: 33, bodyColor: 0xd97706, variant: 'suv', rotateY: 1.25 });
-    addDumpster({ x: -10, z: 18, rotateY: 0.15, color: 0x365314 });
-    addDumpster({ x: 30, z: -29, rotateY: 1.5, color: 0x7c2d12 });
-    addDumpster({ x: -49, z: -6, rotateY: 0.0, color: 0x1e3a8a });
-
-    for (const [px, pz] of [[-48, -38], [48, -38], [-48, 38], [48, 38], [-24, 34], [24, -36]]) {
-      addDetailedTree({ x: px, z: pz, style: 'palm', scale: 1.08 });
-    }
-    addBox({ x: -38, y: 0, z: 2, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
-    addBox({ x: -30, y: 0, z: -6, w: 2.0, h: 1.6, d: 2.0, mat: crateMat, addCover: true });
-    addBox({ x: 38, y: 0, z: -5.0, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
-    addBox({ x: 38, y: 0, z: -1.4, w: 2.2, h: 2.4, d: 2.2, mat: crateMat, addCover: true });
-
-    addScatteredStones({ x: 6, z: 14, count: 8, radius: 6.0, mat: rockMat, seed: 101 });
-    addMapDog({ x: -9.5, z: 5.5, rotateY: 0.6, coatColor: 0xc27832, collarColor: 0x2563eb });
-    addMapDog({ x: 26.5, z: 24.5, rotateY: -2.2, coatColor: 0x78350f, collarColor: 0xdc2626 });
-    addAmbientParticles({ color: 0xfef3c7, size: 0.16, count: 75, fallSpeed: 0.85, windX: 1.8, windZ: 0.6 });
 
     bombSites.A.set(-36, 0, -4);
     bombSites.B.set(36, 0, -6);
@@ -2581,7 +4229,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     };
   }
 
-  if (gameMode === 'training' && mapId !== 'training_yard') {
+  if (gameMode === 'training' && mapId !== 'training_yard' && !isFirstMap) {
     addShootingTarget(-10, -30, 0);
     addShootingTarget(0, -34, 0);
     addShootingTarget(10, -30, 0);
@@ -2590,11 +4238,16 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   }
 
   if (gameMode === 'wingman') {
-    addBox({ x: 24, y: 0, z: 12, w: 2.2, h: 3.4, d: 10.0, mat: trimMat, walkable: false, tag: 'wingman_block' });
-    addBox({ x: 20, y: 0, z: -24, w: 12.0, h: 3.4, d: 2.2, mat: trimMat, walkable: false, tag: 'wingman_block' });
+    const wMat = trimMat || getStdMat(0x7a5630, 0.78);
+    addBox({ x: 24, y: 0, z: 12, w: 2.2, h: 3.4, d: 10.0, mat: wMat, walkable: false, tag: 'wingman_block' });
+    addBox({ x: 20, y: 0, z: -24, w: 12.0, h: 3.4, d: 2.2, mat: wMat, walkable: false, tag: 'wingman_block' });
   }
 
   function getGroundHeightAt(x, z, currentY = 0) {
+    if (glbTriGrid) {
+      return glbTriGrid.getGroundHeightAt(x, z, currentY);
+    }
+
     let bestY = evalHillHeight(x, z);
 
     for (let i = 0; i < ramps.length; i++) {
@@ -2660,6 +4313,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     ],
   };
 
+  const siteMarkers = { A: [], B: [] };
+  let postBuildBindings = null;
+
   const addSiteMarker = (id, x, z, radius, colorHex) => {
     const badgeTex = track(makeSiteBadgeTex(id, id === 'A' ? '#f59e0b' : '#38bdf8'));
     const y = getGroundHeightAt(x, z, 2) + 0.04;
@@ -2669,6 +4325,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     );
     decal.rotation.x = -Math.PI / 2;
     decal.position.set(x, y, z);
+    decal.userData.yOffset = 0.04;
     group.add(decal);
 
     const ring = new THREE.Mesh(
@@ -2677,8 +4334,120 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, y + 0.01, z);
+    ring.userData.yOffset = 0.05;
     group.add(ring);
+
+    if (siteMarkers[id]) {
+      siteMarkers[id].push(decal, ring);
+    }
   };
+
+  function getCeilingHeightAt(x, z, feetY = 0) {
+    if (glbTriGrid) {
+      return glbTriGrid.getCeilingHeightAt(x, z, feetY);
+    }
+    return Infinity;
+  }
+
+  // Carrega o modelo .glb exclusivamente para o primeiro mapa (Sandstone) mantendo fallback de emergência
+  if (isFirstMap) {
+    const unknownAliasNote = !isKnownSandstoneAlias
+      ? `Nome "${rawMapId}" não encontrado; `
+      : '';
+
+    const attachFirstMapGlb = (template) => {
+      if (isMapDisposed) return false;
+      if (!template) {
+        const reason = _firstMapGlbLastError || 'Falha ao carregar .glb';
+        buildProceduralSandstoneFallback?.();
+        attachColliderSpatialGrid(colliders, halfExtent);
+        postBuildBindings?.syncRuntimeMap?.();
+        setSandstoneDebugBanner(
+          'fallback',
+          `SANDSTONE (${mapId}): Fallback procedural (mapa antigo)`,
+          `${unknownAliasNote}Motivo: ${reason}`
+        );
+        console.warn(`[FirstMap GLB] Mapa ativo="${rawMapId}" (${mapId}) | Fallback ativo: ${reason}`);
+        return false;
+      }
+
+      const glbInstance = instantiateFirstMapGlb(template);
+      if (FIRST_MAP_GLB_CONFIG.replaceProceduralVisuals) {
+        proceduralWorldGroup.visible = false;
+        if (proceduralWorldGroup.parent === group) {
+          group.remove(proceduralWorldGroup);
+        }
+      }
+      group.add(glbInstance);
+      group.userData.firstMapGlbLoaded = true;
+      group.userData.firstMapGlbNode = glbInstance;
+
+      if (FIRST_MAP_GLB_CONFIG.syncGlbCollisions) {
+        syncGlbMapCollisions({
+          glbInstance,
+          colliders,
+          meshObstacles,
+          walkableSurfaces,
+          ramps,
+          spawnPoints,
+          bombSites,
+          waypoints,
+          siteMarkers,
+          halfExtent,
+          setGlbTriGrid: (grid) => {
+            glbTriGrid = grid;
+          },
+          setMapBounds: (bounds) => {
+            mapBounds = bounds;
+          },
+        });
+      }
+
+      if (gameMode === 'training') {
+        const tMid = spawnPoints.tr[0] || waypoints?.t_mid;
+        const aSite = bombSites.A;
+        if (aSite) addShootingTarget(aSite.x, aSite.z, 0);
+        if (bombSites.B) addShootingTarget(bombSites.B.x, bombSites.B.z, 0.35);
+        if (tMid) addShootingTarget((tMid.x + (aSite?.x || 0)) * 0.5, (tMid.z + (aSite?.z || 0)) * 0.5, -0.25);
+      }
+
+      postBuildBindings?.syncRuntimeMap?.();
+      group.userData.firstMapGlbReadyVersion = (group.userData.firstMapGlbReadyVersion || 0) + 1;
+
+      glbInstance.updateMatrixWorld(true);
+      const glbBox = new THREE.Box3().setFromObject(glbInstance);
+      const glbSize = glbBox.getSize(new THREE.Vector3());
+      console.log(
+        `[FirstMap GLB] .glb carregado! Mapa ativo="${rawMapId}" (${mapId}) | Box3 size=(${glbSize.x.toFixed(2)}, ${glbSize.y.toFixed(2)}, ${glbSize.z.toFixed(2)}) | min=(${glbBox.min.x.toFixed(2)}, ${glbBox.min.y.toFixed(2)}, ${glbBox.min.z.toFixed(2)}) | max=(${glbBox.max.x.toFixed(2)}, ${glbBox.max.y.toFixed(2)}, ${glbBox.max.z.toFixed(2)})`
+      );
+      setSandstoneDebugBanner(
+        'loaded',
+        `SANDSTONE (${mapId}): .glb carregado!`,
+        `${unknownAliasNote}Box3: ${glbSize.x.toFixed(1)} × ${glbSize.y.toFixed(1)} × ${glbSize.z.toFixed(1)} m`
+      );
+      return true;
+    };
+
+    if (hasCachedGlbFirstMap) {
+      attachFirstMapGlb(_firstMapGlbTemplateCache);
+    } else if (!FIRST_MAP_GLB_CONFIG.enabled || !FIRST_MAP_GLB_CONFIG.url) {
+      const reason = !FIRST_MAP_GLB_CONFIG.enabled
+        ? 'Carregamento .glb desativado na configuração'
+        : 'URL do .glb vazia';
+      setSandstoneDebugBanner(
+        'fallback',
+        `SANDSTONE (${mapId}): Fallback procedural (mapa antigo)`,
+        `${unknownAliasNote}Motivo: ${reason}`
+      );
+      console.warn(`[FirstMap GLB] Mapa ativo="${rawMapId}" (${mapId}) | Fallback: ${reason}`);
+    } else {
+      loadFirstMapGlbTemplate().then((template) => {
+        attachFirstMapGlb(template);
+      });
+    }
+  } else {
+    removeSandstoneDebugBanner();
+  }
 
   if (gameMode === 'defuse') {
     addSiteMarker('A', bombSites.A.x, bombSites.A.z, 6.0, 0xf59e0b);
@@ -2689,6 +4458,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   function updateAmbient(dt) {
     if (!dt || dt <= 0) return;
+    if (isFirstMap && !proceduralWorldGroup.visible) return;
     const step = Math.min(dt, 0.05);
     for (let i = 0; i < animatedDogs.length; i++) {
       const d = animatedDogs[i];
@@ -2715,6 +4485,11 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     }
   }
 
+  // Garante grade espacial de colisores para todos os 7 mapas (sem alterar visuais)
+  if (!colliders._gridQuery) {
+    attachColliderSpatialGrid(colliders, halfExtent);
+  }
+
   return {
     group,
     mapId,
@@ -2728,13 +4503,29 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     targets,
     getGroundHeightAt,
     getGroundHeight: getGroundHeightAt,
+    getGroundLayersAt: (x, z) => (glbTriGrid ? glbTriGrid.getGroundLayersAt(x, z) : null),
+    getCeilingHeightAt,
+    getMapBounds: () => mapBounds,
+    resolveActorCollision: (pos, radius, feetY, height = 1.65, stepAllow = GLB_STEP_ALLOW, prevPos = null) =>
+      (glbTriGrid ? glbTriGrid.resolveActorCollision(pos, radius, feetY, height, stepAllow, prevPos) : pos),
+    isActorBlockedAt: (x, feetY, z, radius = 0.32, height = 1.62, stepAllow = GLB_STEP_ALLOW) =>
+      (glbTriGrid ? glbTriGrid.isActorBlockedAt(x, feetY, z, radius, height, stepAllow) : false),
+    raycastTriGrid: (origin, dir, maxDist = 160) =>
+      (glbTriGrid ? glbTriGrid.raycastTriGrid(origin, dir, maxDist) : null),
+    hasGlbTriGrid: () => !!glbTriGrid,
     spawnPoints,
     bombSites,
     waypoints,
     customZoneName,
     atmosphere,
     updateAmbient,
+    setPostBuildBindings(bindings) {
+      postBuildBindings = bindings;
+    },
     dispose() {
+      isMapDisposed = true;
+      postBuildBindings = null;
+      if (isFirstMap) removeSandstoneDebugBanner();
       for (const d of disposables) {
         if (d && typeof d.dispose === 'function') d.dispose();
       }
@@ -2779,7 +4570,8 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
   const sun = new THREE.DirectionalLight(atmosphere.sunColor, atmosphere.sunIntensity);
   sun.position.set(44, 82, -36);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const shadowRes = csMap.group.userData?.firstMapGlbLoaded ? 1024 : 2048;
+  sun.shadow.mapSize.set(shadowRes, shadowRes);
   sun.shadow.camera.near = 8;
   sun.shadow.camera.far = 230;
   sun.shadow.camera.left = -70;
@@ -2836,18 +4628,29 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     }
   }
 
-  const navMesh = buildMapNavMesh({
-    colliders,
-    spawns,
-    sites,
-    waypoints,
-    halfExtent,
-    getGroundHeight: getGroundHeightAt,
-  });
+  const buildNavArgs = () => {
+    const useGlbTri = csMap.hasGlbTriGrid?.();
+    return {
+      colliders,
+      spawns,
+      sites,
+      waypoints,
+      halfExtent,
+      getGroundHeight: getGroundHeightAt,
+      cellSize: useGlbTri ? 1.25 : undefined,
+      getGroundLayersAt: useGlbTri ? csMap.getGroundLayersAt : undefined,
+      isBlockedFn: useGlbTri
+        ? (x, y, z, r) => csMap.isActorBlockedAt(x, y, z, r, 1.62, GLB_STEP_ALLOW)
+        : undefined,
+    };
+  };
 
-  return {
+  const navMesh = buildMapNavMesh(buildNavArgs());
+
+  const mapObj = {
     id: mapId,
     mapKey: resolvedKey,
+    isGlbMap: !!group.userData?.firstMapGlbLoaded,
     group,
     colliders,
     meshObstacles,
@@ -2867,8 +4670,15 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     atmosphere,
     lighting: atmosphere,
     halfExtent,
+    mapBounds: csMap.getMapBounds?.() || null,
     getGroundHeightAt,
     getGroundHeight: getGroundHeightAt,
+    getGroundLayersAt: csMap.getGroundLayersAt,
+    getCeilingHeightAt: csMap.getCeilingHeightAt,
+    resolveActorCollision: csMap.resolveActorCollision,
+    isActorBlockedAt: csMap.isActorBlockedAt,
+    raycastTriGrid: csMap.raycastTriGrid,
+    hasGlbTriGrid: csMap.hasGlbTriGrid,
     updateAmbient,
     getZoneName(x, z) {
       if (customZoneName) return customZoneName(x, z);
@@ -2880,10 +4690,37 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     },
     dispose() {
       scene.remove(group);
-      navMesh?.dispose();
+      mapObj.navMesh?.dispose();
       csMap.dispose();
     },
   };
+
+  csMap.setPostBuildBindings?.({
+    syncRuntimeMap() {
+      mapObj.isGlbMap = !!group.userData?.firstMapGlbLoaded;
+      mapObj.mapBounds = csMap.getMapBounds?.() || null;
+      spawns.T.length = 0;
+      for (let i = 0; i < spawnPoints.tr.length; i++) {
+        const v = spawnPoints.tr[i];
+        spawns.T.push({ x: v.x, z: v.z });
+      }
+      spawns.CT.length = 0;
+      for (let i = 0; i < spawnPoints.ct.length; i++) {
+        const v = spawnPoints.ct[i];
+        spawns.CT.push({ x: v.x, z: v.z });
+      }
+      sites.A.x = bombSites.A.x;
+      sites.A.z = bombSites.A.z;
+      sites.B.x = bombSites.B.x;
+      sites.B.z = bombSites.B.z;
+
+      const nextNav = buildMapNavMesh(buildNavArgs());
+      mapObj.navMesh?.dispose?.();
+      mapObj.navMesh = nextNav;
+    },
+  });
+
+  return mapObj;
 }
 
 // =========================================================================

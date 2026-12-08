@@ -137,7 +137,7 @@ const GAME_MODES_META = [
   { id: 'tdm',          name: 'MATA-MATA',      sub: 'Respawn rápido • Primeiro a 30 abates' },
   { id: 'armsrace',     name: 'CORRIDA ARMADA', sub: 'Avance a cada 2 abates até a Faca Dourada' },
   { id: 'sniper',       name: 'SNIPER',         sub: 'Apenas AWM + Faca • Duelo de precisão' },
-  { id: 'wingman',      name: 'ALIADOS 2v2',    sub: '2v2 Tático focado no Bomb Site A' },
+  { id: 'wingman',      name: 'ALIADOS',        sub: 'Tático focado no Bomb Site A (5v5 a 15v15)' },
   { id: 'pistols',      name: 'MODO PISTOLA',   sub: 'Apenas Pistolas & Facas • Respawn rápido' },
   { id: 'training',     name: 'TREINAMENTO',    sub: 'Alvos de precisão, bots e compra livre' },
 ];
@@ -156,15 +156,7 @@ const AVATARS = ['⚡', '🦅', '💀', '🎯', '🔥', '👑'];
 const KNIFE_IDS = [
   'karambit',
   'butterfly',
-  'm9',
   'm9_bayonet',
-  'tactical_knife',
-  'flip_knife',
-  'gut_knife',
-  'huntsman',
-  'falchion',
-  'shadow_daggers',
-  'bowie',
 ];
 
 function getSkinFxIcon(s) {
@@ -996,8 +988,8 @@ export class LobbyUIController {
       this.el.homeSummary.textContent = `${mode.name} • ${map.name}`;
     }
     if (this.el.homeSideChip) {
-      const sizeStr = this.save.matchPrefs.gameMode === 'wingman' ? '2v2' : `${this.save.matchPrefs.teamSize}v${this.save.matchPrefs.teamSize}`;
-      this.el.homeSideChip.textContent = `${sideLabel} • ${sizeStr}`;
+      const ts = [5, 7, 10, 15].includes(Number(this.save.matchPrefs.teamSize)) ? Number(this.save.matchPrefs.teamSize) : 5;
+      this.el.homeSideChip.textContent = `${sideLabel} • ${ts}v${ts}`;
     }
   }
 
@@ -1051,6 +1043,7 @@ export class LobbyUIController {
     }
 
     const p = this.save.matchPrefs;
+    const ts = [5, 7, 10, 15].includes(Number(p.teamSize)) ? Number(p.teamSize) : 5;
     optsWrap.innerHTML = `
       <div class="opt-group">
         <span>PERSONAGEM:</span>
@@ -1059,10 +1052,10 @@ export class LobbyUIController {
       </div>
       <div class="opt-group">
         <span>EQUIPE:</span>
-        <button class="opt-chip ${p.teamSize === 3 ? 'active' : ''}" data-act="size" data-val="3">3v3</button>
-        <button class="opt-chip ${p.teamSize === 5 ? 'active' : ''}" data-act="size" data-val="5">5v5</button>
-        <button class="opt-chip ${p.teamSize === 7 ? 'active' : ''}" data-act="size" data-val="7">7v7</button>
-        <button class="opt-chip ${p.teamSize === 10 ? 'active' : ''}" data-act="size" data-val="10">10v10</button>
+        <button class="opt-chip ${ts === 5 ? 'active' : ''}" data-act="size" data-val="5">5v5</button>
+        <button class="opt-chip ${ts === 7 ? 'active' : ''}" data-act="size" data-val="7">7v7</button>
+        <button class="opt-chip ${ts === 10 ? 'active' : ''}" data-act="size" data-val="10">10v10</button>
+        <button class="opt-chip ${ts === 15 ? 'active' : ''}" data-act="size" data-val="15">15v15</button>
       </div>
       <div class="opt-group">
         <span>IA:</span>
@@ -1112,8 +1105,7 @@ export class LobbyUIController {
 
     const lobbyChoices = [
       'm4a1', 'akr', 'm16', 'awm', 'mp7', 'p90', 'sm1014', 'deagle', 'usp', 'g22',
-      'karambit', 'butterfly', 'm9_bayonet', 'tactical_knife', 'flip_knife', 'gut_knife',
-      'huntsman', 'falchion', 'shadow_daggers', 'bowie',
+      'karambit', 'butterfly', 'm9_bayonet',
     ];
     bar.innerHTML = `<span class="ilwb-lbl">ARMA NO LOBBY (${side}):</span>`;
     for (const wId of lobbyChoices) {
