@@ -91,25 +91,38 @@ export class BotManager {
     const tCount = playerTeam === 'T' ? effectiveSize - 1 : effectiveSize;
     const ctCount = playerTeam === 'CT' ? effectiveSize - 1 : effectiveSize;
 
-    const ctPool = AGENT_SKINS.filter((a) => a.side === 'CT');
-    const trPool = AGENT_SKINS.filter((a) => a.side === 'TR');
+    const shuffle = (arr) => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+
+    const ctPool = shuffle(AGENT_SKINS.filter((a) => a.side === 'CT' && (!ctAgentSkin || a.id !== ctAgentSkin.id)));
+    const trPool = shuffle(AGENT_SKINS.filter((a) => a.side === 'TR' && (!trAgentSkin || a.id !== trAgentSkin.id)));
+    const fullCtFallback = shuffle(AGENT_SKINS.filter((a) => a.side === 'CT'));
+    const fullTrFallback = shuffle(AGENT_SKINS.filter((a) => a.side === 'TR'));
+    const glovePool = shuffle(GLOVE_SKINS);
+    const botSeedOffset = Math.floor(Math.random() * 100);
 
     const createRoster = (team, count, names) => {
       const spawns = this.map.spawns[team];
+      const primaryPool = team === 'CT' ? (ctPool.length ? ctPool : fullCtFallback) : (trPool.length ? trPool : fullTrFallback);
       for (let i = 0; i < count; i++) {
         const sp = spawns[(i + (team === playerTeam ? 1 : 0)) % spawns.length];
         const prev = carryOverBots.find((c) => c.id === `${team}_${i}`);
         const ladderIdx = prev ? (prev.ladderIdx || 0) : 0;
         const weaponId = this._pickBotWeapon(team, roundNumber, gameMode, ladderIdx);
-        const skinId = 1 + ((i * 7 + (team === 'CT' ? 2 : 9)) % SKINS_CATALOG_40.length);
-        const agent = team === 'CT'
-          ? (team === playerTeam && ctAgentSkin ? ctAgentSkin : ctPool[i % ctPool.length])
-          : (team === playerTeam && trAgentSkin ? trAgentSkin : trPool[i % trPool.length]);
-        const gloveSkin = GLOVE_SKINS[i % GLOVE_SKINS.length];
+        // Varied random skins across bots (including teammates!) rather than copying player loadout
+        const skinId = 1 + ((Math.floor(Math.random() * SKINS_CATALOG_40.length) + i * 5 + botSeedOffset) % SKINS_CATALOG_40.length);
+        const agent = primaryPool[i % primaryPool.length];
+        const gloveSkin = glovePool[(i + (team === 'CT' ? 1 : 3)) % glovePool.length];
 
         const bot = this._createBotEntity({
           id: `${team}_${i}`,
-          name: `${names[i % names.length]} [BOT]`,
+          name: `${names[(i + (team === 'CT' ? 1 : 2)) % names.length]} [BOT]`,
           team,
           slotIndex: i,
           spawnX: sp.x,
@@ -618,6 +631,11 @@ export class BotManager {
     const justDetectedPlayer = isPlayerThreat && !bot.wasPlayerDetected;
     if (isPlayerThreat) bot.wasPlayerDetected = true;
 
+    // Designated C4 defusers rush directly instead of hiding in long cover cycles
+    if (bot._isPrimaryDefuser) {
+      return false;
+    }
+
     // Shotgun rushers & knife bots close distance aggressively instead of camping cover unless wounded
     if ((weapon.slot === 3 || (weapon.id === 'sm1014' && targetDist < 10.5)) && bot.hp >= 50) {
       return false;
@@ -1024,6 +1042,7 @@ export class BotManager {
     let chosenDirX = dirX;
     let chosenDirZ = dirZ;
 
+    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     for (let i = 0; i < angles.length; i++) {
       const ang = angles[i];
       const cosA = Math.cos(ang);
@@ -1032,7 +1051,9 @@ export class BotManager {
       const az = dirX * sinA + dirZ * cosA;
 
       _tmpV1.set(prevX + ax * step, prevY, prevZ + az * step);
-      resolveHorizontalCollision(_tmpV1, 0.42, this.map.colliders, prevY, 1.65);
+      const probeY = getY(_tmpV1.x, _tmpV1.z, prevY);
+      const stepFeetY = (probeY > prevY && probeY - prevY <= 0.65) ? probeY : prevY;
+      resolveHorizontalCollision(_tmpV1, 0.42, this.map.colliders, stepFeetY, 1.65);
 
       const moved = Math.hypot(_tmpV1.x - prevX, _tmpV1.z - prevZ);
       const progress = (_tmpV1.x - prevX) * dirX + (_tmpV1.z - prevZ) * dirZ;
@@ -1055,7 +1076,6 @@ export class BotManager {
     const totalMoved = Math.hypot(bestX - prevX, bestZ - prevZ);
     bot.pos.x = clampToMap(bestX, this.map.halfExtent);
     bot.pos.z = clampToMap(bestZ, this.map.halfExtent);
-    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     bot.pos.y = getY(bot.pos.x, bot.pos.z, prevY);
 
     if (totalMoved < step * 0.32) {
@@ -1178,8 +1198,24 @@ export class BotManager {
     if (roundPhase === 'BUY' || roundPhase === 'ROUND_END' || roundPhase === 'MATCH_END') return;
 
     const c4Planted = this.combat.c4;
+    const isDefuseMode = gameMode === 'defuse' || gameMode === 'wingman';
     const isRespawnMode = gameMode === 'tdm' || gameMode === 'armsrace' || gameMode === 'sniper' || gameMode === 'pistols' || gameMode === 'training';
     const nowSec = performance.now() * 0.001;
+
+    // Identify primary CT defuser (closest alive CT bot) & detect bomb-plant alert transitions
+    let primaryDefuserId = null;
+    if (isDefuseMode && c4Planted) {
+      let bestCtDist = Infinity;
+      for (let i = 0; i < this.bots.length; i++) {
+        const b = this.bots[i];
+        if (!b.alive || b.team !== 'CT') continue;
+        const d = Math.hypot(b.pos.x - c4Planted.pos.x, b.pos.z - c4Planted.pos.z);
+        if (d < bestCtDist) {
+          bestCtDist = d;
+          primaryDefuserId = b.id;
+        }
+      }
+    }
 
     for (let bi = 0; bi < this.bots.length; bi++) {
       const bot = this.bots[bi];
@@ -1202,6 +1238,21 @@ export class BotManager {
       if (bot.flashTimer > 0) {
         bot.flashTimer -= dt;
         continue;
+      }
+
+      // When C4 is planted in Defuse, wake BOTH teams immediately out of stale opposite-site routes or cover holds!
+      bot._isPrimaryDefuser = !!(isDefuseMode && c4Planted && bot.team === 'CT' && bot.id === primaryDefuserId);
+      if (isDefuseMode && c4Planted && !bot._c4Alerted) {
+        bot._c4Alerted = true;
+        bot.aiState = 'ADVANCE';
+        bot.coverSpot = null;
+        bot.peekSpot = null;
+        bot.navGoalKey = '';
+        bot.navRepathTimer = 0;
+        bot.defuseProgress = 0;
+      } else if (!c4Planted) {
+        bot._c4Alerted = false;
+        bot.defuseProgress = 0;
       }
 
       const tune = DIFFICULTY_TUNING[bot.difficulty] || DIFFICULTY_TUNING.normal;
@@ -1235,15 +1286,35 @@ export class BotManager {
         bot.threatPos = new THREE.Vector3(targetInfo.x, targetInfo.chestY, targetInfo.z);
       }
 
+      // Urgent C4 Defusal commitment for primary CT defuser at bomb site
+      if (bot._isPrimaryDefuser && c4Planted) {
+        const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+        const urgentTime = c4Planted.timer < 12.5;
+        if (distToBomb < 2.85 && (!target || urgentTime || targetDist > 7.5)) {
+          bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
+          bot.defuseProgress += dt;
+          bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+          if (bot.defuseProgress >= 6.5) {
+            onBotDefuseC4(bot);
+          }
+          continue;
+        }
+        if (distToBomb >= 2.85) {
+          bot.defuseProgress = Math.max(0, bot.defuseProgress - dt * 0.5);
+        }
+      }
+
       // Auto-reload & sprint for cover if clip empty
       if (weapon.slot !== 3 && bot.ammoClip <= 0 && bot.reloadTimer <= 0) {
         bot.reloadTimer = Math.max(1.35, weapon.reloadTime || 2.1);
-        const sp = this._findBestCoverSpot(bot, bot.threatPos);
-        if (sp) {
-          bot.coverSpot = sp;
-          bot.peekSpot = null;
-          bot.aiState = 'TAKE_COVER';
-          bot.coverHoldTimer = bot.reloadTimer + 0.15;
+        if (!bot._isPrimaryDefuser) {
+          const sp = this._findBestCoverSpot(bot, bot.threatPos);
+          if (sp) {
+            bot.coverSpot = sp;
+            bot.peekSpot = null;
+            bot.aiState = 'TAKE_COVER';
+            bot.coverHoldTimer = bot.reloadTimer + 0.15;
+          }
         }
       }
 
@@ -1429,33 +1500,94 @@ export class BotManager {
       }
 
       // ---------------------------------------------------------------------
-      // STATE 5: OBJECTIVE, WIDE SPREAD WAYPOINT NAVIGATION & COVER HOPPING
+      // STATE 5: OBJECTIVE, SMART C4 PLANT/DEFUSE/GUARD & COVER HOPPING
       // ---------------------------------------------------------------------
       let dest = null;
-      if (gameMode === 'defuse' || gameMode === 'wingman') {
+      if (isDefuseMode) {
         if (bot.team === 'CT' && c4Planted) {
-          dest = c4Planted.pos;
-          const distToBomb = Math.hypot(bot.pos.x - dest.x, bot.pos.z - dest.z);
-          if (distToBomb < 2.6) {
-            bot.defuseProgress += dt;
-            bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
-            if (bot.defuseProgress >= 7.5) {
-              onBotDefuseC4(bot);
+          const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+          if (bot._isPrimaryDefuser) {
+            dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
+            if (distToBomb < 2.85) {
+              bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
+              bot.defuseProgress += dt;
+              bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+              if (bot.defuseProgress >= 6.5) {
+                onBotDefuseC4(bot);
+              }
+              continue;
             }
-            continue;
+          } else {
+            // Escort CT bots sweep around the bombsite to cover the defuser and clear defenders
+            const escortAng = ((bot.slotIndex * 1.45) + 0.6) % (Math.PI * 2);
+            const guardPos = {
+              x: clampToMap(c4Planted.pos.x + Math.cos(escortAng) * 6.5, this.map.halfExtent),
+              z: clampToMap(c4Planted.pos.z + Math.sin(escortAng) * 6.5, this.map.halfExtent),
+            };
+            if (distToBomb > 9.5) {
+              dest = guardPos;
+            } else {
+              const escortCover = this._findBestCoverSpot(bot, null, c4Planted.pos);
+              if (escortCover && Math.hypot(escortCover.x - c4Planted.pos.x, escortCover.z - c4Planted.pos.z) < 11.5) {
+                dest = escortCover;
+              } else {
+                dest = guardPos;
+              }
+            }
+          }
+        } else if (bot.team === 'T' && c4Planted) {
+          // TR team immediately defends planted C4 from cover positions around the bomb!
+          const distToBomb = Math.hypot(bot.pos.x - c4Planted.pos.x, bot.pos.z - c4Planted.pos.z);
+          // Check if any enemy CT is close to C4 trying to defuse -> intercept directly!
+          let defusingCt = null;
+          if (playerState.alive && playerState.team === 'CT' && Math.hypot(playerState.pos.x - c4Planted.pos.x, playerState.pos.z - c4Planted.pos.z) < 9.0) {
+            defusingCt = playerState.pos;
+          } else {
+            for (const ct of this.bots) {
+              if (!ct.alive || ct.team !== 'CT') continue;
+              if (Math.hypot(ct.pos.x - c4Planted.pos.x, ct.pos.z - c4Planted.pos.z) < 9.0) {
+                defusingCt = ct.pos;
+                break;
+              }
+            }
+          }
+          if (defusingCt) {
+            dest = { x: c4Planted.pos.x, z: c4Planted.pos.z };
+          } else if (distToBomb > 11.5) {
+            const ang = (bot.slotIndex * 1.35) % (Math.PI * 2);
+            dest = {
+              x: clampToMap(c4Planted.pos.x + Math.cos(ang) * 6.8, this.map.halfExtent),
+              z: clampToMap(c4Planted.pos.z + Math.sin(ang) * 6.8, this.map.halfExtent),
+            };
+          } else {
+            const defCover = this._findBestCoverSpot(bot, { x: 0, z: -36 }, c4Planted.pos);
+            if (defCover && Math.hypot(defCover.x - c4Planted.pos.x, defCover.z - c4Planted.pos.z) < 11.0) {
+              bot.coverSpot = defCover;
+              bot.aiState = 'TAKE_COVER';
+              bot.coverHoldTimer = 1.6;
+              bot.threatPos = new THREE.Vector3(c4Planted.pos.x, c4Planted.pos.y + 1.2, c4Planted.pos.z);
+              bot.lastThreatTime = nowSec;
+              continue;
+            } else {
+              // Hold angle watching bomb from ~5.5m away
+              bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z)) + Math.sin(bot.scanPhase) * 0.45;
+              bot.poseCombat?.({ walkPhase: 0, crouching: false, aiming: true, recoil: 0 });
+              continue;
+            }
           }
         } else if (bot.team === 'T' && bot.hasC4 && !c4Planted) {
           const site = this.map.sites[bot.assignedSite];
           const distToSite = Math.hypot(bot.pos.x - site.x, bot.pos.z - site.z);
-          if (distToSite < site.radius * 0.75) {
+          if (distToSite < site.radius * 0.82) {
             bot.plantProgress += dt;
             bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
-            if (bot.plantProgress >= 3.5) {
+            if (bot.plantProgress >= 3.2) {
               bot.hasC4 = false;
               onBotPlantC4(bot, site, bot.pos);
             }
             continue;
           }
+          dest = { x: site.x, z: site.z };
         }
       }
 
@@ -1483,22 +1615,7 @@ export class BotManager {
               const nextSite = Math.random() < 0.5 ? 'A' : 'B';
               bot.route = this._buildRoute(bot.team, nextSite, bot.slotIndex, gameMode, bot.role);
               bot.routeIdx = 0;
-            } else if (c4Planted) {
-              // Fan around planted C4 using available cover spots instead of crowding on top of bomb
-              const c4Cover = this._findBestCoverSpot(bot, null, c4Planted.pos);
-              if (c4Cover && Math.hypot(c4Cover.x - c4Planted.pos.x, c4Cover.z - c4Planted.pos.z) < 18) {
-                bot.coverSpot = c4Cover;
-                bot.aiState = 'TAKE_COVER';
-                bot.coverHoldTimer = 1.4;
-              } else {
-                const ang = (bot.slotIndex * 1.25) % (Math.PI * 2);
-                dest = {
-                  x: clampToMap(c4Planted.pos.x + Math.cos(ang) * 7.5, this.map.halfExtent),
-                  z: clampToMap(c4Planted.pos.z + Math.sin(ang) * 7.5, this.map.halfExtent),
-                };
-              }
             } else if (bot.team === 'CT' && bot.role === 'anchor') {
-              // CT anchor takes a strategic defensive cover angle near their site
               const site = this.map.sites[bot.assignedSite];
               const anchorCover = this._findBestCoverSpot(bot, { x: 0, z: 40 }, site);
               if (anchorCover) {
@@ -1511,8 +1628,8 @@ export class BotManager {
         }
       }
 
-      // Opportunistic cover-to-cover bounding when moving through contested zones or with active threat awareness
-      if (dest && bot.coverScanCooldown <= 0 && (nowSec - bot.lastThreatTime < 9.0 || Math.abs(bot.pos.z) < 34)) {
+      // Opportunistic cover-to-cover bounding when moving through contested zones (skip if primary CT defuser racing the timer)
+      if (dest && !bot._isPrimaryDefuser && bot.coverScanCooldown <= 0 && (nowSec - bot.lastThreatTime < 9.0 || Math.abs(bot.pos.z) < 34)) {
         bot.coverScanCooldown = 3.2 + Math.random() * 1.8;
         if (Math.random() < tune.coverChance * 0.42) {
           const hop = this._findBestCoverSpot(bot, bot.threatPos, dest);
@@ -1533,12 +1650,12 @@ export class BotManager {
       if (dest) {
         const dist = Math.hypot(dest.x - bot.pos.x, dest.z - bot.pos.z);
         if (dist > 0.75) {
-          const speed = weapon.moveSpeed * 0.85 * tune.speedMult;
+          const speedMultUrgency = bot._isPrimaryDefuser ? 0.98 : 0.85;
+          const speed = weapon.moveSpeed * speedMultUrgency * tune.speedMult;
           const lookTarget = (bot.threatPos && nowSec - bot.lastThreatTime < 4.0) ? bot.threatPos : null;
-          const avoidThreat = (bot.threatPos && nowSec - bot.lastThreatTime < 7.0 && bot.role === 'flank') ? bot.threatPos : null;
+          const avoidThreat = (bot.threatPos && nowSec - bot.lastThreatTime < 7.0 && bot.role === 'flank' && !bot._isPrimaryDefuser) ? bot.threatPos : null;
           this._moveAlongNavMesh(bot, dest, speed, dt, playerState, lookTarget, avoidThreat);
           if (!lookTarget) {
-            // Subtle angle-clearing glance while advancing
             bot.targetYaw += Math.sin(bot.scanPhase) * 0.16;
           }
           bot.walkPhase += dt * 10;

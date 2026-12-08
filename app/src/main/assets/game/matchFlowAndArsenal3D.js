@@ -901,6 +901,7 @@ export class KnifeEquipAnimator {
     this.trickType = 'aerial_toss_catch';
     this.knifeRig = null;
     this.rightHandNode = null;
+    this.hasFx = false;
     this._handBasePos = new THREE.Vector3();
     this._handBaseRot = new THREE.Euler();
     this._fxGroup = null;
@@ -986,9 +987,10 @@ export class KnifeEquipAnimator {
     }
   }
 
-  triggerEquip(knifeRig, rightHandNode = null) {
+  triggerEquip(knifeRig, rightHandNode = null, hasSkin = false) {
     this.knifeRig = knifeRig;
     this.rightHandNode = rightHandNode;
+    this.hasFx = !!hasSkin;
     if (rightHandNode) {
       this._handBasePos.copy(rightHandNode.position);
       this._handBaseRot.copy(rightHandNode.rotation);
@@ -1008,17 +1010,21 @@ export class KnifeEquipAnimator {
       this.duration = 1.25 + Math.random() * 0.50; // 1.25s - 1.75s
     }
 
-    this._ensureFx(knifeRig);
-    if (this._fxGroup) {
-      this._fxGroup.visible = true;
-      const posAttr = this._fxSparks?.geometry?.attributes?.position;
-      if (posAttr) {
-        for (let i = 0; i < posAttr.count; i++) {
-          const a = (i / posAttr.count) * Math.PI * 2;
-          posAttr.setXYZ(i, Math.cos(a) * 0.03, 0.0, 0.06 + Math.sin(a) * 0.03);
+    if (this.hasFx) {
+      this._ensureFx(knifeRig);
+      if (this._fxGroup) {
+        this._fxGroup.visible = true;
+        const posAttr = this._fxSparks?.geometry?.attributes?.position;
+        if (posAttr) {
+          for (let i = 0; i < posAttr.count; i++) {
+            const a = (i / posAttr.count) * Math.PI * 2;
+            posAttr.setXYZ(i, Math.cos(a) * 0.03, 0.0, 0.06 + Math.sin(a) * 0.03);
+          }
+          posAttr.needsUpdate = true;
         }
-        posAttr.needsUpdate = true;
       }
+    } else {
+      this._resetFx();
     }
     this.active = true;
     this.elapsed = 0;
@@ -1120,8 +1126,8 @@ export class KnifeEquipAnimator {
       }
     }
 
-    // Update special glowing kinetic arc + spark particles
-    if (this._fxGroup) {
+    // Update special glowing kinetic arc + spark particles (skinned knives only)
+    if (this.hasFx && this._fxGroup) {
       const fxAlpha = Math.sin(t * Math.PI);
       this._fxGroup.visible = fxAlpha > 0.03;
       if (this._fxRing) {

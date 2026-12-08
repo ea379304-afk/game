@@ -47,6 +47,7 @@ import {
   claimAllElitePassRewards,
   claimElitePassMission,
   isEliteRewardTrackUnlocked,
+  isElitePassGoldName,
   RENAME_COOLDOWN_MS,
 } from './storage.js';
 import {
@@ -959,7 +960,10 @@ export class LobbyUIController {
       this.el.topRankBadge.innerHTML = buildRankShieldSvg(rank, 32) + (hasPendingReward ? '<span class="rank-claim-dot"></span>' : '');
       this.el.topRankBadge.style.borderColor = rank.color;
     }
-    if (this.el.topName) this.el.topName.textContent = this.save.playerName;
+    if (this.el.topName) {
+      this.el.topName.textContent = this.save.playerName;
+      this.el.topName.classList.toggle('gold-pass-name', isElitePassGoldName(this.save));
+    }
     if (this.el.topLevel) this.el.topLevel.textContent = `Nv.${level} • ${rank.title}`;
     if (this.el.topXpFill) {
       const prevMin = rank.minXp;
@@ -972,11 +976,12 @@ export class LobbyUIController {
 
     const epInfo = getElitePassTierInfo(this.save);
     const ep = ensureElitePassState(this.save);
+    const claimedMissions = ep.claimedMissions || [];
     const hasPassNotify = ELITE_PASS_TIERS.some(
       (t) =>
         epInfo.tier >= t.tier &&
         (!ep.claimedFree.includes(t.tier) || (isEliteRewardTrackUnlocked(ep, t.tier, 'paid') && !ep.claimedPaid.includes(t.tier)))
-    ) || ELITE_PASS_MISSIONS.some((m) => (ep.missions?.[m.stat] || 0) >= m.target);
+    ) || ELITE_PASS_MISSIONS.some((m) => !claimedMissions.includes(m.id) && (ep.missions?.[m.stat] || 0) >= m.target);
     document.getElementById('sb-pass-dot')?.classList.toggle('hidden', !hasPassNotify);
 
     const muteBtn = document.getElementById('btn-lobby-mute');
@@ -2497,7 +2502,10 @@ export class LobbyUIController {
     const kd = this.save.deaths > 0 ? (this.save.kills / this.save.deaths).toFixed(2) : this.save.kills.toFixed(2);
 
     const nameInp = document.getElementById('profile-name-input');
-    if (nameInp) nameInp.value = this.save.playerName;
+    if (nameInp) {
+      nameInp.value = this.save.playerName;
+      nameInp.classList.toggle('gold-pass-name', isElitePassGoldName(this.save));
+    }
 
     const statsEl = document.getElementById('profile-stats-grid');
     if (statsEl) {
@@ -2697,7 +2705,10 @@ export class LobbyUIController {
       }
     }
 
-    const readyMissionsCount = ELITE_PASS_MISSIONS.filter((m) => Number(ep.missions?.[m.stat] || 0) >= m.target).length;
+    const claimedMissionIds = ep.claimedMissions || [];
+    const readyMissionsCount = ELITE_PASS_MISSIONS.filter(
+      (m) => !claimedMissionIds.includes(m.id) && Number(ep.missions?.[m.stat] || 0) >= m.target
+    ).length;
     missionsDot?.classList.toggle('hidden', readyMissionsCount === 0);
     if (missionsBtn) {
       const lbl = missionsBtn.querySelector('span:first-child');
@@ -2740,7 +2751,7 @@ export class LobbyUIController {
             btnLabel = 'RESGATAR';
             btnClass = 'claimable';
           } else if (!passOk) {
-            btnLabel = tObj.tier <= ELITE_PASS_CONFIG.halfTier ? '500 GOLD' : '1.600 GOLD';
+            btnLabel = `NÍVEL ${tObj.tier}`;
           } else {
             btnLabel = `NÍVEL ${tObj.tier}`;
           }
@@ -2816,12 +2827,16 @@ export class LobbyUIController {
     const missionsRow = document.getElementById('ep-missions-row');
     if (missionsRow) {
       missionsRow.innerHTML = '';
+      const claimedIds = ep.claimedMissions || [];
       ELITE_PASS_MISSIONS.forEach((m) => {
         const cur = Number(ep.missions?.[m.stat] || 0);
-        const pct = Math.min(100, Math.round((cur / m.target) * 100));
-        const ready = cur >= m.target;
+        const isClaimed = claimedIds.includes(m.id);
+        const pct = isClaimed ? 100 : Math.min(100, Math.round((cur / m.target) * 100));
+        const ready = !isClaimed && cur >= m.target;
+        const mBtnLabel = isClaimed ? 'CONCLUÍDA ✓' : ready ? 'RESGATAR' : 'ATIVO';
+        const mBtnClass = isClaimed ? 'claimed' : ready ? 'ready' : '';
         const card = document.createElement('div');
-        card.className = 'ep-mission-card';
+        card.className = `ep-mission-card ${isClaimed ? 'claimed' : ''}`;
         card.innerHTML = `
           <div class="ep-m-top">
             <span>${m.title}</span>
@@ -2830,8 +2845,8 @@ export class LobbyUIController {
           <div class="ep-m-desc">${m.desc}</div>
           <div class="ep-m-bar-wrap">
             <div class="ep-m-track"><div class="ep-m-fill" style="width:${pct}%"></div></div>
-            <span class="ep-m-prog">${Math.min(cur, m.target)}/${m.target}</span>
-            <button type="button" class="ep-m-claim-btn ${ready ? 'ready' : ''}" ${ready ? '' : 'disabled'}>${ready ? 'RESGATAR' : 'ATIVO'}</button>
+            <span class="ep-m-prog">${isClaimed ? m.target : Math.min(cur, m.target)}/${m.target}</span>
+            <button type="button" class="ep-m-claim-btn ${mBtnClass}" ${ready ? '' : 'disabled'}>${mBtnLabel}</button>
           </div>
         `;
         card.querySelector('.ep-m-claim-btn.ready')?.addEventListener('click', (e) => {

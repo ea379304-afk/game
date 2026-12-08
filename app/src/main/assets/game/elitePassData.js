@@ -1,7 +1,9 @@
 export const ELITE_PASS_CONFIG = {
+  seasonId: 1,
+  seasonActive: true,
   seasonTitle: 'TEMPORADA 1 — PROTOCOLO CORVO',
   maxTiers: 20,
-  xpPerTier: 250,
+  xpPerTier: 480,
   halfTier: 10,
   cost50Pct: 500,
   cost100Pct: 1600,
@@ -90,47 +92,47 @@ export const ELITE_PASS_TIERS = [
     paid: { type: 'weapon_skin', weaponId: 'usp', skinId: 88, statTrack: true, label: 'USP-S Rubi Dracônico', rarity: 'Legendary' },
   },
   {
-    tier: 2, xpRequired: 250,
+    tier: 2, xpRequired: 480,
     free: { type: 'gold', amount: 25, label: '25 Golds', rarity: 'Uncommon' },
     paid: { type: 'avatar', avatarKey: 'avatar_cyber_oni', label: 'Avatar Oni Cibernético', rarity: 'Legendary' },
   },
   {
-    tier: 3, xpRequired: 500,
+    tier: 3, xpRequired: 960,
     free: { type: 'weapon_skin', weaponId: 'g22', skinId: 17, statTrack: false, label: 'G22 Carbon Weave', rarity: 'Rare' },
     paid: { type: 'coins', amount: 1800, label: '1.800 Coins', rarity: 'Rare' },
   },
   {
-    tier: 4, xpRequired: 750,
+    tier: 4, xpRequired: 1440,
     free: { type: 'avatar', avatarKey: 'avatar_raven_silver', label: 'Avatar Corvo Prateado', rarity: 'Rare' },
     paid: { type: 'glove', gloveId: 'glove_pass_carbon_amber', label: 'Luvas Carbono Âmbar', rarity: 'Epic' },
   },
   {
-    tier: 5, xpRequired: 1000,
+    tier: 5, xpRequired: 1920,
     free: { type: 'coins', amount: 1100, label: '1.100 Coins', rarity: 'Uncommon' },
     paid: { type: 'gold', amount: 120, label: '120 Golds', rarity: 'Epic' },
   },
   {
-    tier: 6, xpRequired: 1250,
+    tier: 6, xpRequired: 2400,
     free: { type: 'weapon_skin', weaponId: 'mp7', skinId: 86, statTrack: false, label: 'MP7 Carbono Âmbar', rarity: 'Epic' },
     paid: { type: 'agent', agentId: 'ct_valkyrie_prime', label: 'Agente Valquíria Prime (CT)', rarity: 'Legendary' },
   },
   {
-    tier: 7, xpRequired: 1500,
+    tier: 7, xpRequired: 2880,
     free: { type: 'gold', amount: 40, label: '40 Golds', rarity: 'Rare' },
     paid: { type: 'weapon_skin', weaponId: 'sm1014', skinId: 87, statTrack: true, label: 'SM1014 Safira Vândalo', rarity: 'Epic' },
   },
   {
-    tier: 8, xpRequired: 1750,
+    tier: 8, xpRequired: 3360,
     free: { type: 'coins', amount: 1500, label: '1.500 Coins', rarity: 'Rare' },
     paid: { type: 'weapon_skin', weaponId: 'm4a1', skinId: 89, statTrack: true, label: 'M4A1-S Cromo Neon Cyber', rarity: 'Legendary' },
   },
   {
-    tier: 9, xpRequired: 2000,
+    tier: 9, xpRequired: 3840,
     free: { type: 'weapon_skin', weaponId: 'deagle', skinId: 87, statTrack: false, label: 'Deagle Safira Vândalo', rarity: 'Epic' },
     paid: { type: 'gold', amount: 180, label: '180 Golds', rarity: 'Legendary' },
   },
   {
-    tier: 10, xpRequired: 2250, isHalfMilestone: true,
+    tier: 10, xpRequired: 4320, isHalfMilestone: true,
     free: { type: 'avatar', avatarKey: 'avatar_wolf_crest', label: 'Avatar Alcateia Ônix', rarity: 'Epic' },
     paid: {
       type: 'bundle',
@@ -143,52 +145,52 @@ export const ELITE_PASS_TIERS = [
     },
   },
   {
-    tier: 11, xpRequired: 2500,
+    tier: 11, xpRequired: 4800,
     free: { type: 'coins', amount: 1800, label: '1.800 Coins', rarity: 'Rare' },
     paid: { type: 'weapon_skin', weaponId: 'p90', skinId: 89, statTrack: true, label: 'P90 Cromo Neon Cyber', rarity: 'Legendary' },
   },
   {
-    tier: 12, xpRequired: 2750,
+    tier: 12, xpRequired: 5280,
     free: { type: 'gold', amount: 60, label: '60 Golds', rarity: 'Rare' },
     paid: { type: 'glove', gloveId: 'glove_pass_cyber_katana', label: 'Luvas Cyber Katana', rarity: 'Legendary' },
   },
   {
-    tier: 13, xpRequired: 3000,
+    tier: 13, xpRequired: 5760,
     free: { type: 'weapon_skin', weaponId: 'm4a1', skinId: 60, statTrack: false, label: 'M4A1-S Damascus Prata', rarity: 'Rare' },
     paid: { type: 'coins', amount: 3000, label: '3.000 Coins', rarity: 'Epic' },
   },
   {
-    tier: 14, xpRequired: 3250,
+    tier: 14, xpRequired: 6240,
     free: { type: 'coins', amount: 2200, label: '2.200 Coins', rarity: 'Epic' },
     paid: { type: 'weapon_skin', weaponId: 'awm', skinId: 90, statTrack: true, label: 'AWM Relíquia Imperial', rarity: 'Arcane' },
   },
   {
-    tier: 15, xpRequired: 3500,
+    tier: 15, xpRequired: 6720,
     free: { type: 'gold', amount: 85, label: '85 Golds', rarity: 'Epic' },
     paid: { type: 'agent', agentId: 'tr_oni_samurai', label: 'Agente Oni Samurai (TR)', rarity: 'Arcane' },
   },
   {
-    tier: 16, xpRequired: 3750,
+    tier: 16, xpRequired: 7200,
     free: { type: 'weapon_skin', weaponId: 'm16', skinId: 86, statTrack: false, label: 'M16 Carbono Âmbar', rarity: 'Epic' },
     paid: { type: 'gold', amount: 260, label: '260 Golds', rarity: 'Arcane' },
   },
   {
-    tier: 17, xpRequired: 4000,
+    tier: 17, xpRequired: 7680,
     free: { type: 'coins', amount: 2600, label: '2.600 Coins', rarity: 'Epic' },
     paid: { type: 'weapon_skin', weaponId: 'akr', skinId: 91, statTrack: true, label: 'AKR Vórtice Esmeralda', rarity: 'Arcane' },
   },
   {
-    tier: 18, xpRequired: 4250,
+    tier: 18, xpRequired: 8160,
     free: { type: 'gold', amount: 110, label: '110 Golds', rarity: 'Legendary' },
     paid: { type: 'glove', gloveId: 'glove_pass_dragon_scale', label: 'Luvas Escama de Dragão', rarity: 'Arcane' },
   },
   {
-    tier: 19, xpRequired: 4500,
+    tier: 19, xpRequired: 8640,
     free: { type: 'weapon_skin', weaponId: 'akr', skinId: 87, statTrack: false, label: 'AKR Safira Vândalo', rarity: 'Epic' },
     paid: { type: 'avatar', avatarKey: 'avatar_apex_dragon', label: 'Avatar Dragão Ápice', rarity: 'Arcane' },
   },
   {
-    tier: 20, xpRequired: 4750, isFinalMilestone: true,
+    tier: 20, xpRequired: 9120, isFinalMilestone: true,
     free: { type: 'weapon_skin', weaponId: 'flip_knife', skinId: 86, statTrack: true, label: 'Flip Knife Carbono Âmbar', rarity: 'Legendary' },
     paid: {
       type: 'bundle',
@@ -204,23 +206,49 @@ export const ELITE_PASS_TIERS = [
 ];
 
 export const ELITE_PASS_MISSIONS = [
-  { id: 'm_kills_5', title: 'Primeiro Contato', desc: 'Elimine 5 inimigos em qualquer modo', target: 5, xpReward: 90, stat: 'kills' },
-  { id: 'm_kills_15', title: 'Caçador Tático', desc: 'Elimine 15 inimigos em qualquer modo', target: 15, xpReward: 165, stat: 'kills' },
-  { id: 'm_kills_35', title: 'Domínio Letal', desc: 'Elimine 35 inimigos em combate', target: 35, xpReward: 250, stat: 'kills' },
-  { id: 'm_hs_3', title: 'Mira Cirúrgica', desc: 'Consiga 3 tiros na cabeça (Headshots)', target: 3, xpReward: 120, stat: 'headshots' },
-  { id: 'm_hs_10', title: 'Precisão Implacável', desc: 'Consiga 10 headshots em combate', target: 10, xpReward: 210, stat: 'headshots' },
-  { id: 'm_dmg_1500', title: 'Poder de Fogo', desc: 'Cause 1.500 de dano total aos inimigos', target: 1500, xpReward: 135, stat: 'damageDealt' },
-  { id: 'm_rifle_8', title: 'Domínio de Rifle', desc: 'Elimine 8 inimigos usando AKR, M4A1 ou M16', target: 8, xpReward: 145, stat: 'rifleKills' },
-  { id: 'm_smg_6', title: 'Pressão Curta', desc: 'Elimine 6 inimigos usando MP7 ou P90', target: 6, xpReward: 135, stat: 'smgKills' },
-  { id: 'm_shotgun_4', title: 'Impacto Brutal', desc: 'Consiga 4 abates com a Escopeta SM1014', target: 4, xpReward: 135, stat: 'shotgunKills' },
-  { id: 'm_sniper_4', title: 'Olho de Águia', desc: 'Consiga 4 abates de longa distância com AWM', target: 4, xpReward: 155, stat: 'sniperKills' },
-  { id: 'm_pistol_5', title: 'Saque Rápido', desc: 'Consiga 5 abates com Pistolas (G22, USP ou Deagle)', target: 5, xpReward: 130, stat: 'pistolKills' },
-  { id: 'm_knife_2', title: 'Lâmina Oculta', desc: 'Consiga 2 abates usando Facas em combate', target: 2, xpReward: 170, stat: 'knifeKills' },
-  { id: 'm_nade_2', title: 'Explosivo Tático', desc: 'Elimine 2 inimigos com Granada HE', target: 2, xpReward: 160, stat: 'grenadeKills' },
-  { id: 'm_c4_1', title: 'Operação Desarme', desc: 'Plante ou desarme a C4 no modo Desarme', target: 1, xpReward: 150, stat: 'c4Actions' },
-  { id: 'm_matches_2', title: 'Linha de Frente', desc: 'Complete 2 partidas em qualquer modo', target: 2, xpReward: 125, stat: 'matches' },
-  { id: 'm_wins_1', title: 'Vitória de Esquadrão', desc: 'Vença 1 partida tática completa', target: 1, xpReward: 165, stat: 'wins' },
-  { id: 'm_wins_3', title: 'Esquadrão Imparável', desc: 'Vença 3 partidas táticas completas', target: 3, xpReward: 240, stat: 'wins' },
+  // Eliminations ladder
+  { id: 'm_kills_12', title: 'Batismo de Fogo', desc: 'Elimine 12 inimigos em partidas finalizadas', target: 12, xpReward: 160, stat: 'kills' },
+  { id: 'm_kills_35', title: 'Caçador Tático', desc: 'Elimine 35 inimigos em partidas finalizadas', target: 35, xpReward: 260, stat: 'kills' },
+  { id: 'm_kills_75', title: 'Domínio Letal', desc: 'Elimine 75 inimigos em partidas finalizadas', target: 75, xpReward: 420, stat: 'kills' },
+  { id: 'm_kills_150', title: 'Lenda do Campo', desc: 'Elimine 150 inimigos em partidas finalizadas', target: 150, xpReward: 650, stat: 'kills' },
+
+  // Headshots ladder
+  { id: 'm_hs_5', title: 'Mira Cirúrgica', desc: 'Consiga 5 tiros na cabeça (Headshots)', target: 5, xpReward: 185, stat: 'headshots' },
+  { id: 'm_hs_15', title: 'Precisão Implacável', desc: 'Consiga 15 headshots em partidas completas', target: 15, xpReward: 310, stat: 'headshots' },
+  { id: 'm_hs_35', title: 'Atirador de Elite', desc: 'Consiga 35 headshots na temporada', target: 35, xpReward: 480, stat: 'headshots' },
+  { id: 'm_hs_65', title: 'Execução Fria', desc: 'Consiga 65 headshots na temporada', target: 65, xpReward: 680, stat: 'headshots' },
+
+  // Damage ladder
+  { id: 'm_dmg_3000', title: 'Poder de Fogo', desc: 'Cause 3.000 de dano total aos inimigos', target: 3000, xpReward: 190, stat: 'damageDealt' },
+  { id: 'm_dmg_9000', title: 'Artilharia Pesada', desc: 'Cause 9.000 de dano total em combate', target: 9000, xpReward: 340, stat: 'damageDealt' },
+  { id: 'm_dmg_20000', title: 'Tempestade de Aço', desc: 'Cause 20.000 de dano total em combate', target: 20000, xpReward: 540, stat: 'damageDealt' },
+  { id: 'm_dmg_40000', title: 'Devastação Total', desc: 'Cause 40.000 de dano total na temporada', target: 40000, xpReward: 740, stat: 'damageDealt' },
+
+  // Weapon class mastery
+  { id: 'm_rifle_15', title: 'Infantaria de Assalto', desc: 'Elimine 15 inimigos com AKR, M4A1 ou M16', target: 15, xpReward: 230, stat: 'rifleKills' },
+  { id: 'm_rifle_45', title: 'Mestre dos Rifles', desc: 'Elimine 45 inimigos com AKR, M4A1 ou M16', target: 45, xpReward: 460, stat: 'rifleKills' },
+  { id: 'm_smg_12', title: 'Pressão Curta', desc: 'Elimine 12 inimigos usando MP7 ou P90', target: 12, xpReward: 220, stat: 'smgKills' },
+  { id: 'm_smg_35', title: 'Tempestade Submetralhadora', desc: 'Elimine 35 inimigos usando MP7 ou P90', target: 35, xpReward: 430, stat: 'smgKills' },
+  { id: 'm_shotgun_8', title: 'Impacto Brutal', desc: 'Consiga 8 abates com a Escopeta SM1014', target: 8, xpReward: 240, stat: 'shotgunKills' },
+  { id: 'm_shotgun_22', title: 'Quebra-Portas', desc: 'Consiga 22 abates com a Escopeta SM1014', target: 22, xpReward: 450, stat: 'shotgunKills' },
+  { id: 'm_sniper_8', title: 'Olho de Águia', desc: 'Consiga 8 abates de precisão com AWM', target: 8, xpReward: 260, stat: 'sniperKills' },
+  { id: 'm_sniper_22', title: 'Fantasma da Torre', desc: 'Consiga 22 abates de precisão com AWM', target: 22, xpReward: 490, stat: 'sniperKills' },
+  { id: 'm_pistol_10', title: 'Saque Rápido', desc: 'Consiga 10 abates com Pistolas (G22, USP ou Deagle)', target: 10, xpReward: 230, stat: 'pistolKills' },
+  { id: 'm_pistol_28', title: 'Pistoleiro Letal', desc: 'Consiga 28 abates com Pistolas na temporada', target: 28, xpReward: 440, stat: 'pistolKills' },
+
+  // High skill & tactical utility
+  { id: 'm_knife_4', title: 'Lâmina Oculta', desc: 'Consiga 4 abates corpo a corpo com Facas', target: 4, xpReward: 280, stat: 'knifeKills' },
+  { id: 'm_knife_12', title: 'Sombra Silenciosa', desc: 'Consiga 12 abates corpo a corpo com Facas', target: 12, xpReward: 520, stat: 'knifeKills' },
+  { id: 'm_nade_4', title: 'Explosivo Tático', desc: 'Elimine 4 inimigos usando Granada HE', target: 4, xpReward: 270, stat: 'grenadeKills' },
+  { id: 'm_nade_10', title: 'Especialista em Demolição', desc: 'Elimine 10 inimigos usando Granada HE', target: 10, xpReward: 490, stat: 'grenadeKills' },
+
+  // Bomb & Match endurance
+  { id: 'm_c4_3', title: 'Operação Desarme', desc: 'Plante ou desarme a C4 3 vezes', target: 3, xpReward: 260, stat: 'c4Actions' },
+  { id: 'm_c4_8', title: 'Protocolo Explosivo', desc: 'Plante ou desarme a C4 8 vezes', target: 8, xpReward: 460, stat: 'c4Actions' },
+  { id: 'm_matches_3', title: 'Linha de Frente', desc: 'Conclua 3 partidas completas sem abandonar', target: 3, xpReward: 220, stat: 'matches' },
+  { id: 'm_matches_8', title: 'Veterano em Serviço', desc: 'Conclua 8 partidas completas sem abandonar', target: 8, xpReward: 400, stat: 'matches' },
+  { id: 'm_wins_2', title: 'Vitória de Esquadrão', desc: 'Vença 2 partidas completas até o fim', target: 2, xpReward: 280, stat: 'wins' },
+  { id: 'm_wins_6', title: 'Comandante Invicto', desc: 'Vença 6 partidas completas até o fim', target: 6, xpReward: 540, stat: 'wins' },
 ];
 
 export function getElitePassGoldSummary() {

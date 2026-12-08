@@ -88,99 +88,101 @@ export class TacticalAudio {
     const nowMs = performance.now();
 
     if (!isPlayer) {
-      if (this._activeShots >= 5) return;
-      if (nowMs - this._lastBotShotTime < 55 && distanceFactor < 0.75) return;
+      if (this._activeShots >= 6) return;
+      if (nowMs - this._lastBotShotTime < 50 && distanceFactor < 0.75) return;
       const prevW = this._lastWeaponShotTime[weaponId] || 0;
-      if (nowMs - prevW < 65) return;
+      if (nowMs - prevW < 60) return;
       this._lastBotShotTime = nowMs;
       this._lastWeaponShotTime[weaponId] = nowMs;
     }
 
     const now = this.ctx.currentTime;
-    const atten = isPlayer ? 1.0 : Math.pow(Math.max(0.05, Math.min(1, distanceFactor)), 1.35) * 0.62;
+    const atten = isPlayer ? 1.0 : Math.pow(Math.max(0.05, Math.min(1, distanceFactor)), 1.32) * 0.68;
     const vol = this._volScale(atten);
     if (vol <= 0.008) return;
 
-    if (this.shotSampleBuffer) {
-      const cfgMap = {
-        usp:     { rate: 1.35, gain: 0.40, filterType: 'lowpass',  freq: 1700, dur: 0.21 },
-        g22:     { rate: 1.20, gain: 0.52, filterType: 'bandpass', freq: 1500, dur: 0.22 },
-        glock:   { rate: 1.20, gain: 0.52, filterType: 'bandpass', freq: 1500, dur: 0.22 },
-        deagle:  { rate: 0.78, gain: 0.86, filterType: 'lowpass',  freq: 2950, dur: 0.36 },
-        mp7:     { rate: 1.28, gain: 0.46, filterType: 'lowpass',  freq: 2300, dur: 0.19 },
-        p90:     { rate: 1.34, gain: 0.44, filterType: 'bandpass', freq: 2450, dur: 0.17 },
-        mp5:     { rate: 1.24, gain: 0.46, filterType: 'lowpass',  freq: 2200, dur: 0.20 },
-        akr:     { rate: 0.95, gain: 0.80, filterType: 'highpass', freq: 110,  dur: 0.30 },
-        ak47:    { rate: 0.95, gain: 0.80, filterType: 'highpass', freq: 110,  dur: 0.30 },
-        m4a1:    { rate: 1.26, gain: 0.44, filterType: 'lowpass',  freq: 1550, dur: 0.20 },
-        m16:     { rate: 1.09, gain: 0.60, filterType: 'lowpass',  freq: 2550, dur: 0.26 },
-        m4a4:    { rate: 1.09, gain: 0.60, filterType: 'lowpass',  freq: 2550, dur: 0.26 },
-        awm:     { rate: 0.62, gain: 0.96, filterType: 'lowpass',  freq: 2700, dur: 0.56 },
-        awp:     { rate: 0.62, gain: 0.96, filterType: 'lowpass',  freq: 2700, dur: 0.56 },
-        sm1014:  { rate: 0.72, gain: 0.88, filterType: 'lowpass',  freq: 1900, dur: 0.40 },
-        shotgun: { rate: 0.72, gain: 0.88, filterType: 'lowpass',  freq: 1900, dur: 0.40 },
-      };
-      const cfg = cfgMap[weaponId] || cfgMap.akr;
+    // Distinct caliber / suppressor / burst acoustic profiles with heavy sub-bass punch
+    const weaponProfiles = {
+      usp:     { rate: 1.28, gain: 0.42, lpFreq: 1350, shelfDb: 7.5,  subStart: 132, subEnd: 46, subDur: 0.11, subGain: 0.34, dur: 0.19, crackGain: 0.12, suppressed: true },
+      g22:     { rate: 1.10, gain: 0.58, lpFreq: 2150, shelfDb: 8.5,  subStart: 155, subEnd: 48, subDur: 0.13, subGain: 0.42, dur: 0.22, crackGain: 0.28, suppressed: false },
+      glock:   { rate: 1.10, gain: 0.58, lpFreq: 2150, shelfDb: 8.5,  subStart: 155, subEnd: 48, subDur: 0.13, subGain: 0.42, dur: 0.22, crackGain: 0.28, suppressed: false },
+      deagle:  { rate: 0.72, gain: 0.92, lpFreq: 2650, shelfDb: 12.0, subStart: 142, subEnd: 33, subDur: 0.26, subGain: 0.68, dur: 0.38, crackGain: 0.50, suppressed: false },
+      mp7:     { rate: 1.24, gain: 0.50, lpFreq: 2450, shelfDb: 7.0,  subStart: 175, subEnd: 56, subDur: 0.09, subGain: 0.36, dur: 0.17, crackGain: 0.25, suppressed: false },
+      p90:     { rate: 1.32, gain: 0.48, lpFreq: 2700, shelfDb: 6.5,  subStart: 185, subEnd: 60, subDur: 0.085, subGain: 0.34, dur: 0.16, crackGain: 0.24, suppressed: false },
+      mp5:     { rate: 1.16, gain: 0.52, lpFreq: 2100, shelfDb: 8.0,  subStart: 162, subEnd: 52, subDur: 0.11, subGain: 0.38, dur: 0.19, crackGain: 0.24, suppressed: false },
+      akr:     { rate: 0.84, gain: 0.88, lpFreq: 2350, shelfDb: 11.5, subStart: 138, subEnd: 38, subDur: 0.21, subGain: 0.62, dur: 0.33, crackGain: 0.44, suppressed: false },
+      ak47:    { rate: 0.84, gain: 0.88, lpFreq: 2350, shelfDb: 11.5, subStart: 138, subEnd: 38, subDur: 0.21, subGain: 0.62, dur: 0.33, crackGain: 0.44, suppressed: false },
+      m4a1:    { rate: 1.18, gain: 0.46, lpFreq: 1280, shelfDb: 8.5,  subStart: 128, subEnd: 44, subDur: 0.13, subGain: 0.40, dur: 0.21, crackGain: 0.14, suppressed: true },
+      m16:     { rate: 0.98, gain: 0.72, lpFreq: 2600, shelfDb: 9.5,  subStart: 158, subEnd: 45, subDur: 0.16, subGain: 0.50, dur: 0.27, crackGain: 0.38, suppressed: false },
+      m4a4:    { rate: 0.98, gain: 0.72, lpFreq: 2600, shelfDb: 9.5,  subStart: 158, subEnd: 45, subDur: 0.16, subGain: 0.50, dur: 0.27, crackGain: 0.38, suppressed: false },
+      awm:     { rate: 0.54, gain: 1.00, lpFreq: 2450, shelfDb: 13.5, subStart: 108, subEnd: 27, subDur: 0.38, subGain: 0.82, dur: 0.62, crackGain: 0.60, suppressed: false },
+      awp:     { rate: 0.54, gain: 1.00, lpFreq: 2450, shelfDb: 13.5, subStart: 108, subEnd: 27, subDur: 0.38, subGain: 0.82, dur: 0.62, crackGain: 0.60, suppressed: false },
+      sm1014:  { rate: 0.66, gain: 0.95, lpFreq: 1850, shelfDb: 13.0, subStart: 124, subEnd: 31, subDur: 0.30, subGain: 0.76, dur: 0.45, crackGain: 0.48, suppressed: false },
+      shotgun: { rate: 0.66, gain: 0.95, lpFreq: 1850, shelfDb: 13.0, subStart: 124, subEnd: 31, subDur: 0.30, subGain: 0.76, dur: 0.45, crackGain: 0.48, suppressed: false },
+    };
+    const p = weaponProfiles[weaponId] || weaponProfiles.akr;
 
+    // Layer 1: Dedicated chest-thumping sub-bass punch oscillator (gives visceral weight on mobile & headphones)
+    const subOsc = this.ctx.createOscillator();
+    const subGainNode = this.ctx.createGain();
+    subOsc.type = (weaponId === 'awm' || weaponId === 'awp' || weaponId === 'sm1014' || weaponId === 'akr') ? 'triangle' : 'sine';
+    subOsc.frequency.setValueAtTime(p.subStart * (0.97 + Math.random() * 0.06), now);
+    subOsc.frequency.exponentialRampToValueAtTime(Math.max(24, p.subEnd), now + p.subDur * 0.75);
+    subGainNode.gain.setValueAtTime(Math.min(0.95, vol * p.subGain), now);
+    subGainNode.gain.exponentialRampToValueAtTime(0.001, now + p.subDur);
+    subOsc.connect(subGainNode).connect(this._out());
+    subOsc.start(now);
+    subOsc.stop(now + p.subDur + 0.015);
+
+    if (this.shotSampleBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.shotSampleBuffer;
-      src.playbackRate.value = cfg.rate * (0.98 + Math.random() * 0.04);
+      src.playbackRate.value = p.rate * (0.975 + Math.random() * 0.05);
 
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = cfg.filterType;
-      filter.frequency.value = isPlayer ? cfg.freq : Math.min(cfg.freq, 1500 + distanceFactor * 1200);
+      const bassBoost = this.ctx.createBiquadFilter();
+      bassBoost.type = 'lowshelf';
+      bassBoost.frequency.value = 145;
+      bassBoost.gain.value = p.shelfDb;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = isPlayer ? p.lpFreq : Math.min(p.lpFreq, 1150 + distanceFactor * 1150);
 
       const gain = this.ctx.createGain();
-      const peak = Math.min(0.95, vol * cfg.gain);
+      const peak = Math.min(0.98, vol * p.gain);
       gain.gain.setValueAtTime(peak, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + cfg.dur);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
 
-      src.connect(filter).connect(gain).connect(this._out());
+      src.connect(bassBoost).connect(lp).connect(gain).connect(this._out());
       this._activeShots++;
       src.onended = () => {
         this._activeShots = Math.max(0, this._activeShots - 1);
       };
-      src.start(now, 0, Math.min(this.shotSampleBuffer.duration, cfg.dur + 0.05));
+      src.start(now, 0, Math.min(this.shotSampleBuffer.duration, p.dur + 0.06));
       return;
     }
 
-    const profiles = {
-      usp:     { freq: 240, endFreq: 55, dur: 0.13, filter: 1600, gain: 0.28 },
-      g22:     { freq: 290, endFreq: 70, dur: 0.12, filter: 2400, gain: 0.32 },
-      deagle:  { freq: 185, endFreq: 42, dur: 0.24, filter: 2200, gain: 0.52 },
-      mp7:     { freq: 320, endFreq: 84, dur: 0.09, filter: 2800, gain: 0.28 },
-      p90:     { freq: 340, endFreq: 90, dur: 0.08, filter: 2950, gain: 0.27 },
-      akr:     { freq: 195, endFreq: 48, dur: 0.17, filter: 2500, gain: 0.44 },
-      m4a1:    { freq: 250, endFreq: 72, dur: 0.11, filter: 1450, gain: 0.28 },
-      m16:     { freq: 230, endFreq: 60, dur: 0.14, filter: 2900, gain: 0.38 },
-      awm:     { freq: 120, endFreq: 28, dur: 0.42, filter: 1900, gain: 0.68 },
-      sm1014:  { freq: 140, endFreq: 34, dur: 0.28, filter: 1700, gain: 0.58 },
-    };
-    const p = profiles[weaponId] || profiles.akr;
+    // Fallback Procedural Synth: Bass-boosted explosion + supersonic crack / suppressed hiss
+    const nSrc = this.ctx.createBufferSource();
+    nSrc.buffer = this.noiseBuffer;
 
-    const osc = this.ctx.createOscillator();
-    const oscGain = this.ctx.createGain();
-    osc.type = weaponId === 'awm' ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(p.freq, now);
-    osc.frequency.exponentialRampToValueAtTime(p.endFreq, now + p.dur * 0.7);
-    oscGain.gain.setValueAtTime(p.gain * vol, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
-    osc.connect(oscGain).connect(this._out());
-    osc.start(now);
-    osc.stop(now + p.dur);
+    const nShelf = this.ctx.createBiquadFilter();
+    nShelf.type = 'lowshelf';
+    nShelf.frequency.value = 180;
+    nShelf.gain.value = p.shelfDb;
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(p.filter, now);
-    filter.Q.value = 0.8;
+    const nLp = this.ctx.createBiquadFilter();
+    nLp.type = p.suppressed ? 'lowpass' : 'bandpass';
+    nLp.frequency.setValueAtTime(p.suppressed ? p.lpFreq : p.lpFreq * 0.72, now);
+    if (!p.suppressed) nLp.Q.value = 0.62;
+
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(p.gain * 0.82 * vol, now);
+    nGain.gain.setValueAtTime(Math.min(0.95, vol * (p.suppressed ? 0.45 : p.crackGain + 0.32)), now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
-    src.connect(filter).connect(nGain).connect(this._out());
-    src.start(now);
-    src.stop(now + p.dur);
+
+    nSrc.connect(nShelf).connect(nLp).connect(nGain).connect(this._out());
+    nSrc.start(now);
+    nSrc.stop(now + p.dur + 0.02);
   }
 
   /**

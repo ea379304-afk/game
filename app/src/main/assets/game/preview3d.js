@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createWeaponWorldMesh } from './weapons.js';
+import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsAndBallistics.js';
 import { createGloveHand, mountSkinOnScene, roundedBlock } from './characterModel3D.js';
 import { disposeObject3D } from './skinMaterial.js';
 import { RARITY_CONFIG } from './skinsData.js';
@@ -179,7 +180,14 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
 
   try {
     clearHolder();
-    const mesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, 0);
+    let mesh;
+    let detailedRig = null;
+    if (DETAILED_WEAPON_IDS.has(weaponId)) {
+      detailedRig = buildDetailedWeaponMesh(weaponId, skinId);
+      mesh = detailedRig.mesh;
+    } else {
+      mesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, 0);
+    }
     mesh.rotation.set(0.08, Math.PI * 0.44, -0.06);
     _holder.add(mesh);
 
@@ -190,6 +198,7 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
       isKnife ? 1.35 : 1.05
     ) || fallback();
     clearHolder();
+    detailedRig?.dispose?.();
     _cache.set(key, url);
     return url;
   } catch {

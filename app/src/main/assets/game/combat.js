@@ -123,11 +123,12 @@ function getSparkMat(colorHex) {
 /**
  * Resolves horizontal sphere-vs-OBB (oriented bounding box) & legacy AABB collisions.
  */
-export function resolveHorizontalCollision(pos, radius, colliders, playerFeetY, playerHeight = 1.65) {
+export function resolveHorizontalCollision(pos, radius, colliders, playerFeetY, playerHeight = 1.65, skipTag = null) {
   const list = colliders._gridQuery ? colliders._gridQuery(pos.x, pos.z, radius + 4.5) : colliders;
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < list.length; i++) {
       const box = list[i];
+      if (skipTag && box.tag === skipTag) continue;
       if (playerFeetY >= box.maxY - 0.15) continue;
       if (playerFeetY + playerHeight <= box.minY + 0.05) continue;
 
@@ -942,75 +943,140 @@ export class CombatSystem {
 
   plantC4(site, pos) {
     const group = new THREE.Group();
-    const packMat = new THREE.MeshStandardMaterial({ color: 0xc2aa6c, roughness: 0.74, metalness: 0.08 });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58, metalness: 0.22 });
-    const pcbMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.42, metalness: 0.48 });
-    const keyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.15 });
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.28, metalness: 0.88 });
+    const packMat = new THREE.MeshStandardMaterial({ color: 0xc4ab6d, roughness: 0.78, metalness: 0.06 });
+    const wrapMat = new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.68, metalness: 0.16 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x161c24, roughness: 0.56, metalness: 0.24 });
+    const pcbMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.38, metalness: 0.52 });
+    const bezelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.34, metalness: 0.65 });
+    const keyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.14 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.24, metalness: 0.90 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.26, metalness: 0.88 });
 
-    // Dual explosive C4 bricks resting flat on ground
-    const brickGeo = new THREE.BoxGeometry(0.16, 0.085, 0.32);
-    for (const bx of [-0.085, 0.085]) {
+    // Dual explosive C4 bricks with chamfered end caps resting flat on ground
+    const brickGeo = new THREE.BoxGeometry(0.165, 0.086, 0.33);
+    for (const bx of [-0.088, 0.088]) {
       const brick = new THREE.Mesh(brickGeo, packMat);
       brick.position.set(bx, 0, 0);
       brick.castShadow = true;
       brick.receiveShadow = true;
       group.add(brick);
+      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.169, 0.062, 0.055), wrapMat);
+      collar.position.set(bx, 0, 0.13);
+      group.add(collar);
     }
 
-    // Binding straps
-    const strapGeo = new THREE.BoxGeometry(0.34, 0.095, 0.042);
-    for (const sz of [-0.09, 0.09]) {
+    // Binding tactical nylon straps + cam buckles on right edge
+    const strapGeo = new THREE.BoxGeometry(0.352, 0.094, 0.036);
+    const buckleGeo = new THREE.BoxGeometry(0.022, 0.034, 0.044);
+    for (const sz of [-0.095, 0.095]) {
       const strap = new THREE.Mesh(strapGeo, strapMat);
       strap.position.set(0, 0, sz);
       strap.castShadow = true;
       group.add(strap);
+
+      const buckle = new THREE.Mesh(buckleGeo, steelMat);
+      buckle.position.set(0.174, 0.015, sz);
+      group.add(buckle);
     }
 
-    // Top PCB module + backlit armed LCD screen + 4x3 keypad keys
-    const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.024, 0.28), pcbMat);
+    // Top PCB housing + corner screws + recessed LCD bezel + 4x3 keypad (center zone kept 100% wire-free)
+    const pcb = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.024, 0.285), pcbMat);
     pcb.position.set(0, 0.052, 0);
     pcb.castShadow = true;
     group.add(pcb);
 
+    const screwGeo = new THREE.CylinderGeometry(0.0055, 0.0055, 0.008, 8);
+    for (const sx of [-0.112, 0.112]) {
+      for (const sz of [-0.128, 0.128]) {
+        const screw = new THREE.Mesh(screwGeo, steelMat);
+        screw.position.set(sx, 0.065, sz);
+        group.add(screw);
+      }
+    }
+
+    const lcdBezel = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.008, 0.076), bezelMat);
+    lcdBezel.position.set(0.002, 0.064, -0.078);
+    group.add(lcdBezel);
+
     const lcdMat = new THREE.MeshBasicMaterial({ map: createC4LcdTexture('7355608', true) });
-    const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.19, 0.075), lcdMat);
-    lcd.position.set(0, 0.066, -0.075);
+    const lcd = new THREE.Mesh(new THREE.PlaneGeometry(0.148, 0.062), lcdMat);
+    lcd.position.set(0.002, 0.069, -0.078);
     lcd.rotation.x = -Math.PI / 2;
     group.add(lcd);
 
-    const keyGeo = new THREE.BoxGeometry(0.032, 0.014, 0.026);
+    const keypadWell = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.006, 0.148), bezelMat);
+    keypadWell.position.set(0.002, 0.064, 0.054);
+    group.add(keypadWell);
+
+    const keyGeo = new THREE.BoxGeometry(0.030, 0.014, 0.025);
     for (let r = 0; r < 4; r++) {
       for (let c = 0; c < 3; c++) {
         const key = new THREE.Mesh(keyGeo, keyMat);
-        key.position.set(-0.042 + c * 0.042, 0.068, 0.005 + r * 0.034);
+        key.position.set(-0.036 + c * 0.038, 0.070, 0.002 + r * 0.034);
         group.add(key);
       }
     }
 
-    // Detonator blasting cap + 3 colored looped wires
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.065, 10), brassMat);
+    // Side terminal blocks + brass blasting cap + cleanly routed perimeter wires (never crossing keypad or LCD)
+    const termGeo = new THREE.BoxGeometry(0.024, 0.018, 0.062);
+    const leftTerm = new THREE.Mesh(termGeo, bezelMat);
+    leftTerm.position.set(-0.102, 0.068, 0.068);
+    const rightTerm = new THREE.Mesh(termGeo, bezelMat);
+    rightTerm.position.set(0.102, 0.068, -0.012);
+    group.add(leftTerm, rightTerm);
+
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.068, 10), brassMat);
     cap.rotation.x = Math.PI / 2;
-    cap.position.set(-0.095, 0.062, -0.105);
+    cap.position.set(-0.102, 0.066, -0.078);
     group.add(cap);
 
-    const wireColors = [0xef4444, 0xfacc15, 0x3b82f6];
-    wireColors.forEach((col, i) => {
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.09 + i * 0.08, 0.058, -0.11),
-        new THREE.Vector3(-0.11 + i * 0.10, 0.095, -0.01),
-        new THREE.Vector3(-0.08 + i * 0.08, 0.058, 0.085),
-      ]);
+    // Cleanly harnessed perimeter wiring: left side channel (red & yellow) + right/rear channel (blue)
+    const wireSpecs = [
+      {
+        color: 0xef4444,
+        pts: [
+          new THREE.Vector3(-0.102, 0.068, -0.046),
+          new THREE.Vector3(-0.126, 0.072, 0.002),
+          new THREE.Vector3(-0.126, 0.068, 0.048),
+          new THREE.Vector3(-0.102, 0.068, 0.068),
+        ],
+      },
+      {
+        color: 0xfacc15,
+        pts: [
+          new THREE.Vector3(-0.095, 0.066, -0.106),
+          new THREE.Vector3(-0.118, 0.062, -0.126),
+          new THREE.Vector3(0.0, 0.062, -0.132),
+          new THREE.Vector3(0.102, 0.066, -0.118),
+        ],
+      },
+      {
+        color: 0x3b82f6,
+        pts: [
+          new THREE.Vector3(0.102, 0.068, -0.042),
+          new THREE.Vector3(0.126, 0.070, 0.015),
+          new THREE.Vector3(0.122, 0.064, 0.078),
+          new THREE.Vector3(0.095, 0.062, 0.112),
+        ],
+      },
+    ];
+    for (const spec of wireSpecs) {
+      const curve = new THREE.CatmullRomCurve3(spec.pts);
       const wire = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 10, 0.0055, 6, false),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.42 })
+        new THREE.TubeGeometry(curve, 14, 0.0046, 7, false),
+        new THREE.MeshStandardMaterial({ color: spec.color, roughness: 0.42 })
       );
       group.add(wire);
-    });
+    }
+
+    const armSwitch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.022, 8), steelMat);
+    armSwitch.position.set(0.102, 0.074, 0.082);
+    armSwitch.rotation.z = -0.35;
+    group.add(armSwitch);
 
     const ledMat = new THREE.MeshBasicMaterial({ color: 0xff1e1e });
-    const led = new THREE.Mesh(new THREE.SphereGeometry(0.020, 10, 10), ledMat);
-    led.position.set(0.095, 0.072, -0.075);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.016, 10, 10), ledMat);
+    led.position.set(0.102, 0.073, -0.078);
     group.add(led);
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;

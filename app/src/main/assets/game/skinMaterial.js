@@ -5,9 +5,96 @@ const _materialCache = new Map();
 const _gloveTexCache = new Map();
 const _suitTexCache = new Map();
 const _faceTexCache = new Map();
+const _bumpTexCache = new Map();
 export const ANIMATED_RGB_MATERIALS = new Set();
 export const ANIMATED_PULSE_MATERIALS = new Set();
 export const ANIMATED_PEARL_MATERIALS = new Set();
+
+export function getClothCreaseBumpTexture(style = 'cloth') {
+  if (_bumpTexCache.has(style)) return _bumpTexCache.get(style);
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 512, 512);
+  const r = seededRand(style === 'armor' ? 313 : style === 'muscle' ? 719 : style === 'cargo' ? 509 : 211);
+
+  if (style === 'armor') {
+    // Sleek brushed titanium/composite grain + crisp beveled panel seams
+    for (let y = 0; y < 512; y += 2) {
+      const sh = 123 + Math.floor(r() * 10);
+      ctx.fillStyle = `rgb(${sh},${sh},${sh})`;
+      ctx.fillRect(0, y, 512, 1.3);
+    }
+    ctx.strokeStyle = '#383838';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, 464, 464);
+    ctx.beginPath();
+    ctx.moveTo(0, 180); ctx.lineTo(512, 180);
+    ctx.moveTo(0, 340); ctx.lineTo(512, 340);
+    ctx.moveTo(170, 24); ctx.lineTo(170, 488);
+    ctx.moveTo(342, 24); ctx.lineTo(342, 488);
+    ctx.stroke();
+  } else if (style === 'muscle') {
+    // Subtle anatomical striation & dermal micro-grain for Hulk/Dino
+    for (let i = 0; i < 420; i++) {
+      const x = r() * 512;
+      const y = r() * 512;
+      const w = 18 + r() * 56;
+      const sh = r() > 0.5 ? 142 : 112;
+      ctx.strokeStyle = `rgba(${sh},${sh},${sh},0.22)`;
+      ctx.lineWidth = 2.5 + r() * 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x - w * 0.5, y);
+      ctx.quadraticCurveTo(x, y + (r() - 0.5) * 16, x + w * 0.5, y);
+      ctx.stroke();
+    }
+  } else {
+    // Realistic woven fabric + diagonal cloth creases & pinched tension folds
+    for (let y = 0; y < 512; y += 3) {
+      const sh = 124 + Math.floor(r() * 8);
+      ctx.fillStyle = `rgb(${sh},${sh},${sh})`;
+      ctx.fillRect(0, y, 512, 1.5);
+    }
+    for (let x = 0; x < 512; x += 4) {
+      ctx.fillStyle = 'rgba(0,0,0,0.05)';
+      ctx.fillRect(x, 0, 1.5, 512);
+    }
+    const creaseCount = style === 'cargo' ? 42 : 34;
+    for (let i = 0; i < creaseCount; i++) {
+      const cx = 40 + r() * 432;
+      const cy = 28 + r() * 456;
+      const span = 54 + r() * 110;
+      const slope = (r() - 0.5) * 34;
+      const grad = ctx.createLinearGradient(cx - span, cy - 10, cx - span, cy + 12);
+      grad.addColorStop(0, 'rgba(68,68,68,0)');
+      grad.addColorStop(0.35, 'rgba(54,54,54,0.65)');
+      grad.addColorStop(0.55, 'rgba(196,196,196,0.58)');
+      grad.addColorStop(1, 'rgba(128,128,128,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 5 + r() * 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - span * 0.5, cy - slope * 0.5);
+      ctx.quadraticCurveTo(cx, cy + slope * 0.35, cx + span * 0.5, cy + slope * 0.5);
+      ctx.stroke();
+    }
+    // Stitched vertical/horizontal tailoring seams
+    ctx.strokeStyle = 'rgba(42,42,42,0.55)';
+    ctx.setLineDash([7, 4]);
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(118, 22, 276, 468);
+    ctx.setLineDash([]);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.userData = { sharedTex: true };
+  _bumpTexCache.set(style, tex);
+  return tex;
+}
 
 let _sharedWeaponBumpTex = null;
 function getSharedWeaponBumpTexture() {
@@ -2524,34 +2611,59 @@ export function createSuitTexture(archetype, palette) {
     ctx.lineTo(140, 420);
     ctx.stroke();
   } else if (archetype === 'batman') {
-    // Dark tactical grey armor plating with subtle muscle seams
-    ctx.strokeStyle = '#18181b';
+    // Dark charcoal Kevlar segmented torso armor + subtle diagonal cloth creases
+    ctx.fillStyle = '#242933';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = '#0f1217';
     ctx.lineWidth = 6;
-    ctx.strokeRect(132, 96, 248, 160);
-    ctx.strokeRect(156, 268, 200, 150);
+    ctx.strokeRect(128, 92, 256, 162);
+    ctx.strokeRect(156, 266, 200, 152);
+    ctx.beginPath();
+    ctx.moveTo(128, 170); ctx.lineTo(256, 194); ctx.lineTo(384, 170);
+    ctx.stroke();
     ctx.fillStyle = '#09090b';
     ctx.beginPath();
-    ctx.ellipse(256, 175, 58, 22, 0, 0, Math.PI * 2);
+    ctx.ellipse(256, 170, 56, 20, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (archetype === 'superman') {
-    // Royal blue ribbed suit + red/yellow shield hint + belt seam
+    // Royal blue ribbed kryptonian weave + subtle muscle shading & crimson waist piping
+    const sg = ctx.createRadialGradient(256, 185, 24, 256, 210, 210);
+    sg.addColorStop(0, 'rgba(96, 165, 250, 0.24)');
+    sg.addColorStop(1, 'rgba(15, 23, 42, 0.28)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, 512, 512);
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    for (let x = 0; x < 512; x += 24) ctx.fillRect(x, 0, 4, 512);
+    for (let x = 0; x < 512; x += 22) ctx.fillRect(x, 0, 3, 512);
     ctx.fillStyle = '#b91c1c';
     ctx.fillRect(0, 430, 512, 82);
   } else if (archetype === 'ironman') {
-    // Crimson & Gold Mark armor panel lines
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(140, 86, 52, 130);
-    ctx.fillRect(320, 86, 52, 130);
-    ctx.fillRect(160, 290, 192, 34);
+    // Precision Mark 85 anodized crimson + titanium gold articulated rib plates
+    const ig = ctx.createLinearGradient(0, 60, 0, 460);
+    ig.addColorStop(0, '#991b1b');
+    ig.addColorStop(0.5, '#b91c1c');
+    ig.addColorStop(1, '#7f1d1d');
+    ctx.fillStyle = ig;
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.fillStyle = '#f5b719';
+    ctx.fillRect(138, 76, 48, 124);
+    ctx.fillRect(326, 76, 48, 124);
+    ctx.fillRect(166, 286, 180, 30);
     ctx.strokeStyle = '#450a0a';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(130, 80, 252, 270);
+    ctx.lineWidth = 4;
+    ctx.strokeRect(128, 74, 256, 276);
+    ctx.beginPath();
+    ctx.moveTo(148, 224); ctx.lineTo(364, 224);
+    ctx.moveTo(164, 316); ctx.lineTo(348, 316);
+    ctx.stroke();
   } else if (archetype === 'flash') {
-    // Scarlet suit with golden lightning trim lines
+    // Scarlet Speedforce composite suit with angular golden energy seams
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(142, 88, 228, 180);
     ctx.strokeStyle = '#facc15';
-    ctx.lineWidth = 8;
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.moveTo(0, 260);
     ctx.lineTo(160, 230);
@@ -2560,33 +2672,50 @@ export function createSuitTexture(archetype, palette) {
     ctx.lineTo(512, 270);
     ctx.stroke();
   } else if (archetype === 'joker') {
-    // Purple pinstripe coat with emerald waistcoat center
+    // Purple pinstripe coat with tailored emerald waistcoat & orange satin shirt
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
     for (let x = 0; x < 512; x += 18) ctx.fillRect(x, 0, 3, 512);
     ctx.fillStyle = '#15803d';
-    ctx.fillRect(186, 80, 140, 360);
+    ctx.fillRect(184, 72, 144, 360);
     ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(228, 70, 56, 150);
+    ctx.fillRect(228, 66, 56, 145);
   } else if (archetype === 'saw') {
-    // Black tuxedo + white dress shirt V + red pocket square
+    // Crisp black tuxedo + white pleated dress shirt V + crimson silk pocket square
     ctx.fillStyle = '#f8fafc';
     ctx.beginPath();
-    ctx.moveTo(206, 60);
-    ctx.lineTo(306, 60);
+    ctx.moveTo(206, 54);
+    ctx.lineTo(306, 54);
     ctx.lineTo(256, 260);
     ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    for (const px of [238, 250, 262, 274]) {
+      ctx.beginPath(); ctx.moveTo(px, 60); ctx.lineTo(px, 210); ctx.stroke();
+    }
     ctx.fillStyle = '#dc2626';
-    ctx.fillRect(318, 150, 36, 18);
+    ctx.fillRect(318, 148, 36, 18);
   } else if (archetype === 'lacasa') {
-    // Red jumpsuit with black front zipper + chest pocket
+    // Iconic crimson coverall jumpsuit with fabric drape pleats, front zipper & chest pockets
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, 0, 512, 512);
+    // Natural cloth drape shadows down chest & waist
+    for (let i = 0; i < 18; i++) {
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(140 + i * 13, 95);
+      ctx.quadraticCurveTo(144 + i * 13, 280, 136 + i * 13, 470);
+      ctx.stroke();
+    }
     ctx.fillStyle = '#18181b';
     ctx.fillRect(251, 50, 10, 460);
     ctx.strokeStyle = '#7f1d1d';
     ctx.lineWidth = 4;
-    ctx.strokeRect(160, 130, 62, 74);
+    ctx.strokeRect(156, 132, 66, 76);
+    ctx.strokeRect(290, 132, 66, 76);
   } else if (archetype === 'mario') {
-    // Red sleeves + Blue denim overalls bib
+    // Red sleeves + Blue denim overalls bib with stitching
     ctx.fillStyle = '#1d4ed8';
     ctx.fillRect(145, 130, 222, 382);
     ctx.fillStyle = 'rgba(255,255,255,0.08)';
@@ -2597,13 +2726,36 @@ export function createSuitTexture(archetype, palette) {
       ctx.fillStyle = stripes[idx % stripes.length];
       ctx.fillRect(0, y, 512, 36);
     }
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(216, 40, 80, 24);
   } else if (archetype === 'hulk') {
-    const rg = ctx.createRadialGradient(256, 256, 36, 256, 256, 280);
+    // Rich sculpted muscle shading: pectoral highlight + sternum hollow + rib striations & veins
+    const rg = ctx.createRadialGradient(256, 210, 30, 256, 256, 270);
     rg.addColorStop(0, '#4ade80');
-    rg.addColorStop(0.5, '#2e7d32');
-    rg.addColorStop(1, '#1b5e20');
+    rg.addColorStop(0.55, '#2e7d32');
+    rg.addColorStop(1, '#14532d');
     ctx.fillStyle = rg;
     ctx.fillRect(0, 0, 512, 512);
+    // Sternum & abdominal shading contour lines
+    ctx.strokeStyle = 'rgba(10, 42, 16, 0.42)';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(256, 70); ctx.lineTo(256, 430);
+    ctx.stroke();
+    for (const py of [185, 255, 315, 375]) {
+      ctx.beginPath();
+      ctx.moveTo(168, py);
+      ctx.quadraticCurveTo(256, py + 12, 344, py);
+      ctx.stroke();
+    }
+    // Subtle dark gamma veins
+    ctx.strokeStyle = 'rgba(20, 83, 45, 0.45)';
+    ctx.lineWidth = 2.5;
+    for (const vx of [156, 356]) {
+      ctx.beginPath();
+      ctx.moveTo(vx, 120); ctx.lineTo(vx + (vx < 256 ? 22 : -22), 205); ctx.lineTo(vx, 280);
+      ctx.stroke();
+    }
   } else if (archetype === 'pennywise') {
     // Victorian silvery-white pleated clown tunic with vertical metallic folds & crimson piping
     ctx.fillStyle = '#d1d5db';
@@ -2858,45 +3010,54 @@ export function createSuitTexture(archetype, palette) {
     ctx.lineTo(382, 430);
     ctx.stroke();
   } else if (archetype === 'urban_swat') {
-    // Digital urban slate camo + tactical storm placket + angled chest pockets + swat stencil
-    const rand = seededRand(911);
-    const tones = ['#374151', '#1f2937', '#64748b', '#0f172a'];
-    for (let i = 0; i < 140; i++) {
-      ctx.fillStyle = tones[i % tones.length];
-      ctx.globalAlpha = 0.55;
-      ctx.fillRect(Math.floor(rand() * 32) * 16, Math.floor(rand() * 32) * 16, 16 * (1 + Math.floor(rand() * 3)), 16);
+    // Authentic SWAT black combat shirt with fabric creases, rolled shirt collar, buttoned storm placket & embroidered unit arm patches
+    ctx.fillStyle = '#14171c';
+    ctx.fillRect(0, 0, 512, 512);
+    // Subtle ripstop weave + diagonal cloth folds
+    ctx.fillStyle = 'rgba(255,255,255,0.025)';
+    for (let y = 0; y < 512; y += 5) ctx.fillRect(0, y, 512, 1.2);
+    for (let x = 0; x < 512; x += 6) ctx.fillRect(x, 0, 1.2, 512);
+    for (let i = 0; i < 16; i++) {
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(0,0,0,0.45)' : 'rgba(148,163,184,0.08)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(120 + i * 16, 340);
+      ctx.quadraticCurveTo(132 + i * 15, 420, 118 + i * 16, 505);
+      ctx.stroke();
     }
-    ctx.globalAlpha = 1;
-    // Ripstop micro-grid
-    ctx.fillStyle = 'rgba(0,0,0,0.12)';
-    for (let y = 0; y < 512; y += 6) ctx.fillRect(0, y, 512, 1.2);
-    // Center zippered storm placket
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(246, 56, 20, 420);
-    ctx.strokeStyle = '#93c5fd';
-    ctx.lineWidth = 2;
-    for (let y = 78; y < 440; y += 22) {
-      ctx.beginPath(); ctx.moveTo(250, y); ctx.lineTo(262, y); ctx.stroke();
+    // Shirt collar & buttoned front placket
+    ctx.fillStyle = '#0c0e12';
+    ctx.fillRect(246, 52, 20, 440);
+    for (let y = 84; y < 440; y += 44) {
+      ctx.fillStyle = '#334155';
+      ctx.beginPath(); ctx.arc(256, y, 4, 0, Math.PI * 2); ctx.fill();
     }
-    // Stitched breast pockets with flaps & silver snaps
+    // Breast pocket seams
     for (const px of [146, 294]) {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
-      ctx.fillRect(px, 148, 72, 90);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      ctx.fillStyle = 'rgba(9, 11, 15, 0.55)';
+      ctx.fillRect(px, 148, 72, 88);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
       ctx.lineWidth = 2;
-      ctx.strokeRect(px, 148, 72, 90);
-      ctx.fillStyle = '#1f2937';
-      ctx.fillRect(px - 2, 146, 76, 26);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.beginPath(); ctx.arc(px + 36, 162, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeRect(px, 148, 72, 88);
     }
-    // Sleeve tactical patches
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(16, 108, 74, 88);
-    ctx.fillRect(422, 108, 74, 88);
-    ctx.fillStyle = '#60a5fa';
-    ctx.fillRect(24, 126, 58, 12);
-    ctx.fillRect(430, 126, 58, 12);
+    // Embroidered SWAT sleeve shield patches
+    for (const px of [18, 422]) {
+      ctx.fillStyle = '#090b0f';
+      ctx.fillRect(px, 108, 72, 88);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(px, 108, 72, 88);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('SWAT', px + 36, 132);
+      // Wing emblem
+      ctx.beginPath();
+      ctx.moveTo(px + 12, 154); ctx.lineTo(px + 36, 168); ctx.lineTo(px + 60, 154);
+      ctx.lineTo(px + 48, 178); ctx.lineTo(px + 36, 166); ctx.lineTo(px + 24, 178);
+      ctx.closePath();
+      ctx.fill();
+    }
   } else if (archetype === 'desert_nomad') {
     // Desert Tiger-Stripe coat + stitched field pockets + weathered canvas weave
     const rand = seededRand(409);
@@ -3282,35 +3443,117 @@ export function createMarioBadgeTexture() {
   return tex;
 }
 
-export function createVestTexture(palette) {
-  const key = `vest_${palette.vest}_${palette.helmet}_${palette.visor || ''}`;
+export function createSwatPatchTexture(label = 'SWAT', accent = '#e2e8f0', bg = '#0b0d12') {
+  const key = `swat_patch_${label}_${accent}_${bg}`;
+  if (_suitTexCache.has(key)) return _suitTexCache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 160;
+  c.height = 192;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 160, 192);
+
+  // Shield border
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(16, 16); ctx.lineTo(144, 16);
+  ctx.lineTo(144, 118); ctx.quadraticCurveTo(80, 182, 16, 118);
+  ctx.closePath();
+  ctx.stroke();
+
+  // Upper unit text
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 80, 48);
+
+  // Stylized spread raven/eagle emblem
+  ctx.beginPath();
+  ctx.moveTo(80, 74);
+  ctx.lineTo(128, 92);
+  ctx.lineTo(110, 114);
+  ctx.lineTo(90, 108);
+  ctx.lineTo(80, 146);
+  ctx.lineTo(70, 108);
+  ctx.lineTo(50, 114);
+  ctx.lineTo(32, 92);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { sharedTex: true };
+  _suitTexCache.set(key, tex);
+  return tex;
+}
+
+export function createVestPlacardTexture(label = 'SWAT', bg = '#11161d', fg = '#f8fafc') {
+  const key = `placard_${label}_${bg}_${fg}`;
   if (_suitTexCache.has(key)) return _suitTexCache.get(key);
 
   const c = document.createElement('canvas');
   c.width = 256;
-  c.height = 256;
+  c.height = 96;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = palette.vest || '#1e293b';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 96);
+  // Nylon stitching border
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(6, 6, 244, 84);
+  ctx.setLineDash([]);
+  // Crisp tactical stencil label
+  ctx.fillStyle = fg;
+  ctx.font = 'bold 54px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 52);
 
-  // Heavy Cordura ballistic nylon weave + MOLLE webbing + stitched chest velcro panel
-  ctx.fillStyle = 'rgba(0,0,0,0.16)';
-  for (let y = 0; y < 256; y += 6) ctx.fillRect(0, y, 256, 2);
-  for (let x = 0; x < 256; x += 6) ctx.fillRect(x, 0, 2, 256);
-  for (let y = 26; y < 240; y += 30) {
-    ctx.fillStyle = 'rgba(0,0,0,0.30)';
-    ctx.fillRect(0, y, 256, 10);
-    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
-    ctx.lineWidth = 1.5;
-    for (let x = 16; x < 256; x += 32) {
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 10); ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData = { sharedTex: true };
+  _suitTexCache.set(key, tex);
+  return tex;
+}
+
+export function createVestTexture(palette) {
+  const key = `vest_v2_${palette.vest}_${palette.helmet}_${palette.visor || ''}`;
+  if (_suitTexCache.has(key)) return _suitTexCache.get(key);
+
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = palette.vest || '#14171c';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Heavy 1000D Cordura ballistic nylon cross-weave
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  for (let y = 0; y < 512; y += 6) ctx.fillRect(0, y, 512, 2);
+  for (let x = 0; x < 512; x += 6) ctx.fillRect(x, 0, 2, 512);
+
+  // Horizontal MOLLE webbing PALS loops + vertical bar-tack stitching
+  for (let y = 52; y < 480; y += 44) {
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(0, y, 512, 16);
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(0, y + 16, 512, 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 2;
+    for (let x = 24; x < 512; x += 48) {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 16); ctx.stroke();
     }
   }
-  ctx.fillStyle = 'rgba(255,255,255,0.08)';
-  ctx.fillRect(72, 48, 112, 32);
-  ctx.strokeStyle = palette.visor || 'rgba(255,255,255,0.22)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(72, 48, 112, 32);
+  // Upper front & back Velcro loop panels
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  ctx.fillRect(148, 86, 216, 58);
+  ctx.strokeStyle = palette.visor || 'rgba(255,255,255,0.24)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(148, 86, 216, 58);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -3729,6 +3972,7 @@ export function disposeObject3D(root) {
         }
         if (!isCached) {
           if (m.map && !m.map.userData?.sharedTex && !m.userData?.sharedTex) m.map.dispose();
+          if (m.bumpMap && !m.bumpMap.userData?.sharedTex && !m.userData?.sharedTex) m.bumpMap.dispose();
           if (m.emissiveMap && !m.emissiveMap.userData?.sharedTex && !m.userData?.sharedTex) m.emissiveMap.dispose();
           m.dispose();
         }

@@ -2282,6 +2282,16 @@ html, body {
   border-color: #ffffff;
   color: #07090d;
 }
+.ep-m-claim-btn.claimed {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #86efac;
+  cursor: default;
+}
+.ep-mission-card.claimed {
+  opacity: 0.72;
+  border-color: rgba(74, 222, 128, 0.28);
+}
 
 .avatar-pick-btn.pass-locked {
   opacity: 0.42;
@@ -2292,6 +2302,71 @@ html, body {
   border-color: rgba(255, 255, 255, 0.5);
 }
 
+.gold-pass-name {
+  background: linear-gradient(90deg, #fef08a 0%, #facc15 45%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.35);
+  font-weight: 900;
+}
+input.gold-pass-name {
+  background: rgba(250, 204, 21, 0.12) !important;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: #facc15 !important;
+  border-color: rgba(250, 204, 21, 0.55) !important;
+  text-shadow: 0 0 8px rgba(250, 204, 21, 0.35);
+}
 
+.set-quit-warn {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fca5a5;
+  align-self: center;
+}
 
-
+.spectate-bar {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: rgba(8, 12, 20, 0.88);
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(8px);
+}
+.spec-nav-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.spec-info {
+  text-align: center;
+  min-width: 155px;
+}
+.spec-kicker {
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #38bdf8;
+}
+.spec-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+}

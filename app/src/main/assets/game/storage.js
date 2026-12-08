@@ -57,10 +57,12 @@ export const DEFAULT_HUD_BUTTONS = {
 
 export function createDefaultElitePass() {
   return {
+    seasonId: ELITE_PASS_CONFIG.seasonId,
     xp: 0,
     unlockedPct: 0,
     claimedFree: [],
     claimedPaid: [],
+    claimedMissions: [],
     missions: {
       kills: 0,
       headshots: 0,
@@ -215,6 +217,18 @@ export function loadSaveData() {
 export function normalizeElitePassObj(raw) {
   const base = createDefaultElitePass();
   if (!raw || typeof raw !== 'object') return base;
+  const rawSeasonId = raw.seasonId == null ? ELITE_PASS_CONFIG.seasonId : Number(raw.seasonId);
+  const seasonExpired = rawSeasonId !== ELITE_PASS_CONFIG.seasonId;
+  const equippedAv = typeof raw.equippedAvatarKey === 'string' ? raw.equippedAvatarKey : '';
+  const unlockedAv = Array.from(new Set((Array.isArray(raw.unlockedAvatarIds) ? raw.unlockedAvatarIds : []).map(String)));
+  if (seasonExpired) {
+    return {
+      ...base,
+      seasonId: ELITE_PASS_CONFIG.seasonId,
+      equippedAvatarKey: equippedAv,
+      unlockedAvatarIds: unlockedAv,
+    };
+  }
   const pct = Number(raw.unlockedPct || 0);
   const maxTier = ELITE_PASS_CONFIG.maxTiers;
   const dedupeTiers = (arr) => Array.from(
@@ -226,10 +240,12 @@ export function normalizeElitePassObj(raw) {
   ).sort((a, b) => a - b);
 
   return {
+    seasonId: ELITE_PASS_CONFIG.seasonId,
     xp: Math.max(0, Math.round(Number(raw.xp || 0))),
     unlockedPct: pct >= 100 ? 100 : pct >= 50 ? 50 : 0,
     claimedFree: dedupeTiers(raw.claimedFree),
     claimedPaid: dedupeTiers(raw.claimedPaid),
+    claimedMissions: Array.from(new Set((Array.isArray(raw.claimedMissions) ? raw.claimedMissions : []).map(String))),
     missions: {
       kills: Math.max(0, Number(raw.missions?.kills || 0)),
       headshots: Math.max(0, Number(raw.missions?.headshots || 0)),
@@ -245,8 +261,8 @@ export function normalizeElitePassObj(raw) {
       matches: Math.max(0, Number(raw.missions?.matches || 0)),
       wins: Math.max(0, Number(raw.missions?.wins || 0)),
     },
-    equippedAvatarKey: typeof raw.equippedAvatarKey === 'string' ? raw.equippedAvatarKey : '',
-    unlockedAvatarIds: Array.from(new Set((Array.isArray(raw.unlockedAvatarIds) ? raw.unlockedAvatarIds : []).map(String))),
+    equippedAvatarKey: equippedAv,
+    unlockedAvatarIds: unlockedAv,
   };
 }
 
@@ -266,10 +282,12 @@ export function mergeElitePassMonotonic(localEpRaw, remoteEpRaw) {
     mergedMissions[k] = Math.max(localEp.missions[k] || 0, remoteEp.missions[k] || 0);
   }
   return {
+    seasonId: ELITE_PASS_CONFIG.seasonId,
     xp: Math.max(localEp.xp, remoteEp.xp),
     unlockedPct: Math.max(localEp.unlockedPct, remoteEp.unlockedPct),
     claimedFree: unionTiers(localEp.claimedFree, remoteEp.claimedFree),
     claimedPaid: unionTiers(localEp.claimedPaid, remoteEp.claimedPaid),
+    claimedMissions: Array.from(new Set([...(localEp.claimedMissions || []), ...(remoteEp.claimedMissions || [])])),
     missions: mergedMissions,
     equippedAvatarKey: remoteEp.equippedAvatarKey || localEp.equippedAvatarKey || '',
     unlockedAvatarIds: Array.from(new Set([...localEp.unlockedAvatarIds, ...remoteEp.unlockedAvatarIds])),
@@ -493,6 +511,11 @@ export function ensureElitePassState(save) {
     return save.elitePass;
   }
   const ep = save.elitePass;
+  if (ep.seasonId != null && Number(ep.seasonId) !== ELITE_PASS_CONFIG.seasonId) {
+    save.elitePass = normalizeElitePassObj(ep);
+    return save.elitePass;
+  }
+  ep.seasonId = ELITE_PASS_CONFIG.seasonId;
   if (typeof ep.xp !== 'number' || !Number.isFinite(ep.xp) || ep.xp < 0) {
     ep.xp = Math.max(0, Math.round(Number(ep.xp || 0)));
   }
@@ -500,6 +523,7 @@ export function ensureElitePassState(save) {
   ep.unlockedPct = pct >= 100 ? 100 : pct >= 50 ? 50 : 0;
   if (!Array.isArray(ep.claimedFree)) ep.claimedFree = [];
   if (!Array.isArray(ep.claimedPaid)) ep.claimedPaid = [];
+  if (!Array.isArray(ep.claimedMissions)) ep.claimedMissions = [];
   if (!ep.missions || typeof ep.missions !== 'object') ep.missions = {};
   const missionKeys = [
     'kills', 'headshots', 'damageDealt', 'rifleKills', 'smgKills', 'shotgunKills',
@@ -513,6 +537,15 @@ export function ensureElitePassState(save) {
   if (typeof ep.equippedAvatarKey !== 'string') ep.equippedAvatarKey = '';
   if (!Array.isArray(ep.unlockedAvatarIds)) ep.unlockedAvatarIds = [];
   return ep;
+}
+
+export function isElitePassGoldName(save) {
+  if (!ELITE_PASS_CONFIG.seasonActive) return false;
+  const ep = save?.elitePass;
+  if (!ep) return false;
+  const sid = ep.seasonId == null ? ELITE_PASS_CONFIG.seasonId : Number(ep.seasonId);
+  if (sid !== ELITE_PASS_CONFIG.seasonId) return false;
+  return Number(ep.unlockedPct || 0) >= 50;
 }
 
 export function getElitePassTierInfo(save) {
@@ -730,10 +763,11 @@ export function recordElitePassMissionEvent(
 export function claimElitePassMission(save, missionObj) {
   if (!save || !missionObj) return { ok: false };
   const ep = ensureElitePassState(save);
+  if (ep.claimedMissions.includes(missionObj.id)) return { ok: false, reason: 'already_claimed' };
   const stat = missionObj.stat;
   const cur = Number(ep.missions?.[stat] || 0);
   if (cur < missionObj.target) return { ok: false, reason: 'incomplete' };
-  ep.missions[stat] = Math.max(0, cur - missionObj.target);
+  ep.claimedMissions.push(missionObj.id);
   ep.xp = (ep.xp || 0) + (missionObj.xpReward || 120);
   persistSaveData(save, { immediateCloud: true });
   return { ok: true, xpReward: missionObj.xpReward, info: getElitePassTierInfo(save) };

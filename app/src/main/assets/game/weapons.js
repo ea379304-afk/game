@@ -9,6 +9,7 @@ import {
 import { AGENT_SKINS, GLOVE_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
 import { createGloveHand, latheProfile } from './characterModel3D.js';
 import { ALL_KNIVES_CATALOG, buildKnifeMesh } from './matchFlowAndArsenal3D.js';
+import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsAndBallistics.js';
 
 const ALL_KNIFE_IDS = [
   'karambit',
@@ -182,7 +183,7 @@ export const WEAPONS = {
     category: 'Pistola',
     slot: 2,
     price: 200,
-    team: 'T',
+    team: 'BOTH',
     damage: 24,
     headshotMult: 3.1,
     armorPen: 0.48,
@@ -200,7 +201,7 @@ export const WEAPONS = {
     scopeMode: 'ads',
     killReward: 300,
     adsPose: { x: 0.0, y: -0.062, z: -0.23, rx: 0.005, ry: 0.0 },
-    desc: 'Pistola leve T com carregador de 20 balas.',
+    desc: 'Pistola leve com carregador de 20 balas.',
   },
   usp: {
     id: 'usp',
@@ -208,7 +209,7 @@ export const WEAPONS = {
     category: 'Pistola',
     slot: 2,
     price: 200,
-    team: 'CT',
+    team: 'BOTH',
     damage: 28,
     headshotMult: 3.35,
     armorPen: 0.54,
@@ -344,11 +345,11 @@ export const WEAPONS = {
   // === RIFLES (SLOT 1) ===
   akr: {
     id: 'akr',
-    name: 'AKR',
+    name: 'AK-47',
     category: 'Rifle de Assalto',
     slot: 1,
     price: 2700,
-    team: 'T',
+    team: 'BOTH',
     damage: 35,
     headshotMult: 3.6,
     armorPen: 0.78,
@@ -366,8 +367,8 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 38,
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.068, z: -0.23, rx: 0.0, ry: 0.0 },
-    desc: 'Rifle de alto impacto com mira 2x. 1 tiro na cabeça letal.',
+    adsPose: { x: 0.0, y: -0.055, z: -0.22, rx: 0.0, ry: 0.0 },
+    desc: 'AK-47 de alto impacto com mira 2x. 1 tiro na cabeça letal.',
   },
   m4a1: {
     id: 'm4a1',
@@ -375,7 +376,7 @@ export const WEAPONS = {
     category: 'Rifle de Assalto',
     slot: 1,
     price: 3100,
-    team: 'CT',
+    team: 'BOTH',
     damage: 31,
     headshotMult: 2.85,
     armorPen: 0.74,
@@ -3628,8 +3629,70 @@ export function createWeaponViewModel(
   agentSkin = null
 ) {
   const root = new THREE.Group();
-  const { weaponRoot, magMesh, boltMesh, butterflyRig, knifeRig, muzzlePos, ejectPos, leftGripAnchor, rightGripAnchor, handMode } =
-    buildSculptedWeaponGeometry(weaponId, skinId, isStatTrack, statCount);
+  let weaponRoot;
+  let magMesh = null;
+  let boltMesh = null;
+  let butterflyRig = null;
+  let knifeRig = null;
+  let muzzlePos;
+  let ejectPos;
+  let leftGripAnchor;
+  let rightGripAnchor;
+  let handMode;
+  let detailedRig = null;
+  let adsPoseOverride = null;
+
+  if (DETAILED_WEAPON_IDS.has(weaponId)) {
+    detailedRig = buildDetailedWeaponMesh(weaponId, skinId);
+    weaponRoot = new THREE.Group();
+    const isPistol = weaponId === 'deagle' || weaponId === 'usp';
+    handMode = isPistol ? 'pistol' : 'rifle';
+    const zOff = isPistol ? -0.15 : -0.24;
+
+    const offsetGroup = new THREE.Group();
+    offsetGroup.position.set(0, 0, zOff);
+    offsetGroup.add(detailedRig.mesh);
+    weaponRoot.add(offsetGroup);
+
+    if (isStatTrack) {
+      attachStatTrackCounter(offsetGroup, statCount, 0.030, 0.042, 0.03);
+    }
+
+    magMesh = detailedRig.magGroup;
+    rightGripAnchor = isPistol
+      ? new THREE.Vector3(0.014, -0.058, -0.087)
+      : new THREE.Vector3(0.014, -0.062, -0.121);
+    leftGripAnchor = isPistol
+      ? new THREE.Vector3(-0.016, -0.072, -0.095)
+      : new THREE.Vector3(-0.012, -0.022, weaponId === 'awm' ? -0.48 : -0.45);
+    ejectPos = isPistol
+      ? new THREE.Vector3(0.024, 0.045, -0.14)
+      : new THREE.Vector3(0.032, 0.042, -0.19);
+    const localMuzzleZ = detailedRig.muzzlePoint?.position?.z ?? -0.53;
+    muzzlePos = new THREE.Vector3(0, 0.035, zOff + localMuzzleZ);
+
+    if (isPistol) {
+      adsPoseOverride = { x: 0.0, y: -0.054, z: -0.20, rx: 0, ry: 0 };
+    } else if (weaponId === 'm4a1') {
+      adsPoseOverride = { x: 0.0, y: -0.075, z: -0.20, rx: 0, ry: 0 };
+    } else if (weaponId === 'awm') {
+      adsPoseOverride = { x: 0.0, y: -0.088, z: -0.20, rx: 0, ry: 0 };
+    } else {
+      adsPoseOverride = { x: 0.0, y: -0.055, z: -0.22, rx: 0, ry: 0 };
+    }
+  } else {
+    const sculpted = buildSculptedWeaponGeometry(weaponId, skinId, isStatTrack, statCount);
+    weaponRoot = sculpted.weaponRoot;
+    magMesh = sculpted.magMesh;
+    boltMesh = sculpted.boltMesh;
+    butterflyRig = sculpted.butterflyRig;
+    knifeRig = sculpted.knifeRig;
+    muzzlePos = sculpted.muzzlePos;
+    ejectPos = sculpted.ejectPos;
+    leftGripAnchor = sculpted.leftGripAnchor;
+    rightGripAnchor = sculpted.rightGripAnchor;
+    handMode = sculpted.handMode;
+  }
 
   root.add(weaponRoot);
 
@@ -3653,14 +3716,16 @@ export function createWeaponViewModel(
 
   const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(skinId));
   const isKnifeW = handMode === 'knife';
-  const specialFx = createWeaponSpecialEffects(weaponRoot, skinMeta, isKnifeW);
-  const lightningFx = skinMeta?.hasLightningEffect ? specialFx : null;
+  const allowFx = !(isKnifeW && Number(skinId) <= 0 && weaponId !== 'gold_knife');
+  const specialFx = allowFx ? createWeaponSpecialEffects(detailedRig ? detailedRig.mesh : weaponRoot, skinMeta, isKnifeW) : null;
+  const lightningFx = (allowFx && skinMeta?.hasLightningEffect) ? specialFx : null;
 
-  const adsPose = WEAPONS[weaponId]?.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
+  const adsPose = adsPoseOverride || WEAPONS[weaponId]?.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
 
   return {
     group: root,
     weaponRoot,
+    detailedRig,
     magMesh,
     boltMesh,
     butterflyRig,
@@ -3740,35 +3805,56 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
     c4Group.add(buckle);
   }
 
-  // Top dark CNC/PCB detonator housing plate
-  const pcbPlate = new THREE.Mesh(createWeaponBeveledBlock(0.118, 0.012, 0.146, 0.0022, 2), pcbMat);
+  // Top dark CNC/PCB detonator housing plate (widened so perimeter wire rails stay completely clear of LCD & keypad)
+  const pcbPlate = new THREE.Mesh(createWeaponBeveledBlock(0.136, 0.012, 0.148, 0.0022, 2), pcbMat);
   pcbPlate.position.set(0, 0.027, 0.002);
   c4Group.add(pcbPlate);
 
-  // Brass blasting cap + compact receiver antenna on front edge
-  const blastingCap = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.032, 12), brassCapMat);
+  // Corner stainless hex screws securing the PCB plate
+  for (const sx of [-0.060, 0.060]) {
+    for (const sz of [-0.062, 0.064]) {
+      const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.004, 6), metalClipMat);
+      screw.position.set(sx, 0.034, sz);
+      c4Group.add(screw);
+    }
+  }
+
+  // Brass blasting cap inserted into left block + front terminal block
+  const blastingCap = new THREE.Mesh(new THREE.CylinderGeometry(0.0068, 0.0068, 0.032, 12), brassCapMat);
   blastingCap.rotation.x = Math.PI / 2;
-  blastingCap.position.set(-0.046, 0.032, -0.056);
+  blastingCap.position.set(-0.056, 0.031, -0.054);
   c4Group.add(blastingCap);
   const antennaStub = new THREE.Mesh(new THREE.CylinderGeometry(0.0026, 0.0038, 0.048, 10), tapeMat);
-  antennaStub.position.set(0.048, 0.048, -0.060);
+  antennaStub.position.set(0.056, 0.048, -0.058);
   c4Group.add(antennaStub);
 
-  // Status arming LED dome next to screen
+  // Arming toggle switch & status LED dome on right rail
   const armLedMat = new THREE.MeshStandardMaterial({
     color: 0xef4444,
     emissive: 0xef4444,
     emissiveIntensity: 0.7,
     roughness: 0.2,
   });
-  const armLed = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 10, 10), armLedMat);
-  armLed.position.set(0.048, 0.035, -0.038);
+  const armLed = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 10, 10), armLedMat);
+  armLed.position.set(0.056, 0.035, -0.036);
   c4Group.add(armLed);
 
-  // Backlit LCD Screen displaying entered digits ('*******' -> '7355608')
+  const switchBase = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.004, 0.014), metalClipMat);
+  switchBase.position.set(-0.055, 0.034, -0.010);
+  c4Group.add(switchBase);
+  const switchLever = new THREE.Mesh(new THREE.CylinderGeometry(0.0018, 0.0018, 0.012, 8), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.35 }));
+  switchLever.position.set(-0.055, 0.040, -0.011);
+  switchLever.rotation.x = -0.35;
+  c4Group.add(switchLever);
+
+  // Recessed dark bezel around backlit LCD Screen ('*******' -> '7355608')
+  const lcdBezel = new THREE.Mesh(createWeaponBeveledBlock(0.094, 0.004, 0.040, 0.001, 2), tapeMat);
+  lcdBezel.position.set(0, 0.0335, -0.038);
+  c4Group.add(lcdBezel);
+
   const lcdScreenMat = new THREE.MeshBasicMaterial({ map: createC4LcdTexture('*******', false) });
-  const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.098, 0.038), lcdScreenMat);
-  lcdScreen.position.set(-0.004, 0.0345, -0.038);
+  const lcdScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.086, 0.033), lcdScreenMat);
+  lcdScreen.position.set(0, 0.036, -0.038);
   lcdScreen.rotation.x = -Math.PI / 2;
   c4Group.add(lcdScreen);
 
@@ -3800,21 +3886,31 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
     }
   }
 
-  // 4 braided multi-color detonator wires looped across left/right sides into blasting cap
+  // Side PCB wire terminal blocks (keep all wires organized along the outer perimeter, NEVER over keypad or LCD)
+  for (const side of [-1, 1]) {
+    const termF = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.012), metalClipMat);
+    termF.position.set(side * 0.056, 0.033, -0.052);
+    const termR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.006, 0.012), metalClipMat);
+    termR.position.set(side * 0.056, 0.033, 0.048);
+    c4Group.add(termF, termR);
+  }
+
+  // 4 cleanly routed outer perimeter detonator wires hugging the side channels outside keypad/LCD bounds
   const wireDefs = [
-    { col: 0xef4444, x0: -0.056, x1: -0.064, x2: -0.050 },
-    { col: 0xfacc15, x0: -0.044, x1: -0.056, x2: -0.042 },
-    { col: 0x3b82f6, x0: 0.046, x1: 0.062, x2: 0.046 },
-    { col: 0x22c55e, x0: 0.036, x1: 0.054, x2: 0.038 },
+    { col: 0xef4444, x0: -0.055, x1: -0.065, x2: -0.055, yArch: 0.038 },
+    { col: 0xfacc15, x0: -0.060, x1: -0.070, x2: -0.060, yArch: 0.035 },
+    { col: 0x3b82f6, x0: 0.055,  x1: 0.065,  x2: 0.055,  yArch: 0.038 },
+    { col: 0x22c55e, x0: 0.060,  x1: 0.070,  x2: 0.060,  yArch: 0.035 },
   ];
-  wireDefs.forEach((w, i) => {
+  wireDefs.forEach((w) => {
     const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(w.x0, 0.030, -0.056),
-      new THREE.Vector3(w.x1, 0.046 + (i % 2) * 0.006, -0.014),
-      new THREE.Vector3(w.x2, 0.030, 0.038),
+      new THREE.Vector3(w.x0, 0.033, -0.050),
+      new THREE.Vector3(w.x1, w.yArch, -0.012),
+      new THREE.Vector3(w.x1, w.yArch, 0.022),
+      new THREE.Vector3(w.x2, 0.033, 0.048),
     ]);
     const wire = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 14, 0.0026, 8, false),
+      new THREE.TubeGeometry(curve, 16, 0.0024, 8, false),
       new THREE.MeshStandardMaterial({ color: w.col, roughness: 0.42 })
     );
     c4Group.add(wire);
@@ -3930,7 +4026,8 @@ export function createWeaponWorldMesh(weaponId, skinId = 0, isStatTrack = false,
     statCount
   );
   const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(skinId));
-  const specialFx = createWeaponSpecialEffects(weaponRoot, skinMeta, handMode === 'knife');
+  const allowFx = !(handMode === 'knife' && Number(skinId) <= 0 && weaponId !== 'gold_knife');
+  const specialFx = allowFx ? createWeaponSpecialEffects(weaponRoot, skinMeta, handMode === 'knife') : null;
   if (specialFx) specialFx.trigger?.();
   weaponRoot.userData.specialFx = specialFx;
   weaponRoot.userData.rightGripAnchor = rightGripAnchor.clone();

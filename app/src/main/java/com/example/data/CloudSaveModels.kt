@@ -227,7 +227,7 @@ object CloudSaveMapper {
 
     private fun convertJsonValue(v: Any): Any? {
         return when (v) {
-            is JSONObject -> sanitizeNestedMap(v, 32)
+            is JSONObject -> sanitizeNestedMap(v, 64)
             is JSONArray -> {
                 val list = ArrayList<Any>()
                 for (i in 0 until minOf(v.length(), 64)) {

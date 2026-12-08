@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { AGENT_SKINS, GLOVE_SKINS } from './skinsData.js';
-import { ANIMATED_RGB_MATERIALS, createSuitTexture, createPantsTexture, createGloveTexture, disposeObject3D } from './skinMaterial.js';
+import {
+  ANIMATED_RGB_MATERIALS,
+  createSuitTexture,
+  createPantsTexture,
+  createGloveTexture,
+  getClothCreaseBumpTexture,
+  disposeObject3D,
+} from './skinMaterial.js';
 import { buildCharacterFootwear, applyCharacterOutfitDetails } from './characterDetails3D.js';
 import { createWeaponWorldMesh } from './weapons.js';
 
@@ -13,6 +20,8 @@ function makeMat(color, opts = {}) {
     emissiveIntensity: opts.emissiveIntensity ?? 0,
     side: opts.side ?? THREE.FrontSide,
     map: opts.map ?? null,
+    bumpMap: opts.bumpMap ?? null,
+    bumpScale: opts.bumpScale ?? 0.008,
     transparent: opts.transparent ?? false,
     opacity: opts.opacity ?? 1,
   });
@@ -431,7 +440,11 @@ function buildLimb({
   rBot,
   matUpper,
   matLower,
+  matSkin = null,
   isArm,
+  isShortSleeve = false,
+  isCargoPants = false,
+  hasWatch = false,
   gloveId,
   gloveSkin = null,
   gloveMat = null,
@@ -449,17 +462,17 @@ function buildLimb({
   root.rotation.order = 'YXZ';
 
   if (isArm) {
-    // Deltóide anatômico integrado ao ombro (sem esfera solta flutuando)
+    // Deltóide anatômico esculpido e integrado ao ombro
     const side = isLeft ? 1 : -1;
     const deltoid = new THREE.Mesh(
       latheProfile(
         [
-          [rTop * 0.88, -0.10],
-          [rTop * 1.12, -0.04],
-          [rTop * 0.90, 0.025],
+          [rTop * 0.90, -0.105],
+          [rTop * 1.15, -0.042],
+          [rTop * 0.94, 0.026],
         ],
-        18,
-        1.06,
+        20,
+        1.08,
         0.98
       ),
       matUpper
@@ -467,26 +480,96 @@ function buildLimb({
     deltoid.position.set(-side * 0.012, 0, 0);
     deltoid.castShadow = true;
     root.add(deltoid);
-  }
 
-  // Segmento superior com curvatura muscular anatômica e cúpula de articulação embutida
-  const upper = new THREE.Mesh(
-    latheProfile(
-      [
-        [rMid * 0.86, -upperLen - rMid * 0.30],
-        [rMid * 0.96, -upperLen - rMid * 0.08],
-        [rMid * 1.00, -upperLen * 0.86],
-        [(rTop + rMid) * 0.56, -upperLen * 0.44],
-        [rTop * 1.04, -upperLen * 0.14],
-        [rTop * 0.94, rTop * 0.14],
-        [0.010, rTop * 0.44],
-      ],
-      18
-    ),
-    matUpper
-  );
-  upper.castShadow = true;
-  root.add(upper);
+    if (isShortSleeve && matSkin) {
+      // Manga curta com bainha dobrada realista e antebraço/bíceps inferior exposto
+      const sleeveMesh = new THREE.Mesh(
+        latheProfile(
+          [
+            [rMid * 1.08, -upperLen * 0.72],
+            [rMid * 1.14, -upperLen * 0.66],
+            [rTop * 1.07, -upperLen * 0.30],
+            [rTop * 1.06, -upperLen * 0.10],
+            [rTop * 0.94, rTop * 0.16],
+            [0.010, rTop * 0.42],
+          ],
+          20
+        ),
+        matUpper
+      );
+      sleeveMesh.castShadow = true;
+      root.add(sleeveMesh);
+
+      const cuffRoll = new THREE.Mesh(
+        new THREE.TorusGeometry(rMid * 1.07, 0.0085, 8, 20),
+        matUpper
+      );
+      cuffRoll.rotation.x = Math.PI / 2;
+      cuffRoll.position.y = -upperLen * 0.69;
+      root.add(cuffRoll);
+
+      const bareElbowArm = new THREE.Mesh(
+        latheProfile(
+          [
+            [rMid * 0.84, -upperLen - rMid * 0.28],
+            [rMid * 0.94, -upperLen - rMid * 0.06],
+            [rMid * 0.98, -upperLen * 0.86],
+            [rMid * 1.02, -upperLen * 0.68],
+            [0.012, -upperLen * 0.58],
+          ],
+          18
+        ),
+        matSkin
+      );
+      bareElbowArm.castShadow = true;
+      root.add(bareElbowArm);
+    } else {
+      const upper = new THREE.Mesh(
+        latheProfile(
+          [
+            [rMid * 0.86, -upperLen - rMid * 0.30],
+            [rMid * 0.96, -upperLen - rMid * 0.08],
+            [rMid * 1.04, -upperLen * 0.84],
+            [rMid * 0.96, -upperLen * 0.66],
+            [(rTop + rMid) * 0.58, -upperLen * 0.42],
+            [rTop * 1.06, -upperLen * 0.14],
+            [rTop * 0.94, rTop * 0.14],
+            [0.010, rTop * 0.44],
+          ],
+          20
+        ),
+        matUpper
+      );
+      upper.castShadow = true;
+      root.add(upper);
+    }
+  } else {
+    // Coxa anatômica (quadríceps definido ou calça cargo com dobras reais de tecido)
+    const upperPts = isCargoPants
+      ? [
+          [rMid * 0.86, -upperLen - rMid * 0.28],
+          [rMid * 0.98, -upperLen - rMid * 0.06],
+          [rMid * 1.06, -upperLen * 0.86],
+          [rMid * 0.99, -upperLen * 0.72],
+          [(rTop + rMid) * 0.59, -upperLen * 0.50],
+          [rTop * 1.11, -upperLen * 0.26],
+          [rTop * 1.06, -upperLen * 0.10],
+          [rTop * 0.94, rTop * 0.16],
+          [0.012, rTop * 0.42],
+        ]
+      : [
+          [rMid * 0.86, -upperLen - rMid * 0.28],
+          [rMid * 0.96, -upperLen - rMid * 0.06],
+          [rMid * 1.00, -upperLen * 0.86],
+          [(rTop + rMid) * 0.57, -upperLen * 0.44],
+          [rTop * 1.07, -upperLen * 0.16],
+          [rTop * 0.94, rTop * 0.15],
+          [0.010, rTop * 0.44],
+        ];
+    const upper = new THREE.Mesh(latheProfile(upperPts, 20), matUpper);
+    upper.castShadow = true;
+    root.add(upper);
+  }
 
   const joint = new THREE.Group();
   joint.name = `${name}Joint`;
@@ -501,23 +584,63 @@ function buildLimb({
     joint.rotation.set(0.08, 0, 0);
   }
 
-  const lower = new THREE.Mesh(
-    latheProfile(
-      [
-        [rBot * 0.94, -lowerLen - rBot * 0.12],
-        [rBot, -lowerLen],
-        [rMid * 0.86, -lowerLen * 0.68],
-        [rMid * 1.02, -lowerLen * 0.28],
+  const lowerPts = isArm
+    ? [
+        [rBot * 0.92, -lowerLen - rBot * 0.12],
+        [rBot * 0.96, -lowerLen],
+        [rBot * 1.03, -lowerLen * 0.76],
+        [rMid * 1.08, -lowerLen * 0.30],
         [rMid * 0.94, -0.01],
         [rMid * 0.84, rMid * 0.16],
         [0.010, rMid * 0.32],
-      ],
-      18
-    ),
-    matLower
+      ]
+    : isCargoPants
+      ? [
+          [rBot * 0.96, -lowerLen - rBot * 0.10],
+          [rBot * 1.05, -lowerLen + 0.015],
+          [rBot * 1.18, -lowerLen * 0.82],
+          [rMid * 0.92, -lowerLen * 0.62],
+          [rMid * 1.08, -lowerLen * 0.32],
+          [rMid * 0.96, -0.02],
+          [rMid * 0.85, rMid * 0.16],
+          [0.010, rMid * 0.32],
+        ]
+      : [
+          [rBot * 0.94, -lowerLen - rBot * 0.12],
+          [rBot, -lowerLen],
+          [rMid * 0.88, -lowerLen * 0.68],
+          [rMid * 1.09, -lowerLen * 0.30],
+          [rMid * 0.94, -0.01],
+          [rMid * 0.84, rMid * 0.16],
+          [0.010, rMid * 0.32],
+        ];
+
+  const lower = new THREE.Mesh(
+    latheProfile(lowerPts, 20),
+    isArm && isShortSleeve && matSkin ? matSkin : matLower
   );
   lower.castShadow = true;
   joint.add(lower);
+
+  // Relógio tático no punho esquerdo de operadores com manga curta
+  if (isArm && hasWatch && isLeft) {
+    const watchStrapMat = makeMat(0x090b0f, { roughness: 0.65, metalness: 0.18 });
+    const watchFaceMat = makeMat(0x1e293b, { roughness: 0.20, metalness: 0.78 });
+    const strap = new THREE.Mesh(
+      new THREE.TorusGeometry(rBot * 0.98, 0.006, 8, 18),
+      watchStrapMat
+    );
+    strap.rotation.x = Math.PI / 2;
+    strap.position.set(0, -lowerLen * 0.88, 0);
+    joint.add(strap);
+    const dial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.016, 0.010, 14),
+      watchFaceMat
+    );
+    dial.rotation.z = Math.PI / 2;
+    dial.position.set(rBot * 0.94, -lowerLen * 0.88, 0.008);
+    joint.add(dial);
+  }
 
   const end = new THREE.Group();
   end.name = `${name}End`;
@@ -641,8 +764,8 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     ct_default_patrol: {
       torso: pal?.suit || 0x334155, leg: pal?.pants || 0x273447, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x334155,
       helmet: pal?.helmet || 0x2b4c7e, vest: pal?.vest || 0x1e293b, visor: pal?.visor || 0x4fc3f7,
-      sx: 1.02, sz: 0.72, sw: 0.212, ch: 0.46,
-      arT: 0.062, arM: 0.054, arB: 0.044, lrT: 0.086, lrM: 0.074, lrB: 0.056, hs: 1.0,
+      sx: 1.03, sz: 0.72, sw: 0.214, ch: 0.46,
+      arT: 0.064, arM: 0.056, arB: 0.044, lrT: 0.088, lrM: 0.075, lrB: 0.056, hs: 1.0,
     },
     tr_default_raider: {
       torso: pal?.suit || 0x6d4c41, leg: pal?.pants || 0x4a372d, head: pal?.skin || 0xcfa07b, arm: pal?.suit || 0x6d4c41,
@@ -651,10 +774,10 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       arT: 0.060, arM: 0.053, arB: 0.043, lrT: 0.084, lrM: 0.072, lrB: 0.055, hs: 1.0,
     },
     ct_urban_tactical: {
-      torso: pal?.suit || 0x4b5563, leg: pal?.pants || 0x374151, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x4b5563,
-      helmet: pal?.helmet || 0x374151, vest: pal?.vest || 0x1f2937, visor: pal?.visor || 0x93c5fd,
-      sx: 1.03, sz: 0.73, sw: 0.216, ch: 0.465,
-      arT: 0.063, arM: 0.055, arB: 0.045, lrT: 0.087, lrM: 0.075, lrB: 0.057, hs: 1.0,
+      torso: pal?.suit || 0x14171c, leg: pal?.pants || 0x111318, head: pal?.skin || 0xd8a682, arm: pal?.suit || 0x14171c,
+      helmet: pal?.helmet || 0x14171c, vest: pal?.vest || 0x0e1015, visor: pal?.visor || 0x93c5fd,
+      sx: 1.05, sz: 0.74, sw: 0.218, ch: 0.465,
+      arT: 0.066, arM: 0.058, arB: 0.045, lrT: 0.089, lrM: 0.076, lrB: 0.057, hs: 1.0,
     },
     tr_desert_shadow: {
       torso: pal?.suit || 0x785c3a, leg: pal?.pants || 0x57432a, head: pal?.skin || 0xc99772, arm: pal?.suit || 0x785c3a,
@@ -675,9 +798,9 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       arT: 0.066, arM: 0.058, arB: 0.047, lrT: 0.089, lrM: 0.077, lrB: 0.058, hs: 1.02,
     },
     hulk: {
-      torso: 0x2e7d32, leg: 0x5b21b6, head: 0x2e7d32, arm: 0x2e7d32,
-      sx: 1.42, sz: 0.95, sw: 0.30, ch: 0.52,
-      arT: 0.105, arM: 0.096, arB: 0.078, lrT: 0.122, lrM: 0.108, lrB: 0.082, hs: 1.38,
+      torso: 0x2e7d32, leg: 0x2e7d32, head: 0x2e7d32, arm: 0x2e7d32,
+      sx: 1.44, sz: 0.98, sw: 0.305, ch: 0.52,
+      arT: 0.110, arM: 0.098, arB: 0.078, lrT: 0.126, lrM: 0.112, lrB: 0.084, hs: 1.38,
     },
     dino: {
       torso: 0x15803d, leg: 0x166534, head: 0x15803d, arm: 0x15803d,
@@ -686,27 +809,27 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     },
     iron_man: {
       torso: 0xa81818, leg: 0x8f1414, head: 0xa81818, arm: 0xa81818,
-      metal: 0.88, rough: 0.22, sx: 1.06, sz: 0.76, sw: 0.22, ch: 0.45,
-      arT: 0.068, arM: 0.060, arB: 0.050, lrT: 0.090, lrM: 0.080, lrB: 0.062, hs: 1.05,
+      metal: 0.90, rough: 0.20, sx: 1.08, sz: 0.77, sw: 0.224, ch: 0.455,
+      arT: 0.069, arM: 0.060, arB: 0.049, lrT: 0.091, lrM: 0.080, lrB: 0.061, hs: 1.05,
     },
     batman: {
       torso: 0x22262e, leg: 0x15171c, head: 0x15171c, arm: 0x22262e,
-      sx: 1.10, sz: 0.76, sw: 0.225, ch: 0.45,
-      arT: 0.068, arM: 0.060, arB: 0.050, lrT: 0.090, lrM: 0.080, lrB: 0.062, hs: 1.05,
+      sx: 1.11, sz: 0.77, sw: 0.226, ch: 0.455,
+      arT: 0.069, arM: 0.060, arB: 0.050, lrT: 0.091, lrM: 0.080, lrB: 0.062, hs: 1.05,
     },
     superman: {
       torso: 0x1b5dd6, leg: 0x1b5dd6, head: 0xeab996, arm: 0x1b5dd6,
-      sx: 1.12, sz: 0.78, sw: 0.23, ch: 0.46,
+      sx: 1.13, sz: 0.78, sw: 0.232, ch: 0.46,
       arT: 0.072, arM: 0.064, arB: 0.052, lrT: 0.092, lrM: 0.082, lrB: 0.062, hs: 1.05,
     },
     flash: {
       torso: 0xd11b22, leg: 0xd11b22, head: 0xd11b22, arm: 0xd11b22,
-      sx: 1.02, sz: 0.72, sw: 0.21, ch: 0.44,
-      arT: 0.062, arM: 0.056, arB: 0.046, lrT: 0.084, lrM: 0.075, lrB: 0.058, hs: 1.0,
+      sx: 1.03, sz: 0.72, sw: 0.212, ch: 0.44,
+      arT: 0.063, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.075, lrB: 0.058, hs: 1.0,
     },
     deadpool: {
       torso: 0xb81d24, leg: 0x1a1c20, head: 0xb81d24, arm: 0xb81d24,
-      sx: 1.02, sz: 0.72, sw: 0.215, ch: 0.44,
+      sx: 1.03, sz: 0.72, sw: 0.216, ch: 0.44,
       arT: 0.064, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.02,
     },
     spider_man: {
@@ -740,7 +863,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       arT: 0.058, arM: 0.052, arB: 0.044, lrT: 0.080, lrM: 0.072, lrB: 0.055, hs: 0.98,
     },
     money_heist: {
-      torso: 0xc92626, leg: 0xc92626, head: 0xf3f0ea, arm: 0xc92626,
+      torso: 0xc92626, leg: 0xc92626, head: 0xe8b896, arm: 0xc92626,
       sx: 1.03, sz: 0.74, sw: 0.215, ch: 0.44,
       arT: 0.063, arM: 0.056, arB: 0.046, lrT: 0.085, lrM: 0.076, lrB: 0.058, hs: 1.0,
     },
@@ -860,13 +983,72 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     skinKey === 'oni_samurai' ||
     skinKey === 'phantom_specter';
 
-  const matTorso = makeMat(suitTex ? 0xffffff : sp.torso, { map: suitTex, metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.55 });
-  const matLeg = makeMat(pantsTex ? 0xffffff : (skinKey === 'hulk' ? sp.torso : sp.leg), { map: pantsTex, metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.60 });
-  const matHead = makeMat(sp.head, { metalness: sp.metal ?? 0.12, roughness: sp.rough ?? 0.60 });
+  const isArmorSkin =
+    skinKey === 'iron_man' ||
+    skinKey === 'valkyrie_prime' ||
+    skinKey === 'oni_samurai' ||
+    skinKey === 'ct_cobalt_breacher' ||
+    skinKey === 'batman' ||
+    skinKey === 'deathstroke';
+  const isMuscleSkin = skinKey === 'hulk' || skinKey === 'dino';
+  const isCargoPants =
+    skinKey === 'ct_default_patrol' ||
+    skinKey === 'tr_default_raider' ||
+    skinKey === 'ct_urban_tactical' ||
+    skinKey === 'tr_desert_shadow' ||
+    skinKey === 'ct_cobalt_breacher' ||
+    skinKey === 'tr_rust_enforcer' ||
+    skinKey === 'soldier' ||
+    skinKey === 'deathstroke' ||
+    skinKey === 'money_heist' ||
+    skinKey === 'pedreiro' ||
+    skinKey === 'mecanico' ||
+    skinKey === 'lenhador' ||
+    skinKey === 'phantom_specter';
+
+  const isShortSleeve =
+    skinKey === 'ct_urban_tactical' ||
+    skinKey === 'ct_default_patrol' ||
+    skinKey === 'soldier' ||
+    skinKey === 'chaves' ||
+    skinKey === 'pedreiro';
+
+  const bumpTorsoTex = getClothCreaseBumpTexture(isArmorSkin ? 'armor' : isMuscleSkin ? 'muscle' : 'cloth');
+  const bumpLegTex = getClothCreaseBumpTexture(isArmorSkin ? 'armor' : isMuscleSkin ? 'muscle' : isCargoPants ? 'cargo' : 'cloth');
+
+  const matTorso = makeMat(suitTex ? 0xffffff : sp.torso, {
+    map: suitTex,
+    bumpMap: bumpTorsoTex,
+    bumpScale: isArmorSkin ? 0.005 : isMuscleSkin ? 0.014 : 0.011,
+    metalness: sp.metal ?? 0.12,
+    roughness: sp.rough ?? 0.56,
+  });
+  const matLeg = makeMat(pantsTex ? 0xffffff : (skinKey === 'hulk' ? sp.torso : sp.leg), {
+    map: pantsTex,
+    bumpMap: bumpLegTex,
+    bumpScale: isArmorSkin ? 0.005 : isMuscleSkin ? 0.013 : 0.012,
+    metalness: sp.metal ?? 0.10,
+    roughness: sp.rough ?? 0.62,
+  });
+  const matHead = makeMat(sp.head, {
+    bumpMap: isArmorSkin ? bumpTorsoTex : null,
+    bumpScale: 0.003,
+    metalness: sp.metal ?? 0.08,
+    roughness: sp.rough ?? 0.58,
+  });
+  const skinColorHex = pal?.skin || (skinKey === 'hulk' ? 0x2e7d32 : sp.head) || 0xd8a682;
+  const matSkin = makeMat(skinColorHex, {
+    bumpMap: isMuscleSkin ? getClothCreaseBumpTexture('muscle') : null,
+    bumpScale: 0.009,
+    metalness: 0.03,
+    roughness: 0.58,
+  });
   const matArm = makeMat(patternedSleeveArm ? 0xffffff : sp.arm, {
     map: patternedSleeveArm ? suitTex : null,
+    bumpMap: bumpTorsoTex,
+    bumpScale: isArmorSkin ? 0.005 : isMuscleSkin ? 0.013 : 0.010,
     metalness: sp.metal ?? 0.12,
-    roughness: sp.rough ?? 0.55,
+    roughness: sp.rough ?? 0.56,
   });
 
   if (skinKey === 'dino') {
@@ -876,17 +1058,17 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   // Alinha o pescoço diretamente ao topo do tronco (sem vão vertical)
   neck.position.set(0, sp.ch - 0.23, 0.01);
 
-  // Pélvis ergonômica contínua (LatheGeometry anatômica ao invés de bloco retangular)
+  // Pélvis ergonômica contínua (com dobras naturais da roupa/cós)
   const hipBlock = new THREE.Mesh(
     latheProfile(
       [
         [0.146, -0.058],
-        [0.168, -0.008],
-        [0.158, 0.050],
-        [0.140, 0.092],
+        [0.170, -0.008],
+        [0.160, 0.050],
+        [0.142, 0.092],
         [0.010, 0.105],
       ],
-      22,
+      24,
       sp.sx,
       sp.sz * 0.96
     ),
@@ -896,20 +1078,23 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   hipBlock.castShadow = true;
   pelvis.add(hipBlock);
 
-  // Tronco humano atlético contínuo (cintura afilada -> oblíquos -> caixa torácica -> peitoral -> trapézio)
+  // Tronco humano atlético com relevo peitoral, cintura marcada, dobras na camisa e ombros anatômicos
   const torso = new THREE.Mesh(
     latheProfile(
       [
-        [0.136, -0.05],
-        [0.138, 0.06],
-        [0.154, 0.16],
-        [0.178, 0.26],
-        [0.198, 0.35],
-        [0.192, sp.ch - 0.04],
-        [0.154, sp.ch + 0.015],
-        [0.088, sp.ch + 0.032],
+        [0.134, -0.048],
+        [0.142, 0.018],
+        [0.136, 0.058],
+        [0.148, 0.128],
+        [0.170, 0.210],
+        [0.194, 0.295],
+        [0.205, 0.360],
+        [0.196, sp.ch - 0.04],
+        [0.164, sp.ch + 0.006],
+        [0.106, sp.ch + 0.028],
+        [0.068, sp.ch + 0.036],
       ],
-      24,
+      28,
       sp.sx,
       sp.sz
     ),
@@ -918,35 +1103,100 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   torso.castShadow = true;
   spine.add(torso);
 
-  // Pescoço sólido conectando tórax e cabeça sem espaço vazio
+  // Pescoço anatômico (trapézio inclinado, esterno-cleido-mastoideus e clavícula — NUNCA cano PVC reto)
+  const isSuitedNeck =
+    skinKey === 'iron_man' ||
+    skinKey === 'spider_man' ||
+    skinKey === 'black_spider_man' ||
+    skinKey === 'deadpool' ||
+    skinKey === 'flash' ||
+    skinKey === 'batman' ||
+    skinKey === 'deathstroke' ||
+    skinKey === 'valkyrie_prime' ||
+    skinKey === 'oni_samurai' ||
+    skinKey === 'phantom_specter' ||
+    skinKey === 'dino';
+  const neckMat = isSuitedNeck ? matTorso : matSkin;
+  const neckWScale = Math.min(sp.sx, skinKey === 'hulk' ? 1.38 : 1.15);
+  const trapWScale = Math.min(sp.sx * 1.08, skinKey === 'hulk' ? 1.52 : 1.24);
+
   const neckMesh = new THREE.Mesh(
     latheProfile(
       [
-        [0.078 * Math.min(sp.sx, 1.25), -0.025],
-        [0.066 * Math.min(sp.sx, 1.22), 0.048],
-        [0.062 * Math.min(sp.sx, 1.18), 0.12],
+        [0.118 * trapWScale, -0.048],
+        [0.088 * neckWScale, -0.010],
+        [0.066 * neckWScale, 0.028],
+        [0.058 * neckWScale, 0.070],
+        [0.062 * neckWScale, 0.106],
+        [0.068 * neckWScale, 0.136],
       ],
-      16
+      20,
+      1.05,
+      0.95
     ),
-    matHead
+    neckMat
   );
   neckMesh.castShadow = true;
   neck.add(neckMesh);
 
-  // Cabeça com maxilar definido, maçãs do rosto e crânio natural
+  // Tendões esternocleidomastóideos, clavículas e laringe para pescoço humano realista
+  if (!isSuitedNeck) {
+    for (const side of [-1, 1]) {
+      const sterno = new THREE.Mesh(
+        curvedPath(
+          [
+            [side * 0.052 * neckWScale, 0.104, -0.012],
+            [side * 0.038 * neckWScale, 0.052, 0.026],
+            [side * 0.015 * neckWScale, -0.004, 0.058],
+          ],
+          0.014 * Math.min(neckWScale, 1.25),
+          12,
+          8
+        ),
+        neckMat
+      );
+      neck.add(sterno);
+
+      const clavicle = new THREE.Mesh(
+        curvedPath(
+          [
+            [side * 0.022 * trapWScale, -0.014, 0.066],
+            [side * 0.072 * trapWScale, -0.018, 0.048],
+            [side * 0.118 * trapWScale, -0.026, 0.016],
+          ],
+          0.013,
+          10,
+          8
+        ),
+        neckMat
+      );
+      neck.add(clavicle);
+    }
+    const adamsApple = new THREE.Mesh(
+      new THREE.SphereGeometry(0.013 * Math.min(neckWScale, 1.2), 10, 8),
+      neckMat
+    );
+    adamsApple.scale.set(0.85, 1.15, 0.90);
+    adamsApple.position.set(0, 0.058, 0.058 * neckWScale);
+    neck.add(adamsApple);
+  }
+
+  // Cabeça com crânio e mandíbula esculpidos (sem formato de "boneco massinha")
   const head = new THREE.Mesh(
     latheProfile(
       [
-        [0.050, -0.006],
-        [0.078, 0.040],
-        [0.098, 0.095],
-        [0.104, 0.150],
-        [0.086, 0.214],
-        [0.012, 0.244],
+        [0.042, -0.014],
+        [0.064, 0.020],
+        [0.086, 0.060],
+        [0.098, 0.106],
+        [0.103, 0.152],
+        [0.095, 0.194],
+        [0.068, 0.232],
+        [0.012, 0.250],
       ],
-      22,
-      0.92,
-      1.04
+      24,
+      0.90,
+      1.06
     ),
     matHead
   );
@@ -970,7 +1220,10 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     rBot: sp.arB,
     matUpper: matArm,
     matLower: matArm,
+    matSkin,
     isArm: true,
+    isShortSleeve,
+    hasWatch: skinKey === 'ct_urban_tactical' || skinKey === 'ct_default_patrol' || skinKey === 'soldier',
     gloveId: effectiveGloveId,
     gloveSkin: skinKey === 'super_mario' ? null : resolvedGlove,
     gloveMat: integratedGloveMat,
@@ -991,7 +1244,10 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     rBot: sp.arB,
     matUpper: matArm,
     matLower: matArm,
+    matSkin,
     isArm: true,
+    isShortSleeve,
+    hasWatch: false,
     gloveId: effectiveGloveId,
     gloveSkin: skinKey === 'super_mario' ? null : resolvedGlove,
     gloveMat: integratedGloveMat,
@@ -1013,6 +1269,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     matUpper: matLeg,
     matLower: matLeg,
     isArm: false,
+    isCargoPants,
     gloveId: effectiveGloveId,
     skinKey,
     sp,
@@ -1031,6 +1288,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     matUpper: matLeg,
     matLower: matLeg,
     isArm: false,
+    isCargoPants,
     gloveId: effectiveGloveId,
     skinKey,
     sp,
@@ -1055,6 +1313,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
     matTorso,
     matLeg,
     matHead,
+    matSkin,
     isTR,
   });
 

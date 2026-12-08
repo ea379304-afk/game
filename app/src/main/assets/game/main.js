@@ -6,7 +6,13 @@ import {
   createC4ViewModel,
   createDefuserViewModel,
   createWeaponWorldMesh,
+  createWeaponSpecialEffects,
 } from './weapons.js';
+import {
+  buildDetailedWeaponMesh,
+  DETAILED_WEAPON_IDS,
+  TacticalBallisticsController,
+} from './tacticalWeaponsAndBallistics.js';
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
 import { disposeObject3D, updateAnimatedSkinMaterials } from './skinMaterial.js';
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
@@ -29,6 +35,7 @@ import {
   getSkinMeta,
   addElitePassXp,
   recordElitePassMissionEvent,
+  isElitePassGoldName,
 } from './storage.js';
 import {
   pickNextLoadingPreset,
@@ -93,6 +100,71 @@ class StandoffEngine {
     this.map = null;
     this.combat = new CombatSystem(this.scene, null, this.audio);
     this.botManager = new BotManager(this.scene, null, this.combat, this.audio);
+    this._reloadAudioPlaying = false;
+    this.ballistics = new TacticalBallisticsController(this.scene, {
+      onHitTarget: ({ target, damage, isHeadshot, hitPoint }) => {
+        if (!target || !this.player) return;
+        if (target._isShootingTarget) {
+          this.combat.spawnSparks(hitPoint, 0x22c55e, 6);
+          const grp = target.group || target.mesh?.parent;
+          if (grp) {
+            grp.rotation.x = -0.38;
+            setTimeout(() => { if (grp) grp.rotation.x = 0; }, 320);
+          }
+          this.audio.playHit(false, false);
+          this.hud.triggerHitmarker(100, true, false);
+          return;
+        }
+        const bot = target._botRef || target;
+        if (!bot || !bot.alive) return;
+        const activeWId = this.player.slots[this.player.activeSlot];
+        const w = WEAPONS[activeWId] || WEAPONS.akr;
+        let finalDmg = damage;
+        if (bot.armor > 0 && (!isHeadshot || bot.helmet)) {
+          finalDmg = Math.max(1, Math.round(damage * (0.55 + (w.armorPen || 0.7) * 0.45)));
+          bot.armor = Math.max(0, bot.armor - finalDmg * 0.25);
+        }
+        this.combat.spawnSparks(hitPoint, 0xef4444, 4);
+        this._handleBotHit(bot, finalDmg, isHeadshot, this.player, w, this.camera.position);
+      },
+      onAmmoChange: (clip, _magSize, isReloading) => {
+        if (!this.player) return;
+        const wId = this.player.slots[this.player.activeSlot];
+        const w = WEAPONS[wId];
+        const ammo = this.player.ammo?.[wId];
+        if (!w || !ammo || w.clipSize <= 0) return;
+        if (isReloading) {
+          if (ammo.reserve <= 0) {
+            this.ballistics.isReloading = false;
+            this.ballistics.reloadTimer = 0;
+            this.player.reloadTimer = 0;
+            this._reloadAudioPlaying = false;
+            return;
+          }
+          this.player.scoped = false;
+          this.player.reloadTimer = this.ballistics.reloadTimer;
+          if (!this._reloadAudioPlaying) {
+            this._reloadAudioPlaying = true;
+            this._magEjectedInReload = false;
+            this._cockPlayedInReload = false;
+            this.audio.playReload();
+          }
+        } else {
+          const wasReloading = this._reloadAudioPlaying;
+          this._reloadAudioPlaying = false;
+          if (wasReloading) {
+            const needed = Math.max(0, w.clipSize - ammo.clip);
+            const loaded = Math.min(needed, ammo.reserve);
+            ammo.clip += loaded;
+            ammo.reserve -= loaded;
+            this.ballistics.ammoInMag = ammo.clip;
+          } else {
+            ammo.clip = clip;
+          }
+          this.player.reloadTimer = 0;
+        }
+      },
+    });
 
     this.externalPaused = false;
     this.buyMenuOpen = false;
@@ -105,6 +177,7 @@ class StandoffEngine {
     this._toBotVec = new THREE.Vector3();
     this._hudStanceCache = { lean: 0, sprint: false, crouch: false };
     this.matchRewardsSent = false;
+    this.spectateBotId = null;
 
     this.scoreT = 0;
     this.scoreCT = 0;
@@ -190,6 +263,7 @@ class StandoffEngine {
       onToggleLean: (dir) => this.toggleLean(dir),
       onToggleSprint: () => this.toggleSprint(),
       onSetSprint: (val) => this.setSprint(val),
+      onCycleSpectate: (dir) => this.cycleSpectate(dir),
     });
 
     this.hudEditor = new HudEditorController(
@@ -386,7 +460,17 @@ class StandoffEngine {
 
       if (cfg.mode === 'weapon' && cfg.weaponItem) {
         const it = cfg.weaponItem;
-        const wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills || 0);
+        let wMesh;
+        let specialFx = null;
+        if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
+          const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId);
+          wMesh = detailedRig.mesh;
+          const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
+          specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
+        } else {
+          wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills || 0);
+          specialFx = wMesh.userData?.specialFx || null;
+        }
         const box = new THREE.Box3().setFromObject(wMesh);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
@@ -398,7 +482,7 @@ class StandoffEngine {
         wrap.position.set(0, 0, 0);
         this.lobbyStageActor = wrap;
         this.lobbyScene.add(wrap);
-        this.lobbyWeaponFx = wMesh.userData?.specialFx || null;
+        this.lobbyWeaponFx = specialFx;
         this._lobbySpecialFxTimer = 2.6;
         this.lobbyWeaponFx?.trigger?.();
         this.lobbyCamera.position.set(0, 0.12, 1.48);
@@ -475,9 +559,25 @@ class StandoffEngine {
       const it = this.lobbyInspectTarget.item;
       const isStorm = getSkinMeta(it.skinId)?.hasDarkStormEffect;
       this._applyLobbyWeather(isStorm);
-      const wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills);
-      wMesh.scale.setScalar(2.35);
-      this.lobbyWeaponFx = wMesh.userData?.specialFx || null;
+      let wMesh;
+      let specialFx = null;
+      if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
+        const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId);
+        wMesh = detailedRig.mesh;
+        const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
+        specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
+        const box = new THREE.Box3().setFromObject(wMesh);
+        const size = box.getSize(new THREE.Vector3());
+        const center = box.getCenter(new THREE.Vector3());
+        wMesh.position.sub(center);
+        const maxDim = Math.max(size.x, size.y, size.z, 0.25);
+        wMesh.scale.setScalar(1.38 / maxDim);
+      } else {
+        wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills);
+        wMesh.scale.setScalar(2.35);
+        specialFx = wMesh.userData?.specialFx || null;
+      }
+      this.lobbyWeaponFx = specialFx;
       this._lobbySpecialFxTimer = 2.6;
       this.lobbyWeaponFx?.trigger?.();
       const wrap = new THREE.Group();
@@ -777,6 +877,8 @@ class StandoffEngine {
     this.externalPaused = false;
     this.buyMenuOpen = false;
     this.scoreboardOpen = false;
+    this.spectateBotId = null;
+    this.hud.setSpectating(false);
 
     const startMoney = (prefs.gameMode === 'defuse' || prefs.gameMode === 'wingman') ? 800 : 16000;
     this.player = this._createFreshPlayer(team, startMoney, prefs.gameMode);
@@ -826,9 +928,14 @@ class StandoffEngine {
   returnToLobby() {
     this._stopHighlightReplay(false);
     this.endMatchOverlay?.close();
-    this.lobbyUI.showLoading('RETORNANDO AO LOBBY...', 'Salvando progresso, XP, patente e moedas...');
-    this.lobbyUI.setLoadingProgress(25, 'Sincronizando estatísticas e conquistas...');
-    this._commitMatchRewards(false);
+    this._restoreAllBotHeads();
+    this.spectateBotId = null;
+    this.hud.setSpectating(false);
+    const loadingSub = this.matchRewardsSent
+      ? 'Salvando progresso, XP, patente e moedas...'
+      : 'Partida encerrada antes do fim — nenhuma recompensa creditada.';
+    this.lobbyUI.showLoading('RETORNANDO AO LOBBY...', loadingSub);
+    this.lobbyUI.setLoadingProgress(35, 'Limpando estado da partida...');
     document.exitPointerLock?.();
 
     setTimeout(() => {
@@ -839,6 +946,7 @@ class StandoffEngine {
       this.scoreboardOpen = false;
       this._clearRoundBarriers();
       this.combat.clearRoundEntities();
+      this.ballistics?.clearTracers?.();
       this.botManager.clearBots();
       this._clearViewmodels();
       if (this.map) {
@@ -847,6 +955,7 @@ class StandoffEngine {
       }
       this.hud.setInMatchVisible(false);
       this.lobbyUI.setVisible(true);
+      this.lobbyUI.refreshAll?.();
       this._rebuildLobbyStageActor();
       this._syncLobbyMusic();
       this.lobbyUI.setLoadingProgress(100, 'Lobby carregado!');
@@ -858,18 +967,29 @@ class StandoffEngine {
     if (this.matchRewardsSent) {
       return this._lastMatchRewards || { scoreEarned: 0, coinsEarned: 0, xpEarned: 0, silverEarned: 0, goldEarned: 0 };
     }
-    if (!this.player) {
+    if (!this.player || !forceCommit) {
       return { scoreEarned: 0, coinsEarned: 0, xpEarned: 0, silverEarned: 0, goldEarned: 0 };
     }
     this.matchRewardsSent = true;
     const kills = this.player.kills || 0;
     const deaths = this.player.deaths || 0;
-    if (!forceCommit && kills === 0 && !won && this.roundNumber <= 1 && (this.save.matchPrefs.gameMode === 'defuse' || this.save.matchPrefs.gameMode === 'wingman')) {
-      return { scoreEarned: 0, coinsEarned: 0, xpEarned: 0, silverEarned: 0, goldEarned: 0 };
-    }
-    const xpEarned = Math.max(25, kills * 40 + (won ? 160 : 50));
-    const silverEarned = Math.max(30, kills * 35 + (won ? 180 : 60));
-    const goldEarned = won ? 15 : (kills >= 5 ? 5 : 0);
+    const headshots = this.player.headshots || 0;
+    const c4Acts = this.player.c4ActionsCount || 0;
+    const dmg = Math.round(this.player.matchDamage || 0);
+    const roundsWon = this.player.team === 'T' ? this.scoreT : this.scoreCT;
+    const roundsLost = this.player.team === 'T' ? this.scoreCT : this.scoreT;
+    const kdr = kills / Math.max(1, deaths);
+
+    const perfBonusXp = Math.round(kills * 48 + headshots * 24 + c4Acts * 65 + Math.min(240, dmg * 0.14) + roundsWon * 22);
+    const perfBonusSilver = Math.round(kills * 42 + headshots * 20 + c4Acts * 55 + Math.min(200, dmg * 0.12) + roundsWon * 20);
+    const xpEarned = Math.max(40, perfBonusXp + (won ? 210 : 65));
+    const silverEarned = Math.max(45, perfBonusSilver + (won ? 220 : 75));
+
+    let goldEarned = won ? 18 : (kills >= 8 ? 6 : 2);
+    if (kills >= 12) goldEarned += 5;
+    if (headshots >= 5) goldEarned += 3;
+    if (kdr >= 2.0 && kills >= 6) goldEarned += 4;
+    if (roundsWon - roundsLost >= 4 && won) goldEarned += 4;
 
     this.save.xp += xpEarned;
     this.save.silverCoins += silverEarned;
@@ -878,9 +998,35 @@ class StandoffEngine {
     this.save.deaths += deaths;
     if (won) this.save.wins += 1;
 
-    const passXpEarned = Math.max(45, kills * 18 + (won ? 140 : 65));
+    // Commit StatTrack weapon kills buffered during the completed match
+    const teamCosm = this._getCosmeticTeam();
+    const wkMap = this.player.matchWeaponKills || {};
+    for (const [wId, count] of Object.entries(wkMap)) {
+      const cnt = Math.max(0, Math.floor(count || 0));
+      for (let i = 0; i < cnt; i++) {
+        incrementStatTrackKill(this.save, wId, teamCosm);
+      }
+    }
+
+    const passXpEarned = Math.max(60, Math.round(kills * 22 + headshots * 14 + c4Acts * 45 + roundsWon * 16 + (won ? 180 : 75)));
     addElitePassXp(this.save, passXpEarned);
-    recordElitePassMissionEvent(this.save, { matches: 1, wins: won ? 1 : 0 });
+
+    const ms = this.player.matchMissionStats || {};
+    recordElitePassMissionEvent(this.save, {
+      kills: ms.kills || 0,
+      damageDealt: Math.round(this.player.matchDamage || 0),
+      headshots: ms.headshots || 0,
+      knifeKills: ms.knifeKills || 0,
+      sniperKills: ms.sniperKills || 0,
+      pistolKills: ms.pistolKills || 0,
+      rifleKills: ms.rifleKills || 0,
+      smgKills: ms.smgKills || 0,
+      shotgunKills: ms.shotgunKills || 0,
+      grenadeKills: ms.grenadeKills || 0,
+      c4Actions: ms.c4Actions || 0,
+      matches: 1,
+      wins: won ? 1 : 0,
+    });
 
     persistSaveData(this.save, { immediateCloud: true });
     flushCloudSync(this.save);
@@ -996,12 +1142,32 @@ class StandoffEngine {
       deathTimer: 0,
       lastKiller: null,
       pickupLockUntil: 0,
+      vault: null,
+      c4ActionsCount: 0,
+      matchDamage: 0,
+      matchMissionStats: {
+        kills: 0,
+        damageDealt: 0,
+        headshots: 0,
+        knifeKills: 0,
+        sniperKills: 0,
+        pistolKills: 0,
+        rifleKills: 0,
+        smgKills: 0,
+        shotgunKills: 0,
+        grenadeKills: 0,
+        c4Actions: 0,
+      },
+      matchWeaponKills: {},
     };
   }
 
   _clearViewmodels() {
+    this._reloadAudioPlaying = false;
+    this.ballistics?.equipWeapon(null);
     if (this.weaponRig) {
       this.viewmodelScene.remove(this.weaponRig.group);
+      this.weaponRig.detailedRig?.dispose?.();
       disposeObject3D(this.weaponRig.group);
       this.weaponRig = null;
     }
@@ -1036,11 +1202,18 @@ class StandoffEngine {
     this.weaponRig.magRestPos = this.weaponRig.magMesh ? this.weaponRig.magMesh.position.clone() : new THREE.Vector3();
     this.weaponRig.magRestRot = this.weaponRig.magMesh ? this.weaponRig.magMesh.rotation.clone() : new THREE.Euler();
     this.viewmodelScene.add(this.weaponRig.group);
+    if (this.weaponRig.detailedRig) {
+      const existingAmmo = this.player.ammo?.[wId];
+      this.ballistics.equipWeapon(this.weaponRig.detailedRig, { clip: existingAmmo?.clip });
+    } else {
+      this.ballistics.equipWeapon(null);
+    }
     this._cockPlayedInDraw = false;
     this._butterflySnapPlayed = false;
     this.adsLerp = 0;
     if (this.weaponRig.knifeRig) {
-      this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode);
+      const hasKnifeSkin = wId === 'gold_knife' || Number(skinId) > 0;
+      this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode, hasKnifeSkin);
       this._drawDuration = this.knifeEquipAnimator.duration || 1.55;
     } else {
       this.knifeEquipAnimator.active = false;
@@ -1088,8 +1261,12 @@ class StandoffEngine {
   _startNewRound(isFirstRound) {
     const prefs = this.save.matchPrefs;
     this.combat.clearRoundEntities();
+    this.ballistics?.clearTracers?.();
     this.hud.hideBanner();
     this.hud.hideDeathScreen();
+    this._restoreAllBotHeads();
+    this.spectateBotId = null;
+    this.hud.setSpectating(false);
 
     const spawn = this.map.spawns[this.player.team][0];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
@@ -1100,6 +1277,7 @@ class StandoffEngine {
     this.player.velX = 0;
     this.player.velZ = 0;
     this.player.velY = 0;
+    this.player.vault = null;
     this.player.yaw = this.player.team === 'T' ? 0 : Math.PI;
     this.player.pitch = 0;
     this.player.scoped = false;
@@ -1392,9 +1570,10 @@ class StandoffEngine {
 
     const wId = this.player.slots[this.player.activeSlot];
     const weapon = WEAPONS[wId];
-    if (!weapon || this.player.fireCooldown > 0 || this.player.reloadTimer > 0) return;
+    if (!weapon) return;
 
     if (weapon.slot === 3) {
+      if (this.player.fireCooldown > 0 || this.player.reloadTimer > 0) return;
       if (!isInitialClick) return;
       this.player.fireCooldown = weapon.fireRate;
       this.weaponAnim.slash = 0.24;
@@ -1414,6 +1593,100 @@ class StandoffEngine {
     if (!weapon.automatic && !isInitialClick) return;
 
     const ammo = this.player.ammo[wId];
+    if (this.weaponRig?.detailedRig) {
+      if (!ammo || ammo.clip <= 0) {
+        if (isInitialClick) {
+          this.audio.playDryFire();
+          if (ammo && ammo.reserve > 0) this.startReload();
+        }
+        return;
+      }
+
+      this.camera.getWorldDirection(this.player.lookDir);
+      if (this.hud.touchInput.usedTouch) {
+        this._applyMobileAimAssist(0.08, true);
+        this.camera.getWorldDirection(this.player.lookDir);
+      }
+
+      const targets = [];
+      for (const b of this.botManager.bots) {
+        if (b.alive && b.team !== this.player.team) {
+          targets.push({
+            _botRef: b,
+            position: b.pos,
+            isDead: !b.alive,
+            radius: 0.45,
+            height: 1.78,
+          });
+        }
+      }
+      if (this.map?.targets?.length) {
+        for (const tm of this.map.targets) {
+          const grpPos = tm.group?.position;
+          if (!grpPos) continue;
+          targets.push({
+            _isShootingTarget: true,
+            group: tm.group,
+            mesh: tm.mesh,
+            position: new THREE.Vector3(grpPos.x, grpPos.y, grpPos.z),
+            isDead: false,
+            radius: 0.72,
+            height: 2.35,
+          });
+        }
+      }
+
+      const fireRes = this.ballistics.fire({
+        origin: this.camera.position.clone(),
+        direction: this.player.lookDir.clone(),
+        isAds: !!this.player.scoped,
+        colliders: this.map?.colliders || [],
+        targets,
+        shooterHeightY: this.player.pos.y,
+      });
+
+      if (!fireRes.fired) {
+        if (fireRes.reason === 'empty' && isInitialClick) {
+          this.audio.playDryFire();
+        }
+        return;
+      }
+
+      this.player.shotsFired = (this.player.shotsFired || 0) + 1;
+      this.player.fireCooldown = weapon.fireRate;
+      this.weaponAnim.recoil = 0.14;
+      this.weaponAnim.flash = 0.045;
+      this.weaponAnim.inspect = 0;
+
+      this.audio.playShot(wId, 1.0, true);
+
+      const rightDir = new THREE.Vector3().crossVectors(this.player.lookDir, new THREE.Vector3(0, 1, 0)).normalize();
+      const upDir = new THREE.Vector3().crossVectors(rightDir, this.player.lookDir).normalize();
+      const portDist = (wId === 'g22' || wId === 'usp' || wId === 'deagle') ? 0.34 : 0.44;
+      const ejectWorld = this.camera.position.clone()
+        .addScaledVector(this.player.lookDir, portDist)
+        .addScaledVector(rightDir, 0.20)
+        .addScaledVector(upDir, -0.085);
+      this.combat.spawnShellCasing(ejectWorld, rightDir, upDir, wId, this.player.lookDir);
+
+      if (!fireRes.hitTarget && fireRes.hitColliderTag && fireRes.hitPoint) {
+        this.combat.spawnSparks(fireRes.hitPoint, 0xfcd34d, 3);
+      }
+
+      const soundRadius = (wId === 'm4a1' || wId === 'usp') ? 15 : 38;
+      this.botManager.alertGunshot?.(this.player.pos, this.player.team, soundRadius);
+
+      const crouchMult = this.player.crouching ? 0.72 : 1.0;
+      this.player.pitch = Math.min(1.45, this.player.pitch + (fireRes.recoilDelta?.pitch ?? weapon.recoilPitch) * crouchMult * 0.55);
+      this.player.yaw += (fireRes.recoilDelta?.yaw ?? 0) * 1.4;
+      this.player.recoilAccum = Math.min(0.14, this.player.recoilAccum + 0.025);
+
+      if (wId === 'awm' && this.player.scoped) this.player.scoped = false;
+      return;
+    }
+
+    if (this.player.fireCooldown > 0 || this.player.reloadTimer > 0) return;
+
     if (!ammo || ammo.clip <= 0) {
       if (isInitialClick) {
         this.audio.playDryFire();
@@ -1520,7 +1793,11 @@ class StandoffEngine {
     if (w.slot === 3) {
       this.weaponAnim.inspect = 1.65;
       if (this.weaponRig?.knifeRig) {
-        this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode);
+        const sk = getEquippedSkinForWeapon(this.save, wId, this._getCosmeticTeam());
+        const override = this.player.pickedSkinOverrides?.[wId];
+        const skinId = override ? override.skinId : sk.skinId;
+        const hasKnifeSkin = wId === 'gold_knife' || Number(skinId) > 0;
+        this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode, hasKnifeSkin);
       }
       return;
     }
@@ -1529,6 +1806,11 @@ class StandoffEngine {
     if (ammo.clip >= w.clipSize || ammo.reserve <= 0) {
       // Full mag? Showcase 3D inspect animation!
       this.weaponAnim.inspect = 1.65;
+      return;
+    }
+    if (this.weaponRig?.detailedRig) {
+      this.ballistics.ammoInMag = ammo.clip;
+      this.ballistics.reload();
       return;
     }
     this.player.scoped = false;
@@ -1557,8 +1839,113 @@ class StandoffEngine {
     this.selectSlot(this.player.slots[2] ? 2 : this.player.slots[1] ? 1 : 3);
   }
 
+  _findVaultWindow() {
+    if (!this.player?.alive || !this.player.grounded || this.player.vault || !this.map?.windows?.length) return null;
+    const pos = this.player.pos;
+    const fwdX = -Math.sin(this.player.yaw);
+    const fwdZ = -Math.cos(this.player.yaw);
+    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+
+    for (let i = 0; i < this.map.windows.length; i++) {
+      const win = this.map.windows[i];
+      if (Math.abs(pos.y - Math.max(0, (win.sillY || 1.15) - 1.15)) > 0.65) continue;
+
+      if (win.axis === 'x') {
+        const dx = pos.x - win.cx;
+        const dz = pos.z - win.cz;
+        const absDx = Math.abs(dx);
+        if (Math.abs(dz) > (win.spanW * 0.5)) continue;
+        if (absDx < (win.halfT + 0.14) || absDx > (win.halfT + 1.55)) continue;
+        const dirToWall = dx > 0 ? -1 : 1;
+        if (fwdX * dirToWall < 0.18) continue;
+
+        const endX = win.cx + dirToWall * (win.halfT + 0.92);
+        const clampHalf = Math.max(0.25, win.spanW * 0.42);
+        const endZ = Math.max(win.cz - clampHalf, Math.min(win.cz + clampHalf, pos.z));
+        const endY = getY(endX, endZ, pos.y);
+        if (endY > pos.y + 0.95) continue;
+        return {
+          startX: pos.x,
+          startY: pos.y,
+          startZ: pos.z,
+          endX,
+          endY,
+          endZ,
+          peakY: Math.max(pos.y, win.sillY || 1.15) + 0.46,
+        };
+      } else {
+        const dx = pos.x - win.cx;
+        const dz = pos.z - win.cz;
+        const absDz = Math.abs(dz);
+        if (Math.abs(dx) > (win.spanW * 0.5)) continue;
+        if (absDz < (win.halfT + 0.14) || absDz > (win.halfT + 1.55)) continue;
+        const dirToWall = dz > 0 ? -1 : 1;
+        if (fwdZ * dirToWall < 0.18) continue;
+
+        const endZ = win.cz + dirToWall * (win.halfT + 0.92);
+        const clampHalf = Math.max(0.25, win.spanW * 0.42);
+        const endX = Math.max(win.cx - clampHalf, Math.min(win.cx + clampHalf, pos.x));
+        const endY = getY(endX, endZ, pos.y);
+        if (endY > pos.y + 0.95) continue;
+        return {
+          startX: pos.x,
+          startY: pos.y,
+          startZ: pos.z,
+          endX,
+          endY,
+          endZ,
+          peakY: Math.max(pos.y, win.sillY || 1.15) + 0.46,
+        };
+      }
+    }
+    return null;
+  }
+
+  _restoreAllBotHeads() {
+    if (!this.botManager?.bots) return;
+    for (const b of this.botManager.bots) {
+      if (b.headMesh?.parent) b.headMesh.parent.visible = true;
+      else if (b.headMesh) b.headMesh.visible = true;
+    }
+  }
+
+  cycleSpectate(dir = 1) {
+    if (this.mode !== 'MATCH' || !this.player || this.player.alive) return;
+    const mode = this.save.matchPrefs.gameMode;
+    if (mode !== 'defuse' && mode !== 'wingman') return;
+    const allies = this.botManager.bots.filter((b) => b.alive && b.team === this.player.team);
+    if (!allies.length) return;
+    const curIdx = allies.findIndex((b) => b.id === this.spectateBotId);
+    const nextIdx = curIdx === -1 ? 0 : (curIdx + dir + allies.length) % allies.length;
+    this.spectateBotId = allies[nextIdx].id;
+  }
+
   tryJump() {
     if (this.mode !== 'MATCH' || !this.player?.alive || this.externalPaused || this.buyMenuOpen) return;
+    if (this.player.vault) return;
+
+    const vaultTarget = this._findVaultWindow();
+    if (vaultTarget) {
+      this.player.slideTimer = 0;
+      this.player.crouching = false;
+      this.hud.touchInput.crouch = false;
+      this.player.sprinting = false;
+      this.hud.touchInput.sprint = false;
+      this._syncHudStance(this.player.leanTarget, false, false);
+      this.player.grounded = false;
+      this.player.velX = 0;
+      this.player.velZ = 0;
+      this.player.velY = 0;
+      this.player.vault = {
+        ...vaultTarget,
+        elapsed: 0,
+        duration: 0.42,
+      };
+      this.weaponAnim.draw = 0.28;
+      this.audio.playFootstep?.(false);
+      return;
+    }
+
     if (this.player.grounded) {
       // Bloodstrike slide-jump cancel: jumping during slide launches cleanly out of the slide
       if (this.player.slideTimer > 0) {
@@ -1578,15 +1965,10 @@ class StandoffEngine {
     const killed = this.botManager.damageBot(bot, dmg, attackerPos || shooter?.pos);
     if (shooter.isPlayer) {
       this.player.shotsHit = (this.player.shotsHit || 0) + 1;
+      const dmgAmt = Math.max(1, Math.round(dmg || 0));
+      this.player.matchDamage = (this.player.matchDamage || 0) + dmgAmt;
       if (isHeadshot) {
         this.player.headshots = (this.player.headshots || 0) + 1;
-      }
-      if (!killed) {
-        recordElitePassMissionEvent(
-          this.save,
-          { damageDealt: Math.max(1, Math.round(dmg || 0)) },
-          { deferred: true }
-        );
       }
       this.audio.playHit(isHeadshot, killed);
       this.hud.triggerHitmarker(dmg, isHeadshot, killed);
@@ -1595,11 +1977,21 @@ class StandoffEngine {
 
     shooter.kills = (shooter.kills || 0) + 1;
     const mode = this.save.matchPrefs.gameMode;
-    this.hud.addKillfeed(shooter.isPlayer ? this.save.playerName : shooter.name, bot.name, weapon.name, isHeadshot);
+    this.hud.addKillfeed(
+      shooter.isPlayer ? this.save.playerName : shooter.name,
+      bot.name,
+      weapon.name,
+      isHeadshot,
+      { killerIsGold: shooter.isPlayer && isElitePassGoldName(this.save), victimIsGold: false }
+    );
 
     if (shooter.isPlayer) {
       this.player.money = Math.min(16000, this.player.money + (weapon.killReward || 300));
-      incrementStatTrackKill(this.save, weapon.id, this._getCosmeticTeam());
+      const wkId = weapon.id || (weapon.name === 'HE' ? 'he' : '');
+      if (wkId) {
+        this.player.matchWeaponKills = this.player.matchWeaponKills || {};
+        this.player.matchWeaponKills[wkId] = (this.player.matchWeaponKills[wkId] || 0) + 1;
+      }
 
       this._currentStreak = (this._currentStreak || 0) + 1;
       if (this._currentStreak > (this._bestStreak || 0)) {
@@ -1612,18 +2004,18 @@ class StandoffEngine {
       const isSmgKill = weapon.id === 'mp7' || weapon.id === 'p90';
       const isShotgunKill = weapon.id === 'sm1014';
       const isGrenadeKill = weapon.id === 'he' || weapon.name === 'HE';
-      recordElitePassMissionEvent(this.save, {
-        kills: 1,
-        damageDealt: Math.max(1, Math.round(dmg || 0)),
-        headshots: isHeadshot ? 1 : 0,
-        knifeKills: isKnifeKill ? 1 : 0,
-        sniperKills: isSniperKill ? 1 : 0,
-        pistolKills: isPistolKill ? 1 : 0,
-        rifleKills: isRifleKill ? 1 : 0,
-        smgKills: isSmgKill ? 1 : 0,
-        shotgunKills: isShotgunKill ? 1 : 0,
-        grenadeKills: isGrenadeKill ? 1 : 0,
-      });
+      const ms = this.player.matchMissionStats;
+      if (ms) {
+        ms.kills += 1;
+        if (isHeadshot) ms.headshots += 1;
+        if (isKnifeKill) ms.knifeKills += 1;
+        if (isSniperKill) ms.sniperKills += 1;
+        if (isPistolKill) ms.pistolKills += 1;
+        if (isRifleKill) ms.rifleKills += 1;
+        if (isSmgKill) ms.smgKills += 1;
+        if (isShotgunKill) ms.shotgunKills += 1;
+        if (isGrenadeKill) ms.grenadeKills += 1;
+      }
       this._captureHighlightClip(bot, weapon, isHeadshot);
 
       if (mode === 'armsrace') {
@@ -1679,14 +2071,19 @@ class StandoffEngine {
     this.hud.triggerDamagePulse();
 
     if (this.player.hp <= 0) {
+      const mode = this.save.matchPrefs.gameMode;
+      const isRespawnMode = mode === 'tdm' || mode === 'armsrace' || mode === 'sniper' || mode === 'pistols' || mode === 'training';
+      const deathDelay = isRespawnMode ? 4.0 : 2.0;
+
       this.player.hp = 0;
       this.player.alive = false;
+      this.player.vault = null;
       this.player.deaths++;
       this._currentStreak = 0;
       this.player.scoped = false;
       this.player.sprinting = false;
       this.player.leanTarget = 0;
-      this.player.deathTimer = 4.0;
+      this.player.deathTimer = deathDelay;
       this.player.lastKiller = { name: shooter?.name || 'Inimigo', weapon: weapon?.name || 'Rifle' };
       this._clearViewmodels();
 
@@ -1699,20 +2096,24 @@ class StandoffEngine {
       }
 
       if (shooter && shooter.isPlayer === false) shooter.kills = (shooter.kills || 0) + 1;
-      const mode = this.save.matchPrefs.gameMode;
       if (mode === 'tdm' || mode === 'sniper' || mode === 'pistols') {
         if (shooter?.team === 'T') this.scoreT++;
         else this.scoreCT++;
       }
 
-      this.hud.addKillfeed(shooter?.name || 'Bot', this.save.playerName, weapon?.name || 'Rifle', isHeadshot);
+      this.hud.addKillfeed(
+        shooter?.name || 'Bot',
+        this.save.playerName,
+        weapon?.name || 'Rifle',
+        isHeadshot,
+        { killerIsGold: false, victimIsGold: isElitePassGoldName(this.save) }
+      );
       this._eliminatedInMatch = true;
       this._buyUnlockedByElimination = false;
       if (this.buyMenuOpen) this.toggleBuyMenu(false);
       this.hud.setBuyButtonVisible(false);
 
-      const isRespawnMode = mode === 'tdm' || mode === 'armsrace' || mode === 'sniper' || mode === 'pistols' || mode === 'training';
-      this.hud.showDeathScreen(this.player.lastKiller.name, this.player.lastKiller.weapon, 4.0, isRespawnMode);
+      this.hud.showDeathScreen(this.player.lastKiller.name, this.player.lastKiller.weapon, deathDelay, isRespawnMode);
 
       if (mode === 'defuse' || mode === 'wingman') {
         this._checkRoundElimination();
@@ -1725,10 +2126,14 @@ class StandoffEngine {
     const sp = spawns[Math.floor(Math.random() * spawns.length)];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const gy = getY(sp.x, sp.z, 0);
+    this._restoreAllBotHeads();
+    this.spectateBotId = null;
+    this.hud.setSpectating(false);
     this.player.pos.set(sp.x, gy, sp.z);
     this.player.velX = 0;
     this.player.velZ = 0;
     this.player.velY = 0;
+    this.player.vault = null;
     this.player.eyeY = gy + 1.62;
     this.player.hp = 100;
     this.player.armor = 100;
@@ -1791,13 +2196,15 @@ class StandoffEngine {
         this.player,
         canBuy,
         (wId) => {
-          const w = WEAPONS[wId];
+          const w = WEAPONS[wId] || (wId === 'm9_bayonet' ? WEAPONS.m9 : null);
           if (!w || !canBuy || this.player.money < w.price) return;
-          if (this.player.slots[w.slot] === wId) return;
+          if (this.player.slots[w.slot] === w.id) return;
           this.player.money -= w.price;
-          this.player.slots[w.slot] = wId;
-          this.player.ammo[wId] = { clip: w.clipSize, reserve: w.reserveMax };
-          if (this.player.pickedSkinOverrides) delete this.player.pickedSkinOverrides[wId];
+          this.player.slots[w.slot] = w.id;
+          if (w.clipSize > 0) {
+            this.player.ammo[w.id] = { clip: w.clipSize, reserve: w.reserveMax };
+          }
+          if (this.player.pickedSkinOverrides) delete this.player.pickedSkinOverrides[w.id];
           this.audio.playBuy();
           this.selectSlot(w.slot);
           this.toggleBuyMenu(true);
@@ -1833,7 +2240,15 @@ class StandoffEngine {
     this.scoreboardOpen = typeof force === 'boolean' ? force : !this.scoreboardOpen;
     this.hud.el.scoreboard.classList.toggle('hidden', !this.scoreboardOpen);
     if (this.scoreboardOpen) {
-      this.hud.renderScoreboard(this.player, this.save.playerName, this.botManager.bots, this.scoreT, this.scoreCT, this.save.matchPrefs.gameMode);
+      this.hud.renderScoreboard(
+        this.player,
+        this.save.playerName,
+        this.botManager.bots,
+        this.scoreT,
+        this.scoreCT,
+        this.save.matchPrefs.gameMode,
+        isElitePassGoldName(this.save)
+      );
     }
   }
 
@@ -1982,6 +2397,10 @@ class StandoffEngine {
     this.canvas.addEventListener('mousedown', (e) => {
       if (this.mode !== 'MATCH' || this.externalPaused || this.buyMenuOpen) return;
       if (e.button === 0) {
+        if (!this.player?.alive && this.player?.deathTimer <= 0) {
+          this.cycleSpectate(1);
+          return;
+        }
         if (!this._triggerLatched) {
           this.mouseDown = true;
           this._triggerLatched = true;
@@ -2028,8 +2447,14 @@ class StandoffEngine {
       else if (code === 'KeyR') this.startReload();
       else if (code === 'KeyG') this.dropCurrentWeapon();
       else if (code === 'Space') { e.preventDefault(); this.tryJump(); }
-      else if (code === 'KeyQ' && !e.repeat) this.toggleLean(-1);
-      else if (code === 'KeyC' && !e.repeat) this.toggleLean(1);
+      else if (code === 'KeyQ' && !e.repeat) {
+        if (!this.player?.alive && this.player?.deathTimer <= 0) this.cycleSpectate(-1);
+        else this.toggleLean(-1);
+      }
+      else if (code === 'KeyC' && !e.repeat) {
+        if (!this.player?.alive && this.player?.deathTimer <= 0) this.cycleSpectate(1);
+        else this.toggleLean(1);
+      }
       else if (code === 'KeyV' && !e.repeat) this.cycleSlot(1);
     });
 
@@ -2129,6 +2554,7 @@ class StandoffEngine {
 
     if (!this.externalPaused) {
       this._updateMatch(dt);
+      this.ballistics.update(dt);
     }
 
     this.renderer.clear();
@@ -2348,7 +2774,7 @@ class StandoffEngine {
       contextPrompt,
       bombProgress,
       bombProgressLabel,
-      skinName: equippedSk.skinId > 1 ? skinMeta.name : '',
+      skinName: equippedSk.skinId > 0 ? skinMeta.name : '',
     });
   }
 
@@ -2360,7 +2786,21 @@ class StandoffEngine {
     this.player.fireCooldown = Math.max(0, this.player.fireCooldown - dt);
     this.player.slideCooldown = Math.max(0, (this.player.slideCooldown || 0) - dt);
 
-    if (this.player.reloadTimer > 0) {
+    if (this.weaponRig?.detailedRig && this.ballistics.isReloading) {
+      this.player.reloadTimer = Math.max(0, this.ballistics.reloadTimer);
+      const wId = this.player.slots[this.player.activeSlot];
+      const w = WEAPONS[wId];
+      const totalReload = this.weaponRig.detailedRig.spec?.reloadTime || w?.reloadTime || 2.0;
+      if (!this._magEjectedInReload && w && this.player.reloadTimer < totalReload * 0.72) {
+        this._magEjectedInReload = true;
+        const rightDir = new THREE.Vector3(Math.cos(this.player.yaw), 0, -Math.sin(this.player.yaw));
+        const magWorld = this.camera.position.clone()
+          .addScaledVector(this.player.lookDir, 0.38)
+          .addScaledVector(rightDir, 0.14)
+          .add(new THREE.Vector3(0, -0.22, 0));
+        this.combat.spawnDroppedMag(magWorld, this.player.lookDir, wId, rightDir);
+      }
+    } else if (this.player.reloadTimer > 0) {
       const wId = this.player.slots[this.player.activeSlot];
       const w = WEAPONS[wId];
       if (!this._magEjectedInReload && w && this.player.reloadTimer < w.reloadTime * 0.72) {
@@ -2387,10 +2827,81 @@ class StandoffEngine {
     }
 
     if (!this.player.alive) {
+      const mode = this.save.matchPrefs.gameMode;
+      if ((mode === 'defuse' || mode === 'wingman') && this.player.deathTimer <= 0 && this.roundPhase !== 'MATCH_END') {
+        const allies = this.botManager.bots.filter((b) => b.alive && b.team === this.player.team);
+        const specBot = allies.find((b) => b.id === this.spectateBotId) || allies[0] || null;
+        if (specBot) {
+          this.spectateBotId = specBot.id;
+          for (const b of this.botManager.bots) {
+            const hide = b === specBot;
+            if (b.headMesh?.parent) b.headMesh.parent.visible = !hide;
+            else if (b.headMesh) b.headMesh.visible = !hide;
+            if (hide && b.teamArrow) b.teamArrow.visible = false;
+          }
+          const bYaw = specBot.group.rotation.y;
+          const bFwdX = -Math.sin(bYaw);
+          const bFwdZ = -Math.cos(bYaw);
+          let bPitch = -0.04;
+          if (specBot.threatPos && (performance.now() * 0.001 - (specBot.lastThreatTime || 0)) < 1.5) {
+            const hDist = Math.max(0.5, Math.hypot(specBot.threatPos.x - specBot.pos.x, specBot.threatPos.z - specBot.pos.z));
+            bPitch = Math.max(-0.65, Math.min(0.65, Math.atan2(specBot.threatPos.y - (specBot.pos.y + 1.56), hDist)));
+          }
+          this.camera.position.set(
+            specBot.pos.x + bFwdX * 0.20,
+            specBot.pos.y + 1.56,
+            specBot.pos.z + bFwdZ * 0.20
+          );
+          this.camera.rotation.order = 'YXZ';
+          this.camera.rotation.y = bYaw;
+          this.camera.rotation.x = bPitch;
+          this.camera.rotation.z = 0;
+          this.camera.getWorldDirection(this.player.lookDir);
+          const wMeta = WEAPONS[specBot.weaponId];
+          this.hud.setSpectating(true, specBot.name, allies.length, `HP ${Math.max(1, Math.round(specBot.hp))} • ${wMeta?.name || ''}`);
+          return;
+        }
+      }
+      this._restoreAllBotHeads();
+      this.hud.setSpectating(false);
       this.camera.position.set(this.player.pos.x, this.player.pos.y + 0.55, this.player.pos.z);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = this.player.yaw;
       this.camera.rotation.x = -0.35;
+      return;
+    }
+
+    if (this.player.vault) {
+      const v = this.player.vault;
+      v.elapsed += dt;
+      const rawT = Math.min(1, v.elapsed / v.duration);
+      const t = 1 - Math.pow(1 - rawT, 2.2);
+      this.player.pos.x = THREE.MathUtils.lerp(v.startX, v.endX, t);
+      this.player.pos.z = THREE.MathUtils.lerp(v.startZ, v.endZ, t);
+      const baseY = THREE.MathUtils.lerp(v.startY, v.endY, t);
+      const arcHeight = Math.max(0.45, v.peakY - Math.min(v.startY, v.endY));
+      this.player.pos.y = baseY + Math.sin(rawT * Math.PI) * arcHeight;
+      resolveHorizontalCollision(this.player.pos, 0.40, this.map.colliders, this.player.pos.y, 1.48, 'window_sill');
+
+      const vaultCamDip = Math.sin(rawT * Math.PI) * 0.10;
+      const vaultRoll = Math.sin(rawT * Math.PI) * -0.075;
+      this.player.eyeY = this.player.pos.y + 1.54 - vaultCamDip;
+      this.camera.position.set(this.player.pos.x, this.player.eyeY, this.player.pos.z);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = this.player.yaw;
+      this.camera.rotation.x = this.player.pitch - Math.sin(rawT * Math.PI) * 0.14;
+      this.camera.rotation.z = vaultRoll;
+      this.camera.getWorldDirection(this.player.lookDir);
+      this.player.lastMoveSpeed = 6.2;
+
+      if (rawT >= 1) {
+        const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+        this.player.pos.y = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
+        this.player.vault = null;
+        this.player.grounded = true;
+        this.player.velY = 0;
+        this.audio.playFootstep?.(false);
+      }
       return;
     }
 
@@ -2484,7 +2995,10 @@ class StandoffEngine {
     this.player.lastMoveSpeed = Math.hypot(this.player.velX, this.player.velZ);
 
     const colHeight = isSliding ? 1.0 : (this.player.crouching ? 1.15 : 1.68);
-    resolveHorizontalCollision(this.player.pos, 0.42, this.map.colliders, this.player.pos.y, colHeight);
+    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
+    const probeY = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
+    const stepElevationY = (probeY > this.player.pos.y && (probeY - this.player.pos.y) <= 0.62) ? probeY : this.player.pos.y;
+    resolveHorizontalCollision(this.player.pos, 0.42, this.map.colliders, stepElevationY, colHeight);
 
     // Solid cylinder collision between player and alive bots
     const sepEntities = [{ pos: this.player.pos, radius: 0.42, weight: 1.2, height: colHeight }];
@@ -2503,7 +3017,6 @@ class StandoffEngine {
     const grav = this.save.matchPrefs.lowGravity ? 9.8 : 20.0;
     this.player.velY -= grav * dt;
     this.player.pos.y += this.player.velY * dt;
-    const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const gy = getY(this.player.pos.x, this.player.pos.z, this.player.pos.y);
     if (this.player.pos.y <= gy) {
       this.player.pos.y = gy;
@@ -2530,7 +3043,7 @@ class StandoffEngine {
       this.player.pos.z + rightZ * leanOffset
     );
     if (Math.abs(this.player.leanLerp) > 0.01) {
-      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, this.player.pos.y, colHeight);
+      resolveHorizontalCollision(this._leanProbe, 0.34, this.map.colliders, Math.max(this.player.pos.y, gy), colHeight);
     }
 
     const eyeOffset = isSliding ? 0.84 : (this.player.crouching ? 1.06 : 1.62);
@@ -2692,7 +3205,7 @@ class StandoffEngine {
               anchor.z + (magTargetZ - anchor.z) * reachLerp
             ));
           }
-          if (this.weaponRig.magMesh) {
+          if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
             const slopeZ = isPistol ? 0.24 : 0.05;
             if (mp < 0.42) {
               const distOut = (mp / 0.42) * 0.26;
@@ -2725,7 +3238,7 @@ class StandoffEngine {
           this._cockPlayedInReload = true;
           this.audio.playCock?.();
         }
-        if (this.weaponRig.magMesh) {
+        if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
           this.weaponRig.magMesh.position.copy(magRest);
           this.weaponRig.magMesh.visible = true;
         }
@@ -2747,7 +3260,7 @@ class StandoffEngine {
         }
       }
     } else {
-      if (this.weaponRig.magMesh) {
+      if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
         this.weaponRig.magMesh.position.copy(magRest);
         this.weaponRig.magMesh.visible = true;
       }
@@ -2931,8 +3444,15 @@ class StandoffEngine {
             this.roundPhase = 'PLANTED';
             this.audio.playPlantStart();
             this.player.money = Math.min(16000, this.player.money + 300);
-            recordElitePassMissionEvent(this.save, { c4Actions: 1 });
-            this.hud.addKillfeed(this.save.playerName, `SITE ${site.id}`, 'C4 PLANTADA', false);
+            this.player.c4ActionsCount = (this.player.c4ActionsCount || 0) + 1;
+            if (this.player.matchMissionStats) this.player.matchMissionStats.c4Actions += 1;
+            this.hud.addKillfeed(
+              this.save.playerName,
+              `SITE ${site.id}`,
+              'C4 PLANTADA',
+              false,
+              { killerIsGold: isElitePassGoldName(this.save), victimIsGold: false }
+            );
           }
         } else {
           this.player.plantProgress = 0;
@@ -2960,8 +3480,15 @@ class StandoffEngine {
             this.scene.remove(this.combat.c4.group);
             disposeObject3D(this.combat.c4.group);
             this.combat.c4 = null;
-            recordElitePassMissionEvent(this.save, { c4Actions: 1 });
-            this.hud.addKillfeed(this.save.playerName, 'C4', 'DESARMADA', false);
+            this.player.c4ActionsCount = (this.player.c4ActionsCount || 0) + 1;
+            if (this.player.matchMissionStats) this.player.matchMissionStats.c4Actions += 1;
+            this.hud.addKillfeed(
+              this.save.playerName,
+              'C4',
+              'DESARMADA',
+              false,
+              { killerIsGold: isElitePassGoldName(this.save), victimIsGold: false }
+            );
             this._finishRound('CT', 'Bomba C4 desarmada a tempo!');
           }
         } else {
@@ -2970,6 +3497,10 @@ class StandoffEngine {
       } else {
         this.player.defuseProgress = 0;
       }
+    }
+
+    if (!contextPrompt && this._findVaultWindow()) {
+      contextPrompt = '[PULAR] Pular janela';
     }
 
     if (!showC4Vm) this._ensureC4ViewModel(false);

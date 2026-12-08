@@ -466,6 +466,7 @@
       </div>
 
       <div id="set-match-actions" class="set-match-actions hidden">
+        <span class="set-quit-warn">Sair antes do fim não concede XP, moedas ou missões.</span>
         <button id="btn-set-resume" class="primary-action-btn">CONTINUAR PARTIDA</button>
         <button id="btn-set-exit-match" class="secondary-action-btn">SAIR PARA O LOBBY</button>
       </div>
@@ -636,6 +637,15 @@
         <span id="hud-weapon-skin-tag" class="skin-tag hidden"></span>
         <span id="hud-reload-badge" class="reload-badge hidden">REC</span>
       </div>
+    </div>
+
+    <div id="spectate-bar" class="spectate-bar hidden">
+      <button id="btn-spec-prev" class="spec-nav-btn" aria-label="Companheiro anterior">◀</button>
+      <div class="spec-info">
+        <div id="spectate-kicker" class="spec-kicker">OBSERVANDO COMPANHEIRO</div>
+        <div id="spectate-target-name" class="spec-name">Aliado</div>
+      </div>
+      <button id="btn-spec-next" class="spec-nav-btn" aria-label="Próximo companheiro">▶</button>
     </div>
   </div>
 

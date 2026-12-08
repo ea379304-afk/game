@@ -282,6 +282,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   const meshObstacles = [];
   const walkableSurfaces = [];
   const ramps = [];
+  const windows = [];
   const hills = [];
   const coverSpots = [];
   const targets = [];
@@ -1339,6 +1340,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     catwalkSide = 'none',
     interiorCorridor = true,
     upperDeck = true,
+    frontBalconyWidth = 0,
   }) {
     const t = 0.54;
     const doorW = 3.1;
@@ -1381,7 +1383,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       }
     }
 
-    // Paredes laterais encaixadas entre as frontais/traseiras (sem z-fighting nos cantos!) com janelas detalhadas
+    // Paredes laterais encaixadas entre as frontais/traseiras com janelas puláveis registradas
     const winW = 2.8;
     const innerSpanD = Math.max(0.8, (d - 2 * t - winW) / 2);
     for (const side of [-1, 1]) {
@@ -1391,10 +1393,21 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       addBox({ x: wx, y: 0, z: z - (winW / 2 + innerSpanD / 2), w: t + 0.06, h: 0.34, d: innerSpanD - 0.04, mat: trimMat, solid: false, walkable: false, tag: 'wall_plinth' });
       addBox({ x: wx, y: 0, z: z + (winW / 2 + innerSpanD / 2), w: t + 0.06, h: 0.34, d: innerSpanD - 0.04, mat: trimMat, solid: false, walkable: false, tag: 'wall_plinth' });
       addBox({ x: wx, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
-      addBox({ x: wx, y: 1.12, z, w: t + 0.12, h: 0.10, d: winW + 0.12, mat: trimMat, solid: false, walkable: false, tag: 'window_ledge' });
-      addBox({ x: wx, y: 2.65, z, w: t, h: wallH - 2.65, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
-      // Window vertical steel mullion bar
-      addBox({ x: wx, y: 1.22, z, w: 0.08, h: 1.43, d: 0.09, mat: trimMat, solid: false, walkable: false, tag: 'window_mullion' });
+      addBox({ x: wx, y: 1.12, z, w: t + 0.10, h: 0.08, d: winW + 0.10, mat: trimMat, solid: false, walkable: false, tag: 'window_ledge' });
+      addBox({ x: wx, y: 2.72, z, w: t, h: wallH - 2.72, d: winW, mat: trimMat, solid: false, tag: 'window_top' });
+      // Twin side frame mullions leaving center 2.2m completely clear for smooth vaulting
+      for (const mSide of [-1, 1]) {
+        addBox({ x: wx, y: 1.20, z: z + mSide * (winW * 0.5 - 0.12), w: 0.10, h: 1.52, d: 0.10, mat: trimMat, solid: false, walkable: false, tag: 'window_mullion' });
+      }
+      windows.push({
+        cx: wx,
+        cz: z,
+        axis: 'x',
+        sillY: 1.15,
+        topY: 2.72,
+        spanW: winW - 0.28,
+        halfT: t * 0.5,
+      });
     }
 
     const roofY = wallH;
@@ -1403,24 +1416,26 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const railH = 0.95;
     const railY = topTarget;
     const rampW = 2.6;
+    const rampLen = 7.4;
 
-    // Cria a escada ANTES das divisórias internas para garantir ZERO interseção com paredes!
+    // Cria a escada interna ANTES das divisórias internas garantindo vão livre nas laterais
     let stairClearRightX = -Infinity;
     if (upperDeck && stairMode === 'internal_side') {
-      const holeW = 3.1;
+      const holeW = 3.05;
       const holeLen = Math.min(6.2, d - 3.6);
-      const openingSpan = holeW + t;
-      const holeCx = x - w / 2 + openingSpan * 0.5;
-      stairClearRightX = holeCx + holeW / 2 + 0.75;
+      const wallMargin = 0.22;
+      const openingSpan = t + wallMargin + holeW;
+      const holeCx = x - w / 2 + t + wallMargin + holeW * 0.5;
+      stairClearRightX = x - w / 2 + openingSpan + 0.72;
 
       const rightSlabW = w + 0.6 - openingSpan;
       addBox({ x: x + (openingSpan - 0.3) / 2, y: roofY, z, w: rightSlabW, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
       const remFrontD = (d + 0.6 - holeLen) / 2;
-      if (remFrontD > 0.4) {
-        addBox({ x: holeCx - 0.15, y: roofY, z: z + holeLen / 2 + remFrontD / 2, w: openingSpan + 0.3 - 0.02, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
-        addBox({ x: holeCx - 0.15, y: roofY, z: z - holeLen / 2 - remFrontD / 2, w: openingSpan + 0.3 - 0.02, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+      if (remFrontD > 0.35) {
+        addBox({ x: x - w / 2 - 0.3 + openingSpan * 0.5, y: roofY, z: z + holeLen / 2 + remFrontD / 2, w: openingSpan, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
+        addBox({ x: x - w / 2 - 0.3 + openingSpan * 0.5, y: roofY, z: z - holeLen / 2 - remFrontD / 2, w: openingSpan, h: slabH, d: remFrontD, mat: roofMat, tag: 'house_roof' });
       }
-      addRamp({ x: holeCx, z, width: holeW - 0.35, length: holeLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
+      addRamp({ x: holeCx, z, width: holeW - 0.32, length: holeLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 16 });
     } else if (upperDeck) {
       addBox({ x, y: roofY, z, w: w + 0.6, h: slabH, d: d + 0.6, mat: roofMat, tag: 'house_roof' });
     }
@@ -1433,7 +1448,6 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
         if (stairMode !== 'internal_side') {
           addBox({ x: x - divGap / 2 - wingW / 2, y: 0, z: z - 0.8, w: wingW, h: wallH, d: 0.42, mat: intM, tag: 'interior_partition', checkRampClearance: true });
         } else {
-          // Somente trecho livre fora do vão da escada
           const remLeftX0 = stairClearRightX;
           const remLeftX1 = x - divGap / 2;
           if (remLeftX1 - remLeftX0 > 0.9) {
@@ -1451,19 +1465,29 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     if (!upperDeck) return;
 
-    // Parapeitos com capeadura superior e aberturas exatas para escada e passarela (sem sobreposição de cantos)
-    addBox({ x, y: railY, z: z + d / 2 + 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
-    addBox({ x, y: railY + railH, z: z + d / 2 + 0.1, w: w + 0.64, h: 0.09, d: 0.34, mat: wallMat, solid: false, walkable: false, tag: 'roof_coping' });
+    // Parapeitos com abertura opcional frontal para varanda conectada (ex: Palácio A)
+    if (frontBalconyWidth > 0.5) {
+      const minRx = x - (w + 0.6) / 2;
+      const maxRx = x + (w + 0.6) / 2;
+      const gapL = x - frontBalconyWidth / 2;
+      const gapR = x + frontBalconyWidth / 2;
+      if (gapL - minRx > 0.4) addBox({ x: (minRx + gapL) / 2, y: railY, z: z + d / 2 + 0.1, w: gapL - minRx, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      if (maxRx - gapR > 0.4) addBox({ x: (gapR + maxRx) / 2, y: railY, z: z + d / 2 + 0.1, w: maxRx - gapR, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+    } else {
+      addBox({ x, y: railY, z: z + d / 2 + 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+      addBox({ x, y: railY + railH, z: z + d / 2 + 0.1, w: w + 0.64, h: 0.09, d: 0.34, mat: wallMat, solid: false, walkable: false, tag: 'roof_coping' });
+    }
 
+    // Rampas externas alinhadas perfeitamente rente à laje (zero colisão com parede nem degrau travado!)
     if (stairMode === 'external_back') {
       const rampCx = x - w * 0.26;
       const minRx = x - (w + 0.6) / 2;
       const maxRx = x + (w + 0.6) / 2;
-      const gapL = rampCx - rampW / 2 - 0.1;
-      const gapR = rampCx + rampW / 2 + 0.1;
+      const gapL = rampCx - rampW / 2 - 0.22;
+      const gapR = rampCx + rampW / 2 + 0.22;
       if (gapL - minRx > 0.4) addBox({ x: (minRx + gapL) / 2, y: railY, z: z - d / 2 - 0.1, w: gapL - minRx, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
       if (maxRx - gapR > 0.4) addBox({ x: (gapR + maxRx) / 2, y: railY, z: z - d / 2 - 0.1, w: maxRx - gapR, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
-      addRamp({ x: rampCx, z: z - d / 2 - 3.35, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 15 });
+      addRamp({ x: rampCx, z: z - d / 2 - 0.28 - rampLen / 2, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '+z', mat: trimMat, railMat: trimMat, stepCount: 16 });
     } else {
       addBox({ x, y: railY, z: z - d / 2 - 0.1, w: w + 0.6, h: railH, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
       addBox({ x, y: railY + railH, z: z - d / 2 - 0.1, w: w + 0.64, h: 0.09, d: 0.34, mat: wallMat, solid: false, walkable: false, tag: 'roof_coping' });
@@ -1472,7 +1496,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const sideRailMaxD = d - 0.04;
     if (stairMode === 'external_left' || catwalkSide === 'left') {
       const openCz = catwalkSide === 'left' ? z : z - d * 0.24;
-      const openW = catwalkSide === 'left' ? 3.2 : rampW + 0.2;
+      const openW = catwalkSide === 'left' ? 3.4 : rampW + 0.44;
       const minRz = z - sideRailMaxD / 2;
       const maxRz = z + sideRailMaxD / 2;
       const gapF = openCz - openW / 2;
@@ -1480,7 +1504,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       if (gapF - minRz > 0.4) addBox({ x: x - w / 2 - 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
       if (maxRz - gapB > 0.4) addBox({ x: x - w / 2 - 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.28, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
       if (stairMode === 'external_left') {
-        addRamp({ x: x - w / 2 - 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 15 });
+        addRamp({ x: x - w / 2 - 0.28 - rampLen / 2, z: openCz, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 16 });
       }
     } else {
       addBox({ x: x - w / 2 - 0.1, y: railY, z, w: 0.28, h: railH, d: sideRailMaxD, mat: trimMat, walkable: false, tag: 'roof_rail' });
@@ -1488,7 +1512,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     if (stairMode === 'external_right' || catwalkSide === 'right') {
       const openCz = catwalkSide === 'right' ? z : z + d * 0.24;
-      const openW = catwalkSide === 'right' ? 3.2 : rampW + 0.2;
+      const openW = catwalkSide === 'right' ? 3.4 : rampW + 0.44;
       const minRz = z - sideRailMaxD / 2;
       const maxRz = z + sideRailMaxD / 2;
       const gapF = openCz - openW / 2;
@@ -1496,7 +1520,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       if (gapF - minRz > 0.4) addBox({ x: x + w / 2 + 0.1, y: railY, z: (minRz + gapF) / 2, w: 0.28, h: railH, d: gapF - minRz, mat: trimMat, walkable: false, tag: 'roof_rail' });
       if (maxRz - gapB > 0.4) addBox({ x: x + w / 2 + 0.1, y: railY, z: (gapB + maxRz) / 2, w: 0.28, h: railH, d: maxRz - gapB, mat: trimMat, walkable: false, tag: 'roof_rail' });
       if (stairMode === 'external_right') {
-        addRamp({ x: x + w / 2 + 3.35, z: openCz, width: rampW, length: 7.2, yStart: 0, yEnd: topTarget, direction: '-x', mat: trimMat, railMat: trimMat, stepCount: 15 });
+        addRamp({ x: x + w / 2 + 0.28 + rampLen / 2, z: openCz, width: rampW, length: rampLen, yStart: 0, yEnd: topTarget, direction: '-x', mat: trimMat, railMat: trimMat, stepCount: 16 });
       }
     } else {
       addBox({ x: x + w / 2 + 0.1, y: railY, z, w: 0.28, h: railH, d: sideRailMaxD, mat: trimMat, walkable: false, tag: 'roof_rail' });
@@ -1518,6 +1542,139 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const antennaPole = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.055, 2.1, 8)), fanMat);
     antennaPole.position.set(x + w / 2 - 0.55, topTarget + 1.05, z + d / 2 - 0.55);
     group.add(antennaPole);
+  }
+
+  /**
+   * Galpão industrial fechado e explorável: paredes sólidas, portas de correr, janelas puláveis,
+   * telhado metálico com treliças e interior rico com estantes, pallets, caixas, barris e bancada.
+   */
+  function addEnclosedWarehouse({
+    x,
+    z,
+    w = 13.5,
+    d = 10.5,
+    wallH = 4.6,
+    wallMat,
+    roofMat,
+    trimMat,
+    crateMatRef,
+    metalMatRef = null,
+    accentColor = 0xf59e0b,
+    barrelColor = 0xb91c1c,
+  }) {
+    const t = 0.56;
+    const doorW = 3.5;
+    const doorH = 3.05;
+    const sideSegW = (w - doorW) / 2;
+    const steelM = metalMatRef || getStdMat(0x334155, 0.42, 0.65);
+    const rackM = getStdMat(0x475569, 0.48, 0.62);
+    const palletM = getStdMat(0x9a6b3c, 0.84, 0.04);
+    const hazardM = getStdMat(accentColor, 0.42, 0.35);
+    const floorM = getStdMat(0x3b4048, 0.90, 0.08);
+    const slabH = 0.08;
+
+    // Piso industrial de concreto levemente elevado
+    addBox({ x, y: 0, z, w: w + 0.4, h: slabH, d: d + 0.4, mat: floorM, tag: 'warehouse_floor' });
+
+    // Paredes frontal e traseira fechadas com vãos largos e portas de correr abertas nas laterais
+    for (const dir of [-1, 1]) {
+      const wz = z + dir * (d / 2 - t / 2);
+      addBox({ x: x - (doorW / 2 + sideSegW / 2), y: 0, z: wz, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'warehouse_wall' });
+      addBox({ x: x + (doorW / 2 + sideSegW / 2), y: 0, z: wz, w: sideSegW, h: wallH, d: t, mat: wallMat, addCover: true, tag: 'warehouse_wall' });
+      addBox({ x, y: doorH, z: wz, w: doorW + 0.2, h: wallH - doorH, d: t, mat: steelM, solid: false, walkable: false, tag: 'warehouse_lintel' });
+      // Trilho superior & porta de correr recuada visual
+      addBox({ x, y: doorH + 0.05, z: wz + dir * 0.32, w: doorW + 3.8, h: 0.12, d: 0.12, mat: steelM, solid: false, walkable: false, tag: 'door_track' });
+      addBox({ x: x - doorW * 0.5 - 1.35, y: slabH, z: wz + dir * 0.33, w: 2.3, h: doorH - 0.1, d: 0.10, mat: rackM, solid: false, walkable: false, tag: 'sliding_door' });
+      // Balizas de segurança amarelas na entrada
+      for (const bSide of [-1, 1]) {
+        const bx = x + bSide * (doorW * 0.5 + 0.25);
+        addBox({ x: bx, y: slabH, z: wz + dir * 0.48, w: 0.22, h: 1.05, d: 0.22, mat: hazardM, solid: true, walkable: false, tag: 'safety_bollard' });
+      }
+    }
+
+    // Pilares de aço nos 4 cantos
+    for (const cx of [-1, 1]) {
+      for (const cz of [-1, 1]) {
+        addBox({
+          x: x + cx * (w / 2 - t / 2), y: 0, z: z + cz * (d / 2 - t / 2),
+          w: t + 0.16, h: wallH, d: t + 0.16, mat: steelM, solid: false, walkable: false, tag: 'warehouse_column',
+        });
+      }
+    }
+
+    // Paredes laterais fechadas com 1 janela industrial pulável de cada lado
+    const winW = 2.8;
+    const innerSpanD = Math.max(0.8, (d - 2 * t - winW) / 2);
+    for (const side of [-1, 1]) {
+      const wx = x + side * (w / 2 - t / 2);
+      addBox({ x: wx, y: 0, z: z - (winW / 2 + innerSpanD / 2), w: t, h: wallH, d: innerSpanD, mat: wallMat, addCover: true, tag: 'warehouse_wall' });
+      addBox({ x: wx, y: 0, z: z + (winW / 2 + innerSpanD / 2), w: t, h: wallH, d: innerSpanD, mat: wallMat, addCover: true, tag: 'warehouse_wall' });
+      addBox({ x: wx, y: 0, z, w: t, h: 1.15, d: winW, mat: wallMat, tag: 'window_sill' });
+      addBox({ x: wx, y: 1.12, z, w: t + 0.10, h: 0.08, d: winW + 0.10, mat: hazardM, solid: false, walkable: false, tag: 'window_ledge' });
+      addBox({ x: wx, y: 2.75, z, w: t, h: wallH - 2.75, d: winW, mat: steelM, solid: false, tag: 'window_top' });
+      for (const mSide of [-1, 1]) {
+        addBox({ x: wx, y: 1.20, z: z + mSide * (winW * 0.5 - 0.12), w: 0.10, h: 1.55, d: 0.10, mat: steelM, solid: false, walkable: false, tag: 'window_mullion' });
+      }
+      windows.push({
+        cx: wx,
+        cz: z,
+        axis: 'x',
+        sillY: 1.15,
+        topY: 2.75,
+        spanW: winW - 0.28,
+        halfT: t * 0.5,
+      });
+    }
+
+    // Telhado industrial fechado + vigas internas + luminária pendente (iluminação clara interna)
+    addBox({ x, y: wallH, z, w: w + 0.8, h: 0.36, d: d + 0.8, mat: roofMat, tag: 'warehouse_roof' });
+    addBox({ x, y: wallH + 0.36, z, w: w * 0.55, h: 0.42, d: d * 0.72, mat: steelM, walkable: false, tag: 'warehouse_ridge' });
+    for (const tz of [-d * 0.24, d * 0.24]) {
+      addBox({ x, y: wallH - 0.38, z: z + tz, w: w - t * 2, h: 0.28, d: 0.24, mat: steelM, solid: false, walkable: false, tag: 'warehouse_truss' });
+    }
+    const lampMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    const lampFixture = new THREE.Mesh(getBoxGeo(1.4, 0.12, 0.45), lampMat);
+    lampFixture.position.set(x, wallH - 0.25, z);
+    group.add(lampFixture);
+
+    // OBJETOS VARIADOS NO INTERIOR (corredor central >= 3.2m sempre livre!)
+    // 1. Estante metálica pesada de 2 andares com caixas armazenadas (canto noroeste interno)
+    const rackX = x - w / 2 + t + 0.78;
+    const rackZ = z - d * 0.24;
+    addBox({ x: rackX, y: slabH, z: rackZ, w: 0.92, h: 2.15, d: 2.4, mat: rackM, addCover: true, tag: 'warehouse_rack' });
+    for (const sy of [slabH + 0.08, slabH + 1.05, slabH + 2.15]) {
+      addBox({ x: rackX, y: sy, z: rackZ, w: 0.96, h: 0.08, d: 2.46, mat: steelM, solid: false, walkable: false, tag: 'rack_shelf' });
+    }
+    if (crateMatRef) {
+      addBox({ x: rackX, y: slabH + 0.16, z: rackZ - 0.55, w: 0.74, h: 0.74, d: 0.82, mat: crateMatRef, solid: false, walkable: false, tag: 'rack_box' });
+      addBox({ x: rackX, y: slabH + 1.13, z: rackZ + 0.48, w: 0.72, h: 0.78, d: 0.88, mat: crateMatRef, solid: false, walkable: false, tag: 'rack_box' });
+    }
+
+    // 2. Pallet de madeira + caixas empilhadas para cobertura tática interna (canto sudeste interno)
+    const palX = x + w / 2 - t - 1.15;
+    const palZ = z + d * 0.22;
+    addBox({ x: palX, y: slabH, z: palZ, w: 1.75, h: 0.16, d: 1.75, mat: palletM, tag: 'cargo_pallet' });
+    if (crateMatRef) {
+      addBox({ x: palX - 0.36, y: slabH + 0.16, z: palZ - 0.32, w: 0.88, h: 0.92, d: 0.88, mat: crateMatRef, addCover: true, tag: 'warehouse_crate' });
+      addBox({ x: palX + 0.40, y: slabH + 0.16, z: palZ + 0.32, w: 0.82, h: 1.38, d: 0.82, mat: crateMatRef, addCover: true, tag: 'warehouse_crate' });
+      addBox({ x: palX - 0.32, y: slabH + 1.08, z: palZ - 0.28, w: 0.72, h: 0.68, d: 0.72, mat: crateMatRef, tag: 'warehouse_crate' });
+    }
+
+    // 3. Bancada de ferramentas + quadro elétrico (canto nordeste interno)
+    const benchX = x + w / 2 - t - 0.75;
+    const benchZ = z - d * 0.24;
+    addBox({ x: benchX, y: slabH, z: benchZ, w: 0.92, h: 0.92, d: 2.1, mat: rackM, addCover: true, tag: 'workbench' });
+    addBox({ x: benchX, y: slabH + 0.92, z: benchZ - 0.45, w: 0.54, h: 0.38, d: 0.85, mat: hazardM, solid: false, walkable: false, tag: 'toolbox' });
+    addBox({ x: x + w / 2 - t - 0.12, y: slabH + 1.1, z, w: 0.18, h: 1.05, d: 0.76, mat: hazardM, solid: false, walkable: false, tag: 'electrical_panel' });
+
+    // 4. Tambores industriais de óleo (canto sudoeste interno)
+    addBarrel({ x: x - w / 2 + t + 0.85, z: z + d * 0.25, color: barrelColor, trimColor: 0x0f172a });
+    addBarrel({ x: x - w / 2 + t + 1.85, z: z + d * 0.28, color: 0x1e293b, trimColor: accentColor });
+
+    // 5. Pilha de caixote central-deslocada para troca de tiro tática lá dentro
+    if (crateMatRef) {
+      addBox({ x: x - 1.1, y: slabH, z: z - 0.2, w: 1.35, h: 1.12, d: 1.35, mat: crateMatRef, addCover: true, tag: 'warehouse_cover' });
+    }
   }
 
   function addShootingTarget(x, z, rotY = 0) {
@@ -1703,14 +1860,16 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     // Dunas naturais nas bordas & flancos
     addSculptedHill({ x: -20, z: 26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 20, z: -26, rx: 8.5, rz: 8.0, height: 1.65, mat: sandHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: -52, z: 6, rx: 9.0, rz: 11.0, height: 2.2, mat: sandHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 22, z: -28, rx: 7.5, rz: 7.0, height: 1.55, mat: sandHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: -53, z: 6, rx: 8.0, rz: 10.5, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
     addSculptedHill({ x: 52, z: -8, rx: 9.0, rz: 11.0, height: 2.1, mat: sandHillMat, addRocks: true, rockMat });
 
-    // Palácio A no flanco oeste (com varanda olhando para o Bomb Site A)
-    addComplexBuilding({ x: -38, z: -22, w: 15, d: 12, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right' });
+    // Palácio A no flanco oeste (varanda alinhada sem obstáculo nem falha na rampa)
+    addComplexBuilding({ x: -38, z: -22, w: 15, d: 12, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right', frontBalconyWidth: 11.0 });
     addBox({ x: -38, y: 4.0, z: -12, w: 11, h: 0.35, d: 8, mat: roofMat, tag: 'palace_balcony' });
-    addRamp({ x: -45.5, z: -12, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 15 });
+    addBox({ x: -32.64, y: 4.35, z: -12, w: 0.28, h: 0.90, d: 8.0, mat: trimMat, walkable: false, tag: 'roof_rail' });
+    addBox({ x: -38, y: 4.35, z: -8.14, w: 10.8, h: 0.90, d: 0.28, mat: trimMat, walkable: false, tag: 'roof_rail' });
+    addRamp({ x: -47.2, z: -12, width: 2.7, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: trimMat, stepCount: 16 });
 
     // Arcos de tijolo no Meio (Catwalk & Janelão Sniper CT)
     addBrickArchway({ x: 0, z: 16, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat: altWallMat, trimMat });
@@ -1727,6 +1886,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       addBox({ x: mx, y: 0, z: mz, w: 4.2, h: 1.0, d: 1.8, mat: crateMat, addCover: true, tag: 'market_stall' });
     }
 
+    // Galpão Fechado do Deserto (Depósito Sul-Oeste) com interior detalhado
+    addEnclosedWarehouse({ x: -37, z: 19, w: 12.5, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xf59e0b, barrelColor: 0x991b1b });
+
     // Portas azuis duplas clássicas + muros quebrados com tijolos caídos no chão
     addBox({ x: -24, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
     addBox({ x: -20, y: 0, z: 8, w: 0.36, h: 3.6, d: 2.7, mat: metalMat, addCover: true, tag: 'blue_door' });
@@ -1736,18 +1898,18 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     addRoundedCar({ x: -12, z: -2, bodyColor: 0xb71c1c, variant: 'pickup', rotateY: 0.35 });
     addRoundedCar({ x: 16, z: 28, bodyColor: 0x1e40af, variant: 'sedan', rotateY: -0.45 });
-    addRoundedCar({ x: -34, z: 30, bodyColor: 0xd97706, variant: 'suv', rotateY: 1.25 });
+    addRoundedCar({ x: -34, z: 33, bodyColor: 0xd97706, variant: 'suv', rotateY: 1.25 });
     addDumpster({ x: -10, z: 18, rotateY: 0.15, color: 0x365314 });
-    addDumpster({ x: 26, z: -28, rotateY: 1.5, color: 0x7c2d12 });
-    addDumpster({ x: -48, z: -6, rotateY: 0.0, color: 0x1e3a8a });
+    addDumpster({ x: 30, z: -29, rotateY: 1.5, color: 0x7c2d12 });
+    addDumpster({ x: -49, z: -6, rotateY: 0.0, color: 0x1e3a8a });
 
-    for (const [px, pz] of [[-48, -38], [48, -38], [-48, 38], [48, 38], [-24, 34], [24, -34]]) {
+    for (const [px, pz] of [[-48, -38], [48, -38], [-48, 38], [48, 38], [-24, 34], [24, -36]]) {
       addDetailedTree({ x: px, z: pz, style: 'palm', scale: 1.08 });
     }
     addBox({ x: -38, y: 0, z: 2, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
     addBox({ x: -30, y: 0, z: -6, w: 2.0, h: 1.6, d: 2.0, mat: crateMat, addCover: true });
-    addBox({ x: 38, y: 0, z: -4, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
-    addBox({ x: 38, y: 0, z: -1.4, w: 2.2, h: 2.5, d: 2.2, mat: crateMat, addCover: true });
+    addBox({ x: 38, y: 0, z: -5.0, w: 2.2, h: 1.5, d: 2.2, mat: crateMat, addCover: true });
+    addBox({ x: 38, y: 0, z: -1.4, w: 2.2, h: 2.4, d: 2.2, mat: crateMat, addCover: true });
 
     addScatteredStones({ x: 6, z: 14, count: 8, radius: 6.0, mat: rockMat, seed: 101 });
     addMapDog({ x: -9.5, z: 5.5, rotateY: 0.6, coatColor: 0xc27832, collarColor: 0x2563eb });
@@ -1802,8 +1964,8 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     makeGround(groundMat);
     addNaturalPerimeter(moundMat, 'rocks', 'oak', rockMat);
 
-    // Silos cilíndricos gêmeos no Meio conectando a passarela elevada!
-    for (const [sx, sz, h] of [[-5.5, 4, 8.8], [5.5, 4, 8.8], [-22, -26, 7.6], [22, 26, 7.6]]) {
+    // Silos cilíndricos gêmeos posicionados ao norte da passarela (passagem 100% livre na passarela!)
+    for (const [sx, sz, h] of [[-5.5, -0.3, 8.8], [5.5, -0.3, 8.8], [-22, -26, 7.6], [22, 26, 7.6]]) {
       const silo = new THREE.Mesh(track(new THREE.CylinderGeometry(2.5, 2.6, h, 20)), altWallMat);
       silo.position.set(sx, h * 0.5, sz);
       silo.castShadow = true;
@@ -1816,11 +1978,12 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       });
       registerCoverAround(sx, sz, 3.6, 3.6, sx, sz);
     }
-    // Passarela metálica entre os silos centrais e A
-    addBox({ x: 0, y: 4.0, z: 4, w: 16, h: 0.35, d: 3.2, mat: metalMat, tag: 'silo_catwalk' });
-    addRamp({ x: -11.5, z: 4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: metalMat, stepCount: 15 });
+    // Passarela metálica livre ao lado dos silos centrais + rampas simétricas nos 2 lados
+    addBox({ x: 0, y: 4.0, z: 4.4, w: 16, h: 0.35, d: 3.4, mat: metalMat, tag: 'silo_catwalk' });
+    addRamp({ x: -11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: metalMat, stepCount: 16 });
+    addRamp({ x: 11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '-x', mat: trimMat, railMat: metalMat, stepCount: 16 });
 
-    // Hangar Quonset Curvo no Site A (oeste) — arquitetura cilíndrica real!
+    // Hangar Quonset Curvo no Site A (paredes laterais contínuas + cobertura sólida + interior industrial)
     const hangarGeo = track(new THREE.CylinderGeometry(7.2, 7.2, 16, 18, 1, true, 0, Math.PI));
     hangarGeo.rotateZ(Math.PI / 2);
     hangarGeo.rotateY(Math.PI / 2);
@@ -1830,32 +1993,43 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     hangar.castShadow = true;
     hangar.receiveShadow = true;
     group.add(hangar);
-    // Paredes baixas laterais do hangar com aberturas
     for (const side of [-1, 1]) {
-      addBox({ x: -37 + side * 6.9, y: 0, z: -12, w: 0.65, h: 3.2, d: 7.0, mat: wallMat, addCover: true, tag: 'hangar_wall' });
-      addBox({ x: -37 + side * 6.9, y: 0, z: -2, w: 0.65, h: 3.2, d: 5.5, mat: wallMat, addCover: true, tag: 'hangar_wall' });
+      // Paredes laterais sólidas fechadas (impedem atravessar as laterais do hangar!)
+      addBox({ x: -37 + side * 6.95, y: 0, z: -8, w: 0.72, h: 3.8, d: 15.8, mat: wallMat, addCover: true, tag: 'hangar_wall' });
     }
+    // Abóbada superior sólida + ombreiras nas entradas norte/sul do hangar
+    addBox({ x: -37, y: 4.2, z: -8, w: 13.6, h: 3.1, d: 15.8, mat: roofMat, walkable: false, solid: true, tag: 'hangar_roof_cap' });
+    for (const ez of [-15.8, -0.2]) {
+      for (const side of [-1, 1]) {
+        addBox({ x: -37 + side * 4.5, y: 0, z: ez, w: 4.4, h: 3.8, d: 0.56, mat: altWallMat, addCover: true, tag: 'hangar_frame' });
+      }
+      addBox({ x: -37, y: 3.05, z: ez, w: 4.6, h: 1.15, d: 0.56, mat: metalMat, solid: false, walkable: false, tag: 'hangar_lintel' });
+    }
+    addBox({ x: -40.5, y: 0, z: -8, w: 1.6, h: 1.25, d: 1.8, mat: blueContMat, addCover: true, tag: 'hangar_crate' });
+    addBarrel({ x: -33.2, z: -11.5, color: 0xb91c1c, trimColor: 0x1e293b });
+
+    // Galpão Fechado Industrial ao Nordeste (entre Meio e Site B)
+    addEnclosedWarehouse({ x: 14, z: -26, w: 13.0, d: 10.0, wallH: 4.6, wallMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, metalMatRef: metalMat, accentColor: 0xd99b26, barrelColor: 0x1f5b96 });
 
     // Caldeira de Tijolos Industriais ao Norte (CT side)
     addComplexBuilding({ x: -12, z: -28, w: 15, d: 11, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, stairMode: 'internal_side' });
 
-    // Pátio de Trens & Vagões no Site B (leste) — estilo de_train!
+    // Pátio de Trens & Vagões no Site B (leste) com rampa conectada direto ao teto do vagão
     for (const [vx, vz, vMat] of [[37, -14, crateMat], [37, 8, blueContMat], [26, 20, crateMat]]) {
-      addBox({ x: vx, y: 0.45, z: vz, w: 3.3, h: 2.9, d: 11.2, mat: vMat, addCover: true, tag: 'train_car' });
-      // Rodas de ferro sob o vagão
-      for (const wz of [-4.0, -1.8, 1.8, 4.0]) {
+      addBox({ x: vx, y: 0.45, z: vz, w: 3.3, h: 2.9, d: 10.8, mat: vMat, addCover: true, tag: 'train_car' });
+      for (const wz of [-3.8, -1.7, 1.7, 3.8]) {
         const axle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.36, 3.4, 12)), metalMat);
         axle.rotation.z = Math.PI / 2;
         axle.position.set(vx, 0.36, vz + wz);
         group.add(axle);
       }
     }
-    addRamp({ x: 37, z: -2.0, width: 2.6, length: 5.4, yStart: 0, yEnd: 3.35, direction: '+z', mat: metalMat, stepCount: 12 });
+    addRamp({ x: 37, z: -0.1, width: 2.7, length: 5.4, yStart: 0, yEnd: 3.35, direction: '+z', mat: metalMat, stepCount: 12 });
 
     // Contêineres & Muros industriais com tijolos quebrados
     addBrickMasonryWall({ x: -18, z: 20, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addBrickMasonryWall({ x: 18, z: -18, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-18, 20], [18, -18], [-30, -14]], countPerCenter: 20, color: 0x8c4438, radius: 4.8, seed: 202 });
+    addBrickMasonryWall({ x: 18, z: -15, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+    addLooseBricksCluster({ centers: [[-18, 20], [18, -15], [-30, -14]], countPerCenter: 20, color: 0x8c4438, radius: 4.8, seed: 202 });
 
     addSculptedHill({ x: -50, z: 24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
     addSculptedHill({ x: 50, z: -24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
@@ -1917,8 +2091,8 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     addNaturalPerimeter(grassHillMat, 'trees', 'cypress', rockMat);
 
     // Colinas toscanas nos flancos
-    addSculptedHill({ x: -50, z: 22, rx: 9.0, rz: 10.0, height: 2.0, mat: grassHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 50, z: -20, rx: 9.0, rz: 10.0, height: 1.95, mat: grassHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: -54, z: 24, rx: 8.0, rz: 9.5, height: 1.9, mat: grassHillMat, addRocks: true, rockMat });
+    addSculptedHill({ x: 51, z: -20, rx: 8.5, rz: 10.0, height: 1.95, mat: grassHillMat, addRocks: true, rockMat });
 
     // Fonte italiana na praça do Bomb Site B (leste, estilo de_inferno!)
     const fountain = new THREE.Mesh(track(new THREE.CylinderGeometry(3.1, 3.4, 0.95, 24)), altWallMat);
@@ -1950,19 +2124,21 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       addBarrel({ x: bx, z: bz });
     }
 
-    // Vila Biblioteca & Apartamentos no Meio/Oeste (A-Site com varanda & escada interna livre!)
+    // Vila Biblioteca & Apartamentos no Meio/Oeste + Armazém Toscano Fechado (Rota A)
     addComplexBuilding({ x: -34, z: -20, w: 14, d: 12, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
     addComplexBuilding({ x: -12, z: 2, w: 13, d: 11, wallH: 3.9, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
+    addEnclosedWarehouse({ x: -38, z: 16, w: 12.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x22c55e, barrelColor: 0x7c4a26 });
     // Casa da Igreja / Biblioteca Norte (CT)
     addComplexBuilding({ x: 14, z: -26, w: 14, d: 10, wallH: 4.0, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
 
-    addBrickMasonryWall({ x: -22, z: 20, length: 9.0, height: 2.7, alongX: false, wallMat, capMat: trimMat, broken: true });
+    addBrickMasonryWall({ x: -22, z: 24, length: 8.0, height: 2.7, alongX: false, wallMat, capMat: trimMat, broken: true });
     addBrickMasonryWall({ x: 12, z: 22, length: 8.5, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-22, 20], [12, 22], [24, -14]], countPerCenter: 20, color: 0xc96f49, radius: 5.0, seed: 303 });
+    addLooseBricksCluster({ centers: [[-22, 24], [12, 22], [24, -14]], countPerCenter: 20, color: 0xc96f49, radius: 5.0, seed: 303 });
 
+    // Carros posicionados em ruas planas (fora da colina para evitar carro enterrado!)
     addRoundedCar({ x: -16, z: -18, bodyColor: 0x991b1b, variant: 'sedan', rotateY: 0.25 });
     addRoundedCar({ x: 4, z: 26, bodyColor: 0x1e3a8a, variant: 'sedan', rotateY: -0.55 });
-    addRoundedCar({ x: 44, z: -22, bodyColor: 0xfef3c7, variant: 'suv', rotateY: 1.15 });
+    addRoundedCar({ x: 34, z: -20, bodyColor: 0xfef3c7, variant: 'suv', rotateY: 1.15 });
     addDumpster({ x: -6, z: 28, rotateY: 0.1, color: 0x1e4620 });
     addDumpster({ x: 22, z: -4, rotateY: 1.5, color: 0x3f3f46 });
 
@@ -2060,21 +2236,22 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     glowRing.position.set(0, 2.6, 22);
     group.add(glowRing);
 
-    // Guindaste de obra amarelo próximo ao Site B
-    addBox({ x: 46, y: 0, z: 14, w: 2.2, h: 11.5, d: 2.2, mat: yellowCraneMat, addCover: true, tag: 'crane_tower' });
-    addBox({ x: 38, y: 11.5, z: 14, w: 20.0, h: 1.0, d: 1.4, mat: yellowCraneMat, solid: false, walkable: false, tag: 'crane_boom' });
+    // Guindaste de obra amarelo próximo ao Site B (folga limpa longe do Bunker B)
+    addBox({ x: 48, y: 0, z: 8, w: 2.2, h: 11.5, d: 2.2, mat: yellowCraneMat, addCover: true, tag: 'crane_tower' });
+    addBox({ x: 40, y: 11.5, z: 8, w: 20.0, h: 1.0, d: 1.4, mat: yellowCraneMat, solid: false, walkable: false, tag: 'crane_boom' });
 
-    // Bunkers A & B em posições assimétricas
+    // Bunkers A & B + Galpão Fechado Logístico ao Norte (Leste CT)
     addComplexBuilding({ x: -37, z: -20, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
     addComplexBuilding({ x: 37, z: 20, w: 14, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    addEnclosedWarehouse({ x: 16, z: -24, w: 13.0, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x84cc16, barrelColor: 0x0284c7 });
 
     addBrickMasonryWall({ x: -18, z: 16, length: 9.0, height: 2.7, alongX: true, wallMat, capMat: roofMat, broken: true });
     addLooseBricksCluster({ centers: [[-18, 16], [18, 16], [28, -24]], countPerCenter: 20, color: 0x4c5769, radius: 5.0, seed: 404 });
 
     addRoundedCar({ x: -14, z: 6, bodyColor: 0x1e293b, variant: 'van', rotateY: 0.35 });
     addRoundedCar({ x: 16, z: 26, bodyColor: 0x365314, variant: 'pickup', rotateY: -0.5 });
-    addDumpster({ x: -24, z: 16, rotateY: 0.4, color: 0x365314 });
-    addDumpster({ x: 26, z: -22, rotateY: 1.4, color: 0x1e293b });
+    addDumpster({ x: -27, z: 22, rotateY: 0.4, color: 0x365314 });
+    addDumpster({ x: 32, z: -26, rotateY: 1.4, color: 0x1e293b });
 
     addDetailedTree({ x: -46, z: -36, style: 'pine', scale: 1.1 });
     addDetailedTree({ x: 46, z: 36, style: 'pine', scale: 1.1 });
@@ -2126,14 +2303,25 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     makeGround(groundMat);
     addNaturalPerimeter(duneMat, 'trees', 'palm', cliffRockMat);
 
-    // Lagoa / Mar costeiro no lado leste (raso e visualmente marcante ao lado do cais B!)
+    // Lagoa / Mar costeiro no lado leste com colisão de água e barco sólidos (cais permanece transitável!)
     const sea = new THREE.Mesh(track(new THREE.PlaneGeometry(24, 52)), seaMat);
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(52, 0.03, 0);
     group.add(sea);
-    // Trapiche/Cais de madeira adentrando a enseada em B
+    // Bordas sólidas de água rasa/funda ao redor do cais (nunca deixa andar dentro do mar!)
+    colliders.push(
+      { minX: 40.5, maxX: 64.0, minY: 0, maxY: 3.5, minZ: -26.0, maxZ: -3.55, cx: 52.25, cz: -14.77, halfW: 11.75, halfD: 11.22, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
+      { minX: 40.5, maxX: 64.0, minY: 0, maxY: 3.5, minZ: 3.55, maxZ: 26.0, cx: 52.25, cz: 14.77, halfW: 11.75, halfD: 11.22, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
+      { minX: 48.2, maxX: 64.0, minY: 0, maxY: 3.5, minZ: -3.55, maxZ: 3.55, cx: 56.1, cz: 0, halfW: 7.9, halfD: 3.55, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
+    );
+    // Trapiche/Cais de madeira adentrando a enseada em B + postes de amarração
     addBox({ x: 42, y: 0, z: 0, w: 12, h: 0.45, d: 6.5, mat: crateMat, tag: 'wooden_pier' });
-    // Casco curvo de barco de pesca atracado no cais
+    for (const px of [38.5, 43.0, 47.2]) {
+      for (const pz of [-3.0, 3.0]) {
+        addBox({ x: px, y: 0.45, z: pz, w: 0.28, h: 0.85, d: 0.28, mat: trimMat, addCover: false, tag: 'pier_bollard' });
+      }
+    }
+    // Casco curvo de barco de pesca atracado no cais com colisor próprio
     const boatGeo = track(new THREE.CapsuleGeometry(1.55, 5.2, 8, 14));
     boatGeo.rotateX(Math.PI / 2);
     const boat = new THREE.Mesh(boatGeo, getStdMat(0xe2e8f0, 0.55, 0.1));
@@ -2143,6 +2331,10 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     const cabin = new THREE.Mesh(getBoxGeo(1.7, 1.3, 2.0), getStdMat(0x0369a1, 0.45, 0.15));
     cabin.position.set(51, 1.35, 1.2);
     group.add(cabin);
+    colliders.push({
+      minX: 49.4, maxX: 52.6, minY: 0, maxY: 2.2, minZ: -2.0, maxZ: 6.0,
+      cx: 51, cz: 2, halfW: 1.6, halfD: 4.0, rotY: 0, cos: 1, sin: 0, tag: 'docked_boat',
+    });
 
     // Forte Medieval no Bomb Site A (oeste) com muralhas, torreão cilíndrico & canhão!
     const bastionTower = new THREE.Mesh(track(new THREE.CylinderGeometry(4.4, 4.7, 6.2, 20)), wallMat);
@@ -2162,19 +2354,20 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     group.add(cannonBarrel);
     addBox({ x: -34, y: 0, z: -14, w: 1.5, h: 0.9, d: 1.8, mat: crateMat, addCover: true, tag: 'cannon_carriage' });
 
-    // Mansão Branca & Azul Mediterrânea no Meio + Fortaleza CT
+    // Mansão Branca & Azul Mediterrânea no Meio + Fortaleza CT + Galpão Fechado do Porto
     addComplexBuilding({ x: -4, z: -14, w: 14, d: 11, wallH: 4.0, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
     addComplexBuilding({ x: 26, z: 16, w: 13, d: 10.5, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+    addEnclosedWarehouse({ x: -35, z: 22, w: 12.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x38bdf8, barrelColor: 0x0369a1 });
     addBrickArchway({ x: -24, z: 8, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: false, wallMat, trimMat });
     addBrickArchway({ x: 0, z: 20, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat, trimMat });
 
-    addSculptedHill({ x: -48, z: 26, rx: 9.0, rz: 10.0, height: 1.9, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
+    addSculptedHill({ x: -53, z: 24, rx: 8.0, rz: 9.5, height: 1.9, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
     addSculptedHill({ x: 16, z: -30, rx: 8.0, rz: 7.5, height: 1.6, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
     addLooseBricksCluster({ centers: [[-26, -6], [12, 22], [-18, 22]], countPerCenter: 20, color: 0xb5a88e, radius: 5.0, seed: 505 });
 
     addRoundedCar({ x: -16, z: -2, bodyColor: 0xe2e8f0, variant: 'suv', rotateY: 0.25 });
     addRoundedCar({ x: 16, z: 28, bodyColor: 0x0284c7, variant: 'pickup', rotateY: -0.45 });
-    addDumpster({ x: -26, z: 26, rotateY: 0.3, color: 0x334155 });
+    addDumpster({ x: -22, z: 30, rotateY: 0.3, color: 0x334155 });
 
     for (const [tx, tz] of [[-46, -38], [34, -38], [-46, 38], [34, 38], [10, 8]]) {
       addDetailedTree({ x: tx, z: tz, style: 'palm', scale: 1.05 });
@@ -2229,27 +2422,39 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     makeGround(groundMat);
     addNaturalPerimeter(mossHillMat, 'trees', 'sakura', zenRockMat);
 
-    // Lago Koi ornamental atravessado por ponte arqueada vermelha de madeira no Meio!
-    const pond = new THREE.Mesh(track(new THREE.CylinderGeometry(8.5, 8.5, 0.06, 28)), koiWaterMat);
+    // Lago Koi ornamental com borda de pedra + ponte vermelha alinhada sem degrau
+    const pond = new THREE.Mesh(track(new THREE.CylinderGeometry(8.4, 8.4, 0.06, 28)), koiWaterMat);
     pond.position.set(0, 0.03, 6);
     group.add(pond);
+    const pondCurb = new THREE.Mesh(track(new THREE.TorusGeometry(8.5, 0.22, 8, 36)), zenRockMat);
+    pondCurb.rotation.x = Math.PI / 2;
+    pondCurb.position.set(0, 0.14, 6);
+    group.add(pondCurb);
     // Ponte vermelha elevada cruzando o lago no Meio
     addBox({ x: 0, y: 1.0, z: 6, w: 4.4, h: 0.30, d: 10.0, mat: altWallMat, tag: 'koi_bridge' });
-    addRamp({ x: 0, z: 13.0, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '-z', mat: altWallMat, railMat: trimMat, stepCount: 8 });
-    addRamp({ x: 0, z: -1.0, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '+z', mat: altWallMat, railMat: trimMat, stepCount: 8 });
+    addRamp({ x: 0, z: 13.2, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '-z', mat: altWallMat, railMat: trimMat, stepCount: 9 });
+    addRamp({ x: 0, z: -1.2, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '+z', mat: altWallMat, railMat: trimMat, stepCount: 9 });
 
-    // Pagode Japonês de 2 andares no Site A (oeste)
+    // Pagode Japonês de 2 andares no Site A com 4 colunas estruturais apoiando o telhado curvo!
     addComplexBuilding({ x: -35, z: -18, w: 13.5, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
-    // Telhado curvo de pagode acima do deck A
-    const pagodaCap = new THREE.Mesh(track(new THREE.ConeGeometry(9.8, 2.8, 4)), roofMat);
+    for (const pxOff of [-5.1, 5.1]) {
+      for (const pzOff of [-4.0, 4.0]) {
+        addBox({ x: -35 + pxOff, y: 4.25, z: -18 + pzOff, w: 0.42, h: 2.35, d: 0.42, mat: trimMat, walkable: false, tag: 'pagoda_pillar' });
+      }
+    }
+    addBox({ x: -35, y: 6.45, z: -18, w: 11.4, h: 0.28, d: 9.0, mat: trimMat, solid: false, walkable: false, tag: 'pagoda_eave' });
+    const pagodaCap = new THREE.Mesh(track(new THREE.ConeGeometry(9.2, 2.6, 4)), roofMat);
     pagodaCap.rotation.y = Math.PI / 4;
-    pagodaCap.position.set(-35, 7.8, -18);
+    pagodaCap.position.set(-35, 7.9, -18);
     group.add(pagodaCap);
+    const pagodaSpire = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.18, 1.3, 10)), trimMat);
+    pagodaSpire.position.set(-35, 9.65, -18);
+    group.add(pagodaSpire);
 
-    // Casa de Chá & Dojo no Site B (leste)
+    // Casa de Chá & Dojo no Site B (leste) + Pavilhão Norte + Galpão do Santuário (Leste CT)
     addComplexBuilding({ x: 35, z: 16, w: 13.5, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    // Pavilhão Norte (CT)
     addComplexBuilding({ x: 0, z: -26, w: 14, d: 10, wallH: 3.8, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+    addEnclosedWarehouse({ x: 34, z: -25, w: 12.5, d: 9.5, wallH: 4.4, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xf472b6, barrelColor: 0x991b1b });
 
     // 3 Portais Torii em ângulos marcantes
     addToriiGate(0, 26, 9.0, 5.6, 0);
@@ -2257,12 +2462,12 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     addToriiGate(35, -12, 7.8, 5.2, 0);
 
     addSculptedHill({ x: -49, z: 22, rx: 9.0, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
-    addSculptedHill({ x: 49, z: -22, rx: 9.0, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
+    addSculptedHill({ x: 53, z: -22, rx: 8.0, rz: 9.5, height: 1.9, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
     addBrickMasonryWall({ x: -18, z: 16, length: 8.5, height: 2.4, alongX: true, wallMat, capMat: trimMat, broken: true });
     addLooseBricksCluster({ centers: [[-18, 16], [18, -22], [24, 18]], countPerCenter: 18, color: 0xa19991, radius: 4.5, seed: 606 });
 
     for (const [tx, tz, sc] of [
-      [-18, -22, 1.1], [18, 24, 1.05], [-46, -34, 1.18], [46, -34, 1.18], [-46, 36, 1.12], [46, 36, 1.12], [-24, 34, 1.0],
+      [-18, -22, 1.1], [18, 24, 1.05], [-46, -34, 1.18], [46, -36, 1.18], [-46, 36, 1.12], [46, 36, 1.12], [-24, 34, 1.0],
     ]) {
       addDetailedTree({ x: tx, z: tz, style: 'sakura', scale: sc });
     }
@@ -2322,14 +2527,15 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     addSculptedHill({ x: -50, z: 22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
     addSculptedHill({ x: 50, z: -22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
 
-    // Killhouse CQB Principal + Passarela de Observação
+    // Killhouse CQB Principal + Passarela contínua sem frestas + rampa alinhada
     addComplexBuilding({ x: 0, z: -6, w: 15, d: 11, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side', catwalkSide: 'right' });
-    addBox({ x: 15.5, y: 3.9, z: -6, w: 15, h: 0.35, d: 3.2, mat: roofMat, tag: 'range_catwalk' });
-    addRamp({ x: 23, z: -0.5, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.25, direction: '-z', mat: trimMat, railMat: trimMat, stepCount: 15 });
+    addBox({ x: 15.6, y: 3.9, z: -6, w: 16.0, h: 0.35, d: 3.2, mat: roofMat, tag: 'range_catwalk' });
+    addRamp({ x: 22.3, z: -0.7, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.25, direction: '-z', mat: trimMat, railMat: trimMat, stepCount: 16 });
 
-    // Garagem Tática A & Shoothouse B
+    // Garagem Tática A, Shoothouse B & Galpão Fechado de Treino CQB no Sul-Central
     addComplexBuilding({ x: -36, z: -18, w: 14, d: 11, wallH: 3.8, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
     addComplexBuilding({ x: 36, z: 16, w: 14, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right' });
+    addEnclosedWarehouse({ x: 0, z: 25, w: 13.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xeab308, barrelColor: 0x37474f });
 
     addBrickMasonryWall({ x: -18, z: 18, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat, broken: true });
     addBrickMasonryWall({ x: 18, z: -24, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat });
@@ -2516,6 +2722,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     colliders,
     meshObstacles,
     ramps,
+    windows,
     walkableSurfaces,
     coverSpots,
     targets,
@@ -2544,6 +2751,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     colliders,
     meshObstacles,
     ramps,
+    windows,
     walkableSurfaces,
     coverSpots,
     targets,
@@ -2644,6 +2852,7 @@ export function buildMap(scene, mapId = 'sandstone', gameMode = 'defuse') {
     colliders,
     meshObstacles,
     ramps,
+    windows,
     walkableSurfaces,
     floors: walkableSurfaces,
     spawns,

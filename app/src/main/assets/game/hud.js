@@ -71,6 +71,11 @@ export class HudController {
       dbtnLeanRight: document.getElementById('dbtn-lean-right'),
       btnMute: document.getElementById('btn-hud-mute'),
       btnBuy: document.getElementById('btn-hud-buy'),
+      spectateBar: document.getElementById('spectate-bar'),
+      spectateKicker: document.getElementById('spectate-kicker'),
+      spectateTargetName: document.getElementById('spectate-target-name'),
+      btnSpecPrev: document.getElementById('btn-spec-prev'),
+      btnSpecNext: document.getElementById('btn-spec-next'),
     };
 
     this.mmCtx = this.el.minimap.getContext('2d');
@@ -126,6 +131,8 @@ export class HudController {
     this._bindTap(this.el.dbtnLeanRight, () => this.cb.onToggleLean?.(1));
     this._bindTap(this.el.tbtnLeanLeft, () => this.cb.onToggleLean?.(-1));
     this._bindTap(this.el.tbtnLeanRight, () => this.cb.onToggleLean?.(1));
+    this._bindTap(this.el.btnSpecPrev, () => this.cb.onCycleSpectate?.(-1));
+    this._bindTap(this.el.btnSpecNext, () => this.cb.onCycleSpectate?.(1));
   }
 
   _bindTouchControls() {
@@ -397,6 +404,7 @@ export class HudController {
       this.el.buyMenu?.classList.add('hidden');
       this.el.scoreboard?.classList.add('hidden');
       this.el.roundBanner?.classList.add('hidden');
+      this.el.spectateBar?.classList.add('hidden');
       this.el.damageOverlay?.classList.remove('damage-flicker', 'low-hp-pulse');
       this.el.damageOverlay?.style.setProperty('--dmg-alpha', '0');
       if (this.el.dropLabelsLayer) this.el.dropLabelsLayer.innerHTML = '';
@@ -434,10 +442,33 @@ export class HudController {
     setTimeout(() => div.remove(), 660);
   }
 
-  addKillfeed(killerName, victimName, weaponName, isHeadshot) {
+  setSpectating(active, targetName = '', allyCount = 0) {
+    if (!this.el.spectateBar) return;
+    this.el.spectateBar.classList.toggle('hidden', !active);
+    if (active) {
+      if (this.el.spectateTargetName) this.el.spectateTargetName.textContent = targetName || 'Aliado';
+      if (this.el.spectateKicker) {
+        this.el.spectateKicker.textContent = allyCount > 1
+          ? 'TELA DO COMPANHEIRO • Q/C TROCAR'
+          : 'TELA DO COMPANHEIRO';
+      }
+      if (this.el.btnSpecPrev) this.el.btnSpecPrev.style.display = allyCount > 1 ? '' : 'none';
+      if (this.el.btnSpecNext) this.el.btnSpecNext.style.display = allyCount > 1 ? '' : 'none';
+    }
+  }
+
+  addKillfeed(killerName, victimName, weaponName, isHeadshot, killerIsGold = false, victimIsGold = false) {
     const entry = document.createElement('div');
     entry.className = `kf-entry ${isHeadshot ? 'hs' : ''}`;
-    entry.textContent = `${killerName} [${weaponName}${isHeadshot ? ' ★' : ''}] ${victimName}`;
+    const kSpan = document.createElement('span');
+    if (killerIsGold) kSpan.className = 'gold-pass-name';
+    kSpan.textContent = killerName;
+    const midSpan = document.createElement('span');
+    midSpan.textContent = ` [${weaponName}${isHeadshot ? ' ★' : ''}] `;
+    const vSpan = document.createElement('span');
+    if (victimIsGold) vSpan.className = 'gold-pass-name';
+    vSpan.textContent = victimName;
+    entry.append(kSpan, midSpan, vSpan);
     this.el.killfeed.prepend(entry);
     while (this.el.killfeed.children.length > 4) {
       this.el.killfeed.lastChild.remove();
@@ -519,8 +550,8 @@ export class HudController {
     grid.innerHTML = '';
 
     const weaponOrder = gameMode === 'pistols'
-      ? ['g22', 'usp', 'deagle']
-      : ['g22', 'usp', 'deagle', 'mp7', 'p90', 'sm1014', 'akr', 'm4a1', 'm16', 'awm'];
+      ? ['deagle', 'usp', 'g22']
+      : ['akr', 'm4a1', 'awm', 'deagle', 'usp', 'g22', 'mp7', 'p90', 'sm1014', 'm16'];
     for (const id of weaponOrder) {
       const w = WEAPONS[id];
       if (!w || (w.team !== 'BOTH' && w.team !== playerState.team)) continue;
@@ -575,13 +606,15 @@ export class HudController {
     }
 
     for (const k of ALL_KNIVES_CATALOG) {
+      const kWeapon = WEAPONS[k.id];
+      const kPrice = kWeapon ? kWeapon.price : k.price;
       const owned = playerState.slots[3] === k.id || (k.id === 'm9_bayonet' && playerState.slots[3] === 'm9');
-      const canAfford = playerState.money >= k.price;
+      const canAfford = playerState.money >= kPrice;
       const btn = document.createElement('button');
       btn.className = `buy-item ${owned ? 'owned' : ''}`;
       btn.disabled = !canBuy || !canAfford || owned;
       btn.innerHTML = `
-        <div class="buy-item-top"><span>🔪 ${k.name.toUpperCase()}</span><span class="buy-item-price">${owned ? 'EQUIPADA' : `$${k.price}`}</span></div>
+        <div class="buy-item-top"><span>🔪 ${k.name.toUpperCase()}</span><span class="buy-item-price">${owned ? 'EQUIPADA' : `$${kPrice}`}</span></div>
         <div class="buy-item-cat">Faca • Slot 3</div>
         <div class="buy-item-desc">${k.drawStyle === 'butterfly_flip' ? 'Butterfly articulada com giro sincronizado na mão.' : 'Faca tática exclusiva com efeito especial ao equipar.'}</div>
       `;
@@ -593,7 +626,7 @@ export class HudController {
     }
   }
 
-  renderScoreboard(playerState, playerName, bots, scoreT, scoreCT, gameMode = 'defuse') {
+  renderScoreboard(playerState, playerName, bots, scoreT, scoreCT, gameMode = 'defuse', playerIsGold = false) {
     this.el.sbScoreT.textContent = scoreT;
     this.el.sbScoreCt.textContent = scoreCT;
     const modeLabels = {
@@ -615,6 +648,7 @@ export class HudController {
         deaths: playerState.deaths,
         alive: playerState.alive,
         isPlayer: true,
+        isGold: !!playerIsGold,
       },
       ...bots.map((b) => ({
         name: b.name,
@@ -623,6 +657,7 @@ export class HudController {
         deaths: b.deaths,
         alive: b.alive,
         isPlayer: false,
+        isGold: false,
       })),
     ];
 
@@ -634,10 +669,13 @@ export class HudController {
         .forEach((p) => {
           const row = document.createElement('div');
           row.className = `sb-row ${p.isPlayer ? 'me' : ''} ${p.alive ? '' : 'dead'}`;
-          row.innerHTML = `
-            <span class="sb-name">${p.name}</span>
-            <span class="sb-kd">${p.kills} / ${p.deaths}</span>
-          `;
+          const nameEl = document.createElement('span');
+          nameEl.className = `sb-name ${p.isGold ? 'gold-pass-name' : ''}`;
+          nameEl.textContent = p.name;
+          const kdEl = document.createElement('span');
+          kdEl.className = 'sb-kd';
+          kdEl.textContent = `${p.kills} / ${p.deaths}`;
+          row.append(nameEl, kdEl);
           container.appendChild(row);
         });
     };
