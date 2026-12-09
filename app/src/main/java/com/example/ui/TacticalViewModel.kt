@@ -111,9 +111,9 @@ class TacticalViewModel(application: Application) : AndroidViewModel(application
             matchesPlayed = prefs.getInt("prog_matches", 0).coerceAtLeast(0),
             matchesWon = prefs.getInt("prog_wins", 0).coerceAtLeast(0),
             unlockedWeaponSkins = savedWeaponSkins + setOf("default_tactical") + rankSkins,
-            unlockedCharSkins = savedCharSkins + setOf("ct_gign"),
+            unlockedCharSkins = savedCharSkins + setOf("cyberpunk_operator_v1"),
             equippedWeaponSkinId = prefs.getString("prog_eq_weapon_skin", "default_tactical") ?: "default_tactical",
-            equippedCharSkinId = prefs.getString("prog_eq_char_skin", "ct_gign") ?: "ct_gign",
+            equippedCharSkinId = prefs.getString("prog_eq_char_skin", "cyberpunk_operator_v1") ?: "cyberpunk_operator_v1",
             lastNameChangeMs = prefs.getLong("prog_last_name_change", 0L),
         )
     }

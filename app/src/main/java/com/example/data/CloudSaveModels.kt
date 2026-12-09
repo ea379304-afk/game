@@ -25,8 +25,8 @@ data class UserSaveProfile(
     val lastDailyCrateMs: Long = 0L,
     val lastRenameMs: Long = 0L,
     val updatedAtMs: Long = 0L,
-    val equippedAgentCT: String = "ct_default_patrol",
-    val equippedAgentTR: String = "tr_default_raider",
+    val equippedAgentCT: String = "cyberpunk_operator_v1",
+    val equippedAgentTR: String = "cyberpunk_operator_v1",
     val equippedGloveCT: String = "glove_tactical_black",
     val equippedGloveTR: String = "glove_tactical_black",
     val equippedKnifeCT: String = "karambit",
@@ -81,8 +81,8 @@ object CloudSaveMapper {
             "lastDailyCrateMs" to obj.optLong("lastDailyCrateMs", 0L).coerceAtLeast(0L),
             "lastRenameMs" to obj.optLong("lastRenameMs", 0L).coerceAtLeast(0L),
             "updatedAtMs" to obj.optLong("updatedAtMs", System.currentTimeMillis()).coerceAtLeast(0L),
-            "equippedAgentCT" to obj.optString("equippedAgentCT", "ct_default_patrol").take(64),
-            "equippedAgentTR" to obj.optString("equippedAgentTR", "tr_default_raider").take(64),
+            "equippedAgentCT" to obj.optString("equippedAgentCT", "cyberpunk_operator_v1").take(64),
+            "equippedAgentTR" to obj.optString("equippedAgentTR", "cyberpunk_operator_v1").take(64),
             "equippedGloveCT" to obj.optString("equippedGloveCT", "glove_tactical_black").take(64),
             "equippedGloveTR" to obj.optString("equippedGloveTR", "glove_tactical_black").take(64),
             "equippedKnifeCT" to obj.optString("equippedKnifeCT", "karambit").take(64),
@@ -127,8 +127,8 @@ object CloudSaveMapper {
         root.put("lastDailyCrateMs", profile.lastDailyCrateMs)
         root.put("lastRenameMs", profile.lastRenameMs)
         root.put("updatedAtMs", profile.updatedAtMs)
-        root.put("equippedAgentCT", profile.equippedAgentCT.ifBlank { "ct_default_patrol" })
-        root.put("equippedAgentTR", profile.equippedAgentTR.ifBlank { "tr_default_raider" })
+        root.put("equippedAgentCT", profile.equippedAgentCT.ifBlank { "cyberpunk_operator_v1" })
+        root.put("equippedAgentTR", profile.equippedAgentTR.ifBlank { "cyberpunk_operator_v1" })
         root.put("equippedGloveCT", profile.equippedGloveCT.ifBlank { "glove_tactical_black" })
         root.put("equippedGloveTR", profile.equippedGloveTR.ifBlank { "glove_tactical_black" })
         root.put("equippedKnifeCT", profile.equippedKnifeCT.ifBlank { "karambit" })

@@ -20,13 +20,12 @@ import {
 export const AK47_GLB_URL =
   'https://raw.githubusercontent.com/ea379304-afk/glbs/3103e0a1cc815ed2151548e63a2cb8959d096475/ak_47.glb';
 
-export const AK47_RELOAD_ANIM_GLB_URL =
-  'https://raw.githubusercontent.com/ea379304-afk/glbs/d67cac8c5f99cb980b0f541255b706a9812a436c/ak47_reload_animation_-_free_download.glb';
+export const AK47_RELOAD_ANIM_GLB_URL = null;
 
 export const AK47_GLB_CONFIG = {
   enabled: true,
   url: AK47_GLB_URL,
-  reloadAnimUrl: AK47_RELOAD_ANIM_GLB_URL,
+  reloadAnimUrl: null,
   timeoutMs: 18000,
   targetLength: 0.94,
   firstPerson: {
@@ -258,330 +257,30 @@ function _bakeDeltaTracksForBone(boneNode, restInfo, times, dpWpnList, dqWpnList
   ];
 }
 
-function _buildAk47SyncedAnimationBundle(rawAkScene, akAnimations = [], akAlignment = null, reloadGltf = null) {
-  const outputClips = [...akAnimations];
-  const existingCls = _classifyAk47Clips(outputClips);
-  let reloadLeftHandSamples = [];
-
-  const alignWrap = new THREE.Group();
-  const akProbe = SkeletonUtils.clone(rawAkScene);
-  if (akAlignment?.quat) alignWrap.quaternion.copy(akAlignment.quat);
-  else alignWrap.rotation.set(akAlignment?.rotX || 0, akAlignment?.rotY || 0, akAlignment?.rotZ || 0);
-  alignWrap.scale.setScalar(akAlignment?.normScale || 1.0);
-  if (akAlignment?.offset) alignWrap.position.copy(akAlignment.offset);
-  alignWrap.add(akProbe);
-  alignWrap.updateMatrixWorld(true);
-  akProbe.traverse((o) => {
-    if (o.isSkinnedMesh && o.skeleton) {
-      try { o.skeleton.update(); } catch {}
-    }
-  });
-
-  const akRoot = _findNodeByRegex(akProbe, /^root_00$|^root(_\d+)?$/i);
-  const akMag = _findNodeByRegex(akProbe, /^magazine_02$|^magazine/i);
-  const akShutter = _findNodeByRegex(akProbe, /^shutter_01$|^shutter|bolt|charging/i);
-
-  const captureRestInfo = (node) => {
-    if (!node || !node.parent) return null;
-    node.updateMatrixWorld(true);
-    return {
-      restWorldPos: node.getWorldPosition(new THREE.Vector3()),
-      restWorldQuat: node.getWorldQuaternion(new THREE.Quaternion()),
-      parentRestWorldMatInv: node.parent.matrixWorld.clone().invert(),
-      parentRestWorldQuatInv: node.parent.getWorldQuaternion(new THREE.Quaternion()).invert(),
-    };
-  };
-
-  const rootRest = captureRestInfo(akRoot);
-  const magRest = captureRestInfo(akMag);
-  const shutterRest = captureRestInfo(akShutter);
-  const leftAnchor = akAlignment?.leftGripAnchor?.clone() || new THREE.Vector3(-0.008, -0.024, -0.39);
-  const rootPivotWpn = rootRest?.restWorldPos?.clone() || new THREE.Vector3(0, -0.135, -0.054);
-
-  // 1. Ensure subtle continuous Idle loop clip ('ak47_idle') targeting root_00
-  if (!existingCls.idle && akRoot && rootRest) {
-    const idleDur = 2.4;
-    const nIdle = 9;
-    const idleTimes = [];
-    const idleDp = [];
-    const idleDq = [];
-    const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
-    for (let i = 0; i < nIdle; i++) {
-      const u = i / (nIdle - 1);
-      idleTimes.push(u * idleDur);
-      const w1 = Math.sin(u * Math.PI * 2);
-      const w2 = Math.sin(u * Math.PI * 2 + 1.1);
-      idleDp.push(new THREE.Vector3(0, w1 * 0.0014, 0));
-      tmpE.set(w1 * 0.0045, w2 * 0.0028, w1 * 0.0022, 'YXZ');
-      idleDq.push(new THREE.Quaternion().setFromEuler(tmpE));
-    }
-    const idleTracks = _bakeDeltaTracksForBone(akRoot, rootRest, idleTimes, idleDp, idleDq);
-    if (idleTracks.length) {
-      outputClips.push(new THREE.AnimationClip('ak47_idle', idleDur, idleTracks));
-    }
-  }
-
-  // 2. Retarget reload & inspect/draw clips + synchronized left-hand trajectory from ak47_reload_animation_-_free_download.glb
-  const reloadClipSrc = reloadGltf?.animations?.find((c) => /take|reload|ak/i.test(c?.name || '')) || reloadGltf?.animations?.[0] || null;
-  let builtReloadFromGlb = false;
-
-  if (reloadGltf?.scene && reloadClipSrc && akRoot && rootRest) {
-    const animProbe = SkeletonUtils.clone(reloadGltf.scene);
-    const animGrip = _findNodeByRegex(animProbe, /^bn_ak_grip_05$|bn_ak_grip|be_ak_root/i);
-    const animMag = _findNodeByRegex(animProbe, /^bn_ak_magazin_055$|bn_ak_magazin/i);
-    const animBolt = _findNodeByRegex(animProbe, /^bn_ak_receiver_09$|bn_ak_receiver|bolt|shutter/i);
-    const animLeftHand = _findNodeByRegex(animProbe, /^bn_handroot_r5_correct_075$|^bn_handroot_r5_035$|bn_handroot_r2_036/i);
-    const animForegrip = _findNodeByRegex(animProbe, /be_ak_forgrip|forgrip/i);
-
-    if (animGrip) {
-      const tmpAnimMixer = new THREE.AnimationMixer(animProbe);
-      const action = tmpAnimMixer.clipAction(reloadClipSrc);
-      action.setLoop(THREE.LoopOnce, 1);
-      action.play();
-      tmpAnimMixer.setTime(0.0);
-      animProbe.updateMatrixWorld(true);
-
-      const pGrip0 = animGrip.getWorldPosition(new THREE.Vector3());
-      const pFwdRef0 = (animLeftHand || animForegrip)
-        ? (animLeftHand || animForegrip).getWorldPosition(new THREE.Vector3())
-        : pGrip0.clone().add(new THREE.Vector3(1, 0, 0));
-
-      const fwdAnim = pFwdRef0.clone().sub(pGrip0);
-      fwdAnim.y = 0;
-      if (fwdAnim.lengthSq() < 1e-4) fwdAnim.set(1, 0, 0);
-      else fwdAnim.normalize();
-      const upAnim = new THREE.Vector3(0, 1, 0);
-      const rightAnim = new THREE.Vector3().crossVectors(fwdAnim, upAnim).normalize();
-      const mBasisAnim = new THREE.Matrix4().makeBasis(rightAnim, upAnim, fwdAnim.clone().negate());
-      const qAnimToWpn = new THREE.Quaternion().setFromRotationMatrix(mBasisAnim).invert();
-      const qAnimToWpnInv = qAnimToWpn.clone().invert();
-
-      const refAnimDist = pGrip0.distanceTo(pFwdRef0);
-      const refWpnDist = (akAlignment?.rightGripAnchor || new THREE.Vector3(0.014, -0.058, -0.042)).distanceTo(leftAnchor);
-      const animToMeters = THREE.MathUtils.clamp(refWpnDist / Math.max(0.02, refAnimDist), 0.001, 5.0);
-
-      const M_grip0 = animGrip.matrixWorld.clone();
-      const qGrip0 = animGrip.getWorldQuaternion(new THREE.Quaternion());
-      const qGrip0Inv = qGrip0.clone().invert();
-
-      const pMag0 = animMag ? animMag.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-      const qMag0 = animMag ? animMag.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
-      const qRelMag0Inv = qGrip0Inv.clone().multiply(qMag0).invert();
-
-      const pBolt0 = animBolt ? animBolt.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
-      const pLeft0 = animLeftHand ? animLeftHand.getWorldPosition(new THREE.Vector3()) : pFwdRef0.clone();
-
-      const duration = Math.max(0.5, reloadClipSrc.duration || 4.0);
-      const N = 37;
-      const times = [];
-      const dpRootArr = [];
-      const dqRootArr = [];
-      const dpMagArr = [];
-      const dqMagArr = [];
-      const dpBoltArr = [];
-      const dqBoltArr = [];
-
-      const tmpPos = new THREE.Vector3();
-      const tmpQuat = new THREE.Quaternion();
-      const tmpGripQuat = new THREE.Quaternion();
-      const tmpGripQuatInv = new THREE.Quaternion();
-      const tmpGripMatInv = new THREE.Matrix4();
-      const qIdent = new THREE.Quaternion();
-
-      for (let i = 0; i < N; i++) {
-        const u = i / (N - 1);
-        const t = u * duration;
-        // Blend cleanly to exact rest at u=0 and u=1 so crossfade to idle never pops
-        const edgeFade = (u === 0 || u === 1) ? 0 : (u < 0.04 ? u / 0.04 : (u > 0.96 ? (1 - u) / 0.04 : 1));
-        times.push(t);
-
-        tmpAnimMixer.setTime(t);
-        animProbe.updateMatrixWorld(true);
-
-        tmpGripMatInv.copy(animGrip.matrixWorld).invert();
-        animGrip.getWorldPosition(tmpPos);
-        animGrip.getWorldQuaternion(tmpGripQuat);
-        tmpGripQuatInv.copy(tmpGripQuat).invert();
-
-        // Root weapon body tilt & controlled shift
-        const dpRoot = tmpPos.clone().sub(pGrip0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * 0.45 * edgeFade);
-        if (dpRoot.length() > 0.075) dpRoot.setLength(0.075);
-        const dqRootRaw = tmpGripQuat.clone().multiply(qGrip0Inv);
-        const dqRootWpn = qAnimToWpn.clone().multiply(dqRootRaw).multiply(qAnimToWpnInv).normalize();
-        const dqRoot = qIdent.clone().slerpQuaternions(qIdent, dqRootWpn, edgeFade);
-        dpRootArr.push(dpRoot);
-        dqRootArr.push(dqRoot);
-
-        // Magazine drop/re-insert relative to gun
-        let magTravel = 0;
-        if (animMag) {
-          animMag.getWorldPosition(tmpPos);
-          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
-          const dpMag = tmpPos.sub(pMag0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
-          magTravel = dpMag.length();
-          animMag.getWorldQuaternion(tmpQuat);
-          const qRelMag = tmpGripQuatInv.clone().multiply(tmpQuat).multiply(qRelMag0Inv);
-          const qDeltaGrip0 = qGrip0.clone().multiply(qRelMag).multiply(qGrip0Inv);
-          const dqMagWpn = qAnimToWpn.clone().multiply(qDeltaGrip0).multiply(qAnimToWpnInv).normalize();
-          dpMagArr.push(dpMag);
-          dqMagArr.push(qIdent.clone().slerpQuaternions(qIdent, dqMagWpn, edgeFade));
-        } else {
-          dpMagArr.push(new THREE.Vector3());
-          dqMagArr.push(new THREE.Quaternion());
-        }
-
-        // Bolt / charging handle pull relative to gun
-        let boltTravel = 0;
-        if (animBolt) {
-          animBolt.getWorldPosition(tmpPos);
-          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
-          const dpBolt = tmpPos.sub(pBolt0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
-          boltTravel = dpBolt.length();
-          dpBoltArr.push(dpBolt);
-          dqBoltArr.push(new THREE.Quaternion());
-        } else {
-          dpBoltArr.push(new THREE.Vector3());
-          dqBoltArr.push(new THREE.Quaternion());
-        }
-
-        // Left-hand synchronized weapon-space target (follows tilted AK body + mag/bolt trajectory)
-        let dpLeft = new THREE.Vector3();
-        if (animLeftHand) {
-          animLeftHand.getWorldPosition(tmpPos);
-          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
-          dpLeft = tmpPos.sub(pLeft0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
-          if (dpLeft.length() > 0.34) dpLeft.setLength(0.34);
-        }
-        const pWpnLeft = leftAnchor.clone().add(dpLeft).sub(rootPivotWpn).applyQuaternion(dqRoot).add(rootPivotWpn).add(dpRoot);
-        const isBoltStage = u >= 0.72 || boltTravel > 0.012;
-        const isMagStage = !isBoltStage && (magTravel > 0.025 || (u > 0.08 && u < 0.72));
-        reloadLeftHandSamples.push({
-          u,
-          pos: pWpnLeft,
-          isMagStage,
-          isBoltStage,
-          boltPulling: boltTravel > 0.015,
-        });
-      }
-
-      const reloadTracks = [
-        ..._bakeDeltaTracksForBone(akRoot, rootRest, times, dpRootArr, dqRootArr),
-        ...(akMag && magRest ? _bakeDeltaTracksForBone(akMag, magRest, times, dpMagArr, dqMagArr) : []),
-        ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, times, dpBoltArr, dqBoltArr) : []),
-      ];
-      if (!existingCls.reload && reloadTracks.length) {
-        outputClips.push(new THREE.AnimationClip('ak47_reload', duration, reloadTracks));
-        builtReloadFromGlb = true;
-      }
-
-      // Extract charging-handle / inspect sub-clip from the 2.65s..4.0s chamber-check portion of Take 001
-      if (!existingCls.draw && !existingCls.inspect) {
-        const startIdx = Math.floor(N * 0.66);
-        const subLen = N - startIdx;
-        if (subLen >= 4) {
-          const drawDur = 0.72;
-          const drawTimes = [];
-          const drawDpRoot = [];
-          const drawDqRoot = [];
-          const drawDpBolt = [];
-          const drawDqBolt = [];
-          for (let j = 0; j < subLen; j++) {
-            const idx = startIdx + j;
-            const su = j / (subLen - 1);
-            const fade = Math.sin(su * Math.PI);
-            const edge = j === 0 || j === subLen - 1 ? 0 : Math.min(1, fade * 1.6);
-            drawTimes.push(su * drawDur);
-            drawDpRoot.push(dpRootArr[idx].clone().multiplyScalar(edge));
-            drawDqRoot.push(new THREE.Quaternion().slerpQuaternions(qIdent, dqRootArr[idx], edge));
-            drawDpBolt.push(dpBoltArr[idx].clone().multiplyScalar(edge));
-            drawDqBolt.push(new THREE.Quaternion());
-          }
-          const drawTracks = [
-            ..._bakeDeltaTracksForBone(akRoot, rootRest, drawTimes, drawDpRoot, drawDqRoot),
-            ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, drawTimes, drawDpBolt, drawDqBolt) : []),
-          ];
-          if (drawTracks.length) {
-            outputClips.push(new THREE.AnimationClip('ak47_draw', drawDur, drawTracks));
-            outputClips.push(new THREE.AnimationClip('ak47_inspect', 1.45, _bakeDeltaTracksForBone(akRoot, rootRest, drawTimes.map((t) => t * (1.45 / drawDur)), drawDpRoot, drawDqRoot).concat(
-              akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, drawTimes.map((t) => t * (1.45 / drawDur)), drawDpBolt, drawDqBolt) : []
-            )));
-          }
-        }
-      }
-
-      try {
-        tmpAnimMixer.stopAllAction();
-        tmpAnimMixer.uncacheRoot(animProbe);
-      } catch {}
-    }
-  }
-
-  // 3. Fallback synchronized keyframe reload/draw clips if external reload GLB failed to fetch
-  if (!builtReloadFromGlb && !existingCls.reload && akRoot && rootRest) {
-    const N = 25;
-    const dur = 2.25;
-    const times = [];
-    const dpRoot = [];
-    const dqRoot = [];
-    const dpMag = [];
-    const dqMag = [];
-    const dpBolt = [];
-    const dqBolt = [];
-    const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
-    reloadLeftHandSamples = [];
-
-    for (let i = 0; i < N; i++) {
-      const u = i / (N - 1);
-      times.push(u * dur);
-      const wave = Math.sin(u * Math.PI);
-      const tilt = u < 0.72 ? Math.sin((u / 0.72) * Math.PI) : -Math.sin(((u - 0.72) / 0.28) * Math.PI) * 0.65;
-      dpRoot.push(new THREE.Vector3(0, -wave * 0.025, 0));
-      tmpE.set(wave * 0.14, -tilt * 0.12, tilt * 0.24, 'YXZ');
-      dqRoot.push(new THREE.Quaternion().setFromEuler(tmpE));
-
-      let magDrop = 0;
-      if (u < 0.34) magDrop = (u / 0.34) * 0.22;
-      else if (u < 0.44) magDrop = 0.22;
-      else if (u < 0.70) magDrop = (1 - (u - 0.44) / 0.26) * 0.22;
-      dpMag.push(new THREE.Vector3(0, -magDrop, magDrop * 0.08));
-      dqMag.push(new THREE.Quaternion());
-
-      const rack = u >= 0.76 && u <= 0.94 ? Math.sin(((u - 0.76) / 0.18) * Math.PI) : 0;
-      dpBolt.push(new THREE.Vector3(0, 0, rack * 0.068));
-      dqBolt.push(new THREE.Quaternion());
-
-      const isBoltStage = u >= 0.72;
-      const pLeft = isBoltStage
-        ? leftAnchor.clone().lerp(new THREE.Vector3(0.042, 0.024, -0.175 + rack * 0.064), Math.sin(((u - 0.72) / 0.28) * Math.PI))
-        : leftAnchor.clone().lerp(new THREE.Vector3(0.015, -0.20, -0.22), Math.sin((u / 0.72) * Math.PI));
-      reloadLeftHandSamples.push({ u, pos: pLeft, isMagStage: !isBoltStage, isBoltStage, boltPulling: rack > 0.2 });
-    }
-    const fbTracks = [
-      ..._bakeDeltaTracksForBone(akRoot, rootRest, times, dpRoot, dqRoot),
-      ...(akMag && magRest ? _bakeDeltaTracksForBone(akMag, magRest, times, dpMag, dqMag) : []),
-      ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, times, dpBolt, dqBolt) : []),
-    ];
-    outputClips.push(new THREE.AnimationClip('ak47_reload', dur, fbTracks));
-  }
-
-  return { clips: outputClips, reloadLeftHandSamples };
+function _buildAk47SyncedAnimationBundle() {
+  // Animação externa e clipes que deslocam/rotacionam os ossos da AK-47 foram
+  // desativados para manter a arma inteira e firme em posição de combate na mão.
+  return { clips: [], reloadLeftHandSamples: [] };
 }
 
-function _computeAk47Alignment(rawScene, animations = []) {
+function _computeAk47Alignment(rawScene) {
   const probeWrap = new THREE.Group();
   const probe = SkeletonUtils.clone(rawScene);
+  probe.traverse((o) => {
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.frustumCulled = false;
+    }
+    if (o.scale) {
+      o.scale.set(
+        Math.abs(o.scale.x) || 1,
+        Math.abs(o.scale.y) || 1,
+        Math.abs(o.scale.z) || 1
+      );
+    }
+  });
   probeWrap.add(probe);
 
-  let tmpMixer = null;
-  if (animations.length > 0) {
-    const clips = _classifyAk47Clips(animations);
-    const evalClip = clips.idle || animations[0];
-    if (evalClip) {
-      tmpMixer = new THREE.AnimationMixer(probe);
-      tmpMixer.clipAction(evalClip).play();
-      tmpMixer.update(0.0);
-    }
-  }
+  const tmpMixer = null;
 
   const _akAxisX = new THREE.Vector3(1, 0, 0);
   const _akAxisY = new THREE.Vector3(0, 1, 0);
@@ -647,28 +346,30 @@ function _computeAk47Alignment(rawScene, animations = []) {
         ? (maxZMaxY - maxZMinY) * Math.max(0.01, maxZMaxX - maxZMinX)
         : 0;
 
-      const magBone = _findNodeByRegex(probeWrap, /^magazine_02$|magazine|trigger_03|trigger|grip/i);
-      let magBias = 0;
-      if (magBone) {
+      const rearTriggerBone = _findNodeByRegex(probeWrap, /^trigger_03$|trigger|grip|stock|butt/i);
+      let triggerBias = 0;
+      if (rearTriggerBone) {
         probeWrap.updateMatrixWorld(true);
-        const mz = magBone.getWorldPosition(new THREE.Vector3()).z;
-        if (Number.isFinite(mz)) {
-          // If gun faces -Z, barrel extends further toward minZ than stock toward maxZ, so mag sits closer to maxZ (mz > midZ - lenZ*0.08).
-          // If reversed (+Z forward), mag sits closer to minZ (mz < midZ - lenZ*0.02).
-          magBias = (midZ - mz) / lenZ; // positive if mag/trigger is toward minZ -> barrel pointing +Z -> flip!
+        const tz = rearTriggerBone.getWorldPosition(new THREE.Vector3()).z;
+        if (Number.isFinite(tz)) {
+          // If gun faces -Z, trigger/grip/stock sit in rear half (tz > midZ).
+          // If reversed (+Z forward), trigger/grip/stock sit toward minZ (tz < midZ - lenZ*0.04).
+          triggerBias = (midZ - tz) / lenZ;
         }
       }
 
-      if (magBias > 0.05) {
-        flipForward = true;
-      } else if (magBias < -0.05) {
-        flipForward = false;
-      } else if (areaMinZ > 0 && areaMaxZ > 0) {
+      if (areaMinZ > 0 && areaMaxZ > 0) {
         const minScore = areaMinZ * (0.6 + minZCount / Math.max(1, pts.length / 3));
         const maxScore = areaMaxZ * (0.6 + maxZCount / Math.max(1, pts.length / 3));
-        if (minScore > maxScore * 1.12) {
+        if (minScore > maxScore * 1.18) {
+          flipForward = true;
+        } else if (maxScore > minScore * 1.18) {
+          flipForward = false;
+        } else if (triggerBias > 0.04) {
           flipForward = true;
         }
+      } else if (triggerBias > 0.04) {
+        flipForward = true;
       }
     }
 
@@ -950,147 +651,26 @@ function instantiateAk47Glb(gltfData, viewMode = 'firstPerson', skinMat = null, 
     instance.rotation.set(preset.rotation.x || 0, preset.rotation.y || 0, preset.rotation.z || 0);
   }
 
-  // Isolated per-instance AnimationMixer driving ak_47.glb internal clips
-  const animList = gltfData.animations || [];
-  let mixer = null;
+  // Animação externa/mixer da AK-47 desativados: modelo permanece estático e alinhado em posição de combate
+  const mixer = null;
   const actions = {};
-  let finishedHandler = null;
-
-  // Capture clean rest transforms of all bones inside clonedAk so finished shoot clips always settle cleanly
-  const akRestTransforms = [];
-  clonedAk.traverse((n) => {
-    if (n !== clonedAk && (n.isBone || /(root_00|shutter|magazine|trigger|fuse)/.test(String(n.name || '').toLowerCase()))) {
-      akRestTransforms.push({ node: n, pos: n.position.clone(), quat: n.quaternion.clone(), scl: n.scale.clone() });
-    }
-  });
-  const restoreAkRest = () => {
-    for (const r of akRestTransforms) {
-      r.node.position.copy(r.pos);
-      r.node.quaternion.copy(r.quat);
-      r.node.scale.copy(r.scl);
-    }
-  };
-
-  const _tmpHandOut = new THREE.Vector3();
-  const sampleReloadLeftHand = (progress = 0) => {
-    const samples = gltfData?.reloadLeftHandSamples;
-    if (!samples || samples.length === 0) return null;
-    const p = THREE.MathUtils.clamp(progress || 0, 0, 1);
-    const maxIdx = samples.length - 1;
-    const f = p * maxIdx;
-    const i0 = Math.floor(f);
-    const i1 = Math.min(maxIdx, i0 + 1);
-    const alpha = f - i0;
-    const s0 = samples[i0];
-    const s1 = samples[i1];
-    _tmpHandOut.lerpVectors(s0.pos, s1.pos, alpha);
-    return {
-      pos: _tmpHandOut,
-      isMagStage: alpha < 0.5 ? s0.isMagStage : s1.isMagStage,
-      isBoltStage: alpha < 0.5 ? s0.isBoltStage : s1.isBoltStage,
-      boltPulling: s0.boltPulling || s1.boltPulling,
-    };
-  };
-
-  if (animList.length > 0) {
-    mixer = new THREE.AnimationMixer(clonedAk);
-    const clips = _classifyAk47Clips(animList);
-
-    if (clips.idle) {
-      const act = mixer.clipAction(clips.idle);
-      act.setLoop(THREE.LoopRepeat, Infinity);
-      act.play();
-      actions.idle = act;
-    }
-    if (clips.draw) {
-      const act = mixer.clipAction(clips.draw);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = false;
-      actions.draw = act;
-    }
-    if (clips.inspect) {
-      const act = mixer.clipAction(clips.inspect);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = false;
-      actions.inspect = act;
-    }
-    if (clips.shoot) {
-      const act = mixer.clipAction(clips.shoot);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = false;
-      actions.shoot = act;
-    }
-    if (clips.reload) {
-      const act = mixer.clipAction(clips.reload);
-      act.setLoop(THREE.LoopOnce, 1);
-      act.clampWhenFinished = false;
-      actions.reload = act;
-    }
-
-    finishedHandler = (ev) => {
-      if (actions.idle && ev?.action !== actions.idle) {
-        try {
-          actions.idle.reset().setEffectiveWeight(1).fadeIn(0.10).play();
-        } catch {}
-      } else if (!actions.idle) {
-        restoreAkRest();
-      }
-    };
-    mixer.addEventListener('finished', finishedHandler);
-    mixer.update(0.0);
-  }
-
-  const triggerClip = (name, targetDuration = null) => {
-    const act = actions[name] || (name === 'inspect' ? actions.draw : null);
-    if (!mixer || !act) return;
-    try {
-      for (const [k, other] of Object.entries(actions)) {
-        if (other && other !== act && k !== 'idle') {
-          other.stop();
-        }
-      }
-      act.reset();
-      act.enabled = true;
-      act.setEffectiveWeight(1);
-      if (targetDuration && act.getClip()?.duration > 0.15) {
-        act.setEffectiveTimeScale(act.getClip().duration / targetDuration);
-      } else {
-        act.setEffectiveTimeScale(1);
-      }
-      act.play();
-    } catch {}
-  };
 
   return {
     instance,
     clonedAk,
     mixer,
     actions,
-    triggerShoot: () => triggerClip('shoot'),
-    triggerReload: (dur = null) => triggerClip('reload', dur),
-    triggerDraw: () => triggerClip('draw'),
-    triggerInspect: () => triggerClip('inspect'),
-    getReloadLeftHandTarget: (progress) => sampleReloadLeftHand(progress),
-    updateAnimation: (dt) => {
-      if (!mixer) return;
-      const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
-      try {
-        mixer.update(safeDt);
-      } catch {}
-    },
+    triggerShoot: () => {},
+    triggerReload: () => {},
+    triggerDraw: () => {},
+    triggerInspect: () => {},
+    getReloadLeftHandTarget: () => null,
+    updateAnimation: () => {},
     dispose: () => {
       for (const entry of trackedAnimatedMats) {
         try { entry.set.delete(entry.mat); } catch {}
       }
       trackedAnimatedMats.length = 0;
-      if (mixer) {
-        try {
-          if (finishedHandler) mixer.removeEventListener('finished', finishedHandler);
-          mixer.stopAllAction();
-          mixer.uncacheRoot(clonedAk);
-        } catch {}
-      }
-      mixer = null;
     },
   };
 }
@@ -1103,17 +683,7 @@ export async function preloadAk47Glb() {
   _ak47GlbError = null;
   _ak47GlbLoadPromise = (async () => {
     try {
-      const reloadPromise = AK47_GLB_CONFIG.reloadAnimUrl
-        ? loadGlbCached(AK47_GLB_CONFIG.reloadAnimUrl).catch((animErr) => {
-            console.warn('[AK47 Anim GLB] Falha opcional ao carregar animações extras:', animErr?.message || animErr);
-            return null;
-          })
-        : Promise.resolve(null);
-
-      const [gltf, reloadGltf] = await Promise.all([
-        loadGlbCached(AK47_GLB_CONFIG.url),
-        reloadPromise,
-      ]);
+      const gltf = await loadGlbCached(AK47_GLB_CONFIG.url);
 
       const rawScene = gltf?.scene || gltf?.scenes?.[0];
       if (!rawScene) {
@@ -1121,8 +691,8 @@ export async function preloadAk47Glb() {
       }
       const baseAnimations = Array.isArray(gltf?.animations) ? gltf.animations : [];
       _prepareSharedAk47Textures(rawScene);
-      const alignment = _computeAk47Alignment(rawScene, baseAnimations);
-      const bundle = _buildAk47SyncedAnimationBundle(rawScene, baseAnimations, alignment, reloadGltf);
+      const alignment = _computeAk47Alignment(rawScene);
+      const bundle = _buildAk47SyncedAnimationBundle();
 
       _ak47GlbCache = {
         scene: rawScene,
@@ -1130,6 +700,7 @@ export async function preloadAk47Glb() {
         reloadLeftHandSamples: bundle.reloadLeftHandSamples,
         alignment,
       };
+      const reloadGltf = null;
       if (!_ak47SummaryLogged) {
         _ak47SummaryLogged = true;
         console.info('[AK47 GLB] Carregado com sucesso:', {
@@ -3838,9 +3409,6 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
       root.userData.rightGripAnchor = rightGripAnchor.clone();
       root.userData.leftGripAnchor = leftGripAnchor.clone();
 
-      if (viewMode === 'firstPerson') {
-        ctrl.triggerDraw();
-      }
       for (const cb of onModelMountedCallbacks) {
         try { cb(root); } catch {}
       }

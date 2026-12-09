@@ -3806,7 +3806,7 @@ export function createArchetypeFaceTexture(archetype, palette) {
     ctx.beginPath();
     ctx.ellipse(292, 246, 30, 26, -0.18, 0, Math.PI * 2);
     ctx.fill();
-    // Dark socket + bright glowing red T-800 eye
+    // Dark socket + bright glowing red cybernetic visor eye
     ctx.fillStyle = '#09090b';
     ctx.beginPath();
     ctx.arc(288, 244, 12, 0, Math.PI * 2);

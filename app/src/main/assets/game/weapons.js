@@ -3509,6 +3509,25 @@ export function createWeaponViewModel(
 
   const adsPose = adsPoseOverride || WEAPONS[weaponId]?.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
 
+  const weaponAttachment = {
+    update(_dt) {
+      if (weaponRoot) {
+        weaponRoot.visible = true;
+        weaponRoot.position.set(0, 0, 0);
+        weaponRoot.rotation.set(0, 0, 0);
+        weaponRoot.scale.set(1, 1, 1);
+        weaponRoot.traverse((obj) => {
+          if (obj.isMesh || obj.isSkinnedMesh) {
+            obj.visible = true;
+            obj.frustumCulled = false;
+          }
+        });
+      }
+      rightArm?.stabilize?.();
+      leftArm?.stabilize?.();
+    },
+  };
+
   return {
     group: root,
     weaponRoot,
@@ -3535,6 +3554,10 @@ export function createWeaponViewModel(
     adsPose,
     lightningFx,
     specialFx,
+    weaponAttachment,
+    update(dt) {
+      weaponAttachment.update(dt);
+    },
   };
 }
 

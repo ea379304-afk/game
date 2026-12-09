@@ -20,6 +20,7 @@ import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
 import { buildGokuCharacterRig, preloadGokuGlb, isGokuGlbReady, onGokuGlbReady } from './gokuCharacter3D.js';
 import {
   preloadCoreAssets,
+  purgeLegacyCharactersAndBots,
   createCharacterInstance,
   attachWeaponToRig,
   resolveWeaponPreset,
@@ -33,6 +34,7 @@ if (typeof globalThis !== 'undefined') {
     globalThis.getClothCreaseBumpTexture = getClothCreaseBumpTexture;
   }
   globalThis.preloadCoreAssets = preloadCoreAssets;
+  globalThis.purgeLegacyCharactersAndBots = purgeLegacyCharactersAndBots;
   globalThis.createCharacterInstance = createCharacterInstance;
   globalThis.attachWeaponToRig = attachWeaponToRig;
   globalThis.resolveWeaponPreset = resolveWeaponPreset;
@@ -347,6 +349,8 @@ class StandoffEngine {
         this._syncPlayerBodyRig();
       }
     });
+    purgeLegacyCharactersAndBots(this.scene);
+    purgeLegacyCharactersAndBots(this.lobbyScene);
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
     preloadFirstMapGlb();
@@ -498,6 +502,7 @@ class StandoffEngine {
   }
 
   _rebuildLobbyStageActor() {
+    purgeLegacyCharactersAndBots(this.lobbyScene);
     try { this.lobbyOperator?.dispose?.(); } catch {}
     try { this._lobbyDetailedWeaponRig?.dispose?.(); } catch {}
     this._lobbyDetailedWeaponRig = null;
@@ -599,7 +604,7 @@ class StandoffEngine {
         const op = mountSkinOnScene(
           this.lobbyScene,
           null,
-          ag.id || (side === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+          ag.id || 'cyberpunk_operator_v1',
           cfg.gloveSkin?.id || 'tactical_default',
           {
             team: side === 'CT' ? 'CT' : 'T',
@@ -695,7 +700,7 @@ class StandoffEngine {
       const op = mountSkinOnScene(
         this.lobbyScene,
         this.lobbyStageActor,
-        ag?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+        ag?.id || 'cyberpunk_operator_v1',
         glove?.id || 'tactical_default',
         {
           team,
@@ -725,7 +730,7 @@ class StandoffEngine {
       const op = mountSkinOnScene(
         this.lobbyScene,
         this.lobbyStageActor,
-        agent?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+        agent?.id || 'cyberpunk_operator_v1',
         gl?.id || 'tactical_default',
         {
           team,
@@ -757,7 +762,7 @@ class StandoffEngine {
     const op = mountSkinOnScene(
       this.lobbyScene,
       this.lobbyStageActor,
-      agent?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+      agent?.id || 'cyberpunk_operator_v1',
       glove?.id || 'tactical_default',
       {
         team,
@@ -927,8 +932,7 @@ class StandoffEngine {
       SKINS_CATALOG_40.find((s) => s.hasDragonAuraEffect || s.hasFireEffect || s.hasVoidEffect) || SKINS_CATALOG_40[3],
     ].filter(Boolean);
     const featuredAgents = [
-      AGENT_SKINS.find((a) => a.id === 'tr_terminator_t800'),
-      AGENT_SKINS.find((a) => a.id === 'ct_ironman') || AGENT_SKINS.find((a) => a.side === 'CT' && a.priceGold > 0),
+      AGENT_SKINS.find((a) => a.id === 'cyberpunk_operator_v1') || AGENT_SKINS[0],
     ].filter(Boolean);
 
     this.csLoadingOverlay.show(preset, mapMeta.name, modeLabel, {
@@ -1021,6 +1025,8 @@ class StandoffEngine {
     this.combat.clearRoundEntities();
     this.botManager.clearBots();
     this._clearPlayerBodyRig();
+    purgeLegacyCharactersAndBots(this.scene);
+    purgeLegacyCharactersAndBots(this.viewmodelScene);
 
     this.map = buildMap(this.scene, prefs.mapId, prefs.gameMode);
     this._syncedGlbVersion = Math.max(
@@ -1140,6 +1146,9 @@ class StandoffEngine {
       this.botManager.clearBots();
       this._clearViewmodels();
       this._clearPlayerBodyRig();
+      purgeLegacyCharactersAndBots(this.scene);
+      purgeLegacyCharactersAndBots(this.viewmodelScene);
+      purgeLegacyCharactersAndBots(this.lobbyScene);
       if (this.map) {
         this.map.dispose();
         this.map = null;
@@ -1458,13 +1467,9 @@ class StandoffEngine {
       this.knifeEquipAnimator.triggerEquip(this.weaponRig.knifeRig, this.weaponRig.rightHandNode, hasKnifeSkin);
       this._drawDuration = this.knifeEquipAnimator.duration || 1.55;
       this._cockDrawPending = false;
-    } else if (this.weaponRig.cockConfig) {
-      this.knifeEquipAnimator.active = false;
-      this._drawDuration = this.weaponRig.cockConfig.drawDuration || 0.48;
-      this._cockDrawPending = true;
     } else {
       this.knifeEquipAnimator.active = false;
-      this._drawDuration = 0.28;
+      this._drawDuration = 0.08;
       this._cockDrawPending = false;
     }
     this.weaponAnim.draw = this._drawDuration;
@@ -1525,6 +1530,8 @@ class StandoffEngine {
   _startNewRound(isFirstRound) {
     const prefs = this.save.matchPrefs;
     this.combat.clearRoundEntities();
+    purgeLegacyCharactersAndBots(this.scene);
+    purgeLegacyCharactersAndBots(this.viewmodelScene);
     this.ballistics?.clearTracers?.();
     this.hud.hideBanner();
     this.hud.hideDeathScreen();
@@ -2867,8 +2874,13 @@ class StandoffEngine {
               this.elapsedTime
             );
           } else {
-            this.lobbyOperator.poseLobbyIdle?.(this.elapsedTime);
+            if (typeof this.lobbyOperator.update === 'function') {
+              this.lobbyOperator.update(dt, { isLobby: true, isGrounded: true, speed: 0 });
+            } else {
+              this.lobbyOperator.poseLobbyIdle?.(this.elapsedTime);
+            }
           }
+          this.lobbyOperator.weaponAttachment?.update?.(dt);
         } catch (err) {
           console.warn('Lobby operator pose warning:', err);
         }
@@ -2937,6 +2949,7 @@ class StandoffEngine {
     if (!this.externalPaused) {
       this._updateMatch(dt);
       this.ballistics.update(dt);
+      this.weaponRig?.weaponAttachment?.update?.(dt);
     }
 
     this.renderer.clear();
@@ -3060,7 +3073,8 @@ class StandoffEngine {
       this.playerGokuRig.root.position.copy(this.player.pos);
       this.playerGokuRig.root.rotation.y = this.player.yaw;
       this.playerGokuRig.setFirstPersonMode?.(!!this.player.alive);
-      this.playerGokuRig.updateAnimation?.(dt, {
+      const updatePlayerRig = this.playerGokuRig.update || this.playerGokuRig.updateAnimation;
+      updatePlayerRig?.call(this.playerGokuRig, dt, {
         speed: this.player.lastMoveSpeed || 0,
         isGrounded: !!this.player.grounded,
         vy: this.player.velY || 0,
@@ -3074,8 +3088,11 @@ class StandoffEngine {
         aimPitch: this.player.pitch || 0,
         lean: this.player.leanLerp || 0,
       });
+      this.playerGokuRig.weaponAttachment?.update?.(dt);
     }
     this._updateWeaponAnimations(dt);
+    this.weaponRig?.weaponAttachment?.update?.(dt);
+    this.weaponRig?.update?.(dt);
 
     if ((this.mouseDown || tIn.firing) && this.player.activeSlot === 1) {
       this.triggerFire(false);
@@ -3627,11 +3644,11 @@ class StandoffEngine {
 
     const bobX = Math.cos(this.weaponAnim.bobPhase * 0.5) * 0.008 * Math.min(1, this.player.lastMoveSpeed / 5);
     const bobY = Math.abs(Math.sin(this.weaponAnim.bobPhase)) * 0.009 * Math.min(1, this.player.lastMoveSpeed / 5);
-    const drawDur = this._drawDuration || 0.28;
+    const drawDur = this._drawDuration || 0.08;
     const drawNorm = Math.min(1, this.weaponAnim.draw / drawDur);
     if (this.weaponAnim.draw <= 0) this._cockDrawPending = false;
-    const drawOffset = drawNorm * (activeW.slot === 3 ? -0.05 : (this._cockDrawPending ? -0.10 : -0.18));
-    const recoilZ = (this.weaponAnim.recoil / 0.14) * 0.062;
+    const drawOffset = activeW.slot === 3 ? drawNorm * -0.025 : 0;
+    const recoilZ = (this.weaponAnim.recoil / 0.14) * 0.036;
 
     const slashDur = this._knifeSlashDuration || 0.24;
     const slashNorm = this.weaponAnim.slash > 0 ? Math.max(0, Math.min(1, this.weaponAnim.slash / slashDur)) : 0;
@@ -3794,8 +3811,8 @@ class StandoffEngine {
 
       if (!isCockPhase) {
         const mp = p / 0.72; // 0..1 across mag swap / shell insert
-        reloadDip = -Math.sin(mp * Math.PI) * 0.072;
-        reloadTiltZ = Math.sin(mp * Math.PI) * (isP90 ? -0.22 : 0.26);
+        reloadDip = -Math.sin(mp * Math.PI) * 0.016;
+        reloadTiltZ = Math.sin(mp * Math.PI) * (isP90 ? -0.10 : 0.12);
 
         if (isShotgun) {
           const shellPhase = (mp * 2.0) % 1.0;
@@ -4044,25 +4061,22 @@ class StandoffEngine {
     // Atualiza interpolação suave dos dedos da mão esquerda
     this.weaponRig.leftArm?.updateFingers?.(dt);
 
-    // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols centered in crisp tactical combat stance
+    // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols centered with the full weapon visible
     const wantsAds = this.player.scoped && activeW.scopeMode !== '6x' && activeW.scopeMode !== 'none' && this.player.reloadTimer <= 0;
     this.adsLerp += ((wantsAds ? 1 : 0) - this.adsLerp) * Math.min(1, dt * 18);
     const pose = this.weaponRig.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
     const wCat = this.weaponRig.weaponCategory || (this.weaponRig.handMode === 'knife' ? 'knife' : this.weaponRig.handMode === 'pistol' ? 'pistol' : 'rifle');
-    const fpPreset = resolveWeaponPreset('firstPerson', wCat);
     const isRifleCat = wCat === 'rifle';
-    const defFpX = isRifleCat ? 0.04 : 0.03;
-    const defFpY = isRifleCat ? -0.04 : (wCat === 'pistol' ? -0.03 : -0.02);
-    const defFpZ = isRifleCat ? 0.08 : (wCat === 'pistol' ? 0.06 : 0.05);
-    const hipBaseX = (isRifleCat ? 0.21 : 0.23) + ((fpPreset?.position?.[0] ?? defFpX) - defFpX);
-    const hipBaseY = (isRifleCat ? -0.20 : -0.21) + ((fpPreset?.position?.[1] ?? defFpY) - defFpY);
-    const hipBaseZ = (isRifleCat ? -0.345 : (wCat === 'pistol' ? -0.33 : -0.31)) - ((fpPreset?.position?.[2] ?? defFpZ) - defFpZ);
+    const isPistolCat = wCat === 'pistol';
+    const hipBaseX = isRifleCat ? 0.155 : (isPistolCat ? 0.155 : 0.165);
+    const hipBaseY = isRifleCat ? -0.105 : (isPistolCat ? -0.110 : -0.115);
+    const hipBaseZ = isRifleCat ? -0.57 : (isPistolCat ? -0.45 : -0.42);
     const baseX = hipBaseX + (pose.x - hipBaseX) * this.adsLerp;
     const baseY = hipBaseY + (pose.y - hipBaseY) * this.adsLerp;
     const baseZ = hipBaseZ + (pose.z - hipBaseZ) * this.adsLerp;
-    const hipRx = isRifleCat ? 0.012 : 0.010;
-    const hipRy = isRifleCat ? 0.040 : 0.028;
-    const hipRz = isRifleCat ? -0.026 : -0.015;
+    const hipRx = isRifleCat ? 0.018 : (isPistolCat ? 0.015 : 0.012);
+    const hipRy = isRifleCat ? 0.065 : (isPistolCat ? 0.045 : 0.035);
+    const hipRz = isRifleCat ? -0.022 : -0.015;
     const adsRx = hipRx + ((pose.rx || 0) - hipRx) * this.adsLerp;
     const adsRy = hipRy + ((pose.ry || 0) - hipRy) * this.adsLerp;
     const baseRz = hipRz * (1 - this.adsLerp);
@@ -4093,15 +4107,16 @@ class StandoffEngine {
     const leanVal = this.player.leanLerp || 0;
 
     this.weaponRig.group.position.set(
-      baseX + bobX * swayScale + idleBreathX + inspectShiftX + leanVal * 0.018 - sp * 0.032,
-      baseY - bobY * swayScale + idleBreathY + drawOffset + reloadDip - sp * 0.032,
+      baseX + bobX * swayScale + idleBreathX + inspectShiftX + leanVal * 0.018 - sp * 0.014,
+      baseY - bobY * swayScale + idleBreathY + drawOffset + reloadDip - sp * 0.010,
       baseZ + recoilZ * swayScale + slashZ
     );
     this.weaponRig.group.rotation.set(
-      adsRx + (this.weaponAnim.recoil / 0.14) * 0.15 * swayScale - knifeThrust * 0.05 - sp * 0.12,
-      adsRy + inspectYaw + reloadYaw + sp * 0.26,
-      baseRz + inspectRoll + reloadTiltZ - leanVal * 0.12
+      adsRx + (this.weaponAnim.recoil / 0.14) * 0.10 * swayScale - knifeThrust * 0.05 - sp * 0.04,
+      adsRy + inspectYaw + reloadYaw + sp * 0.14,
+      baseRz + inspectRoll + reloadTiltZ - leanVal * 0.10
     );
+    this.weaponRig.weaponAttachment?.update?.(dt);
     this.weaponRig.flash.material.opacity = this.weaponAnim.flash > 0 ? 0.92 : 0;
   }
 

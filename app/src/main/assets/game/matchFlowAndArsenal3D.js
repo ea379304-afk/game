@@ -77,7 +77,13 @@ export function pickNextLoadingPreset() {
  */
 export function applyShoulderStancePose(rig, weaponObj, stance = 'shoulder_guard', time = 0) {
   if (!rig) return;
-  if (rig.isGlbCharacter || rig.isArticulatedGoku || rig.skinKey === 'goku') {
+  if (
+    rig.isGlbCharacter ||
+    rig.isArticulatedGoku ||
+    rig.isCyberpunkGlb ||
+    rig.skinKey === 'cyberpunk_operator_v1' ||
+    typeof rig.poseLobbyIdle === 'function'
+  ) {
     rig.poseLobbyIdle?.(time);
     return;
   }

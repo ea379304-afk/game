@@ -61,6 +61,11 @@ import {
   getElitePassGoldSummary,
 } from './elitePassData.js';
 import { WEAPONS } from './weapons.js';
+import {
+  ACTIVE_CHARACTER_CATALOG,
+  SHOP_CHARACTER_STATE,
+  purgeLegacyCharactersAndBots,
+} from './fps-rig-ak47-fix.js';
 
 function buildRankShieldSvg(rank, size = 32) {
   const tier = rank?.tier || 'bronze';
@@ -868,8 +873,8 @@ export class LobbyUIController {
     if (!wrap) return;
     const raijin = SKINS_CATALOG_40.find((s) => s.id === 41) || SKINS_CATALOG_40[1];
     const thunderCase = SHOP_CASES.find((c) => c.id === 'case_thunder_arcane') || SHOP_CASES[0];
-    const creaturesCase = SHOP_CASES.find((c) => c.id === 'case_criaturas_it') || SHOP_CASES[SHOP_CASES.length - 1];
-    const t800 = AGENT_SKINS.find((a) => a.id === 'tr_terminator_t800') || AGENT_SKINS.find((a) => a.id === 'tr_goku');
+    const altCase = SHOP_CASES.find((c) => c.id !== 'case_thunder_arcane') || SHOP_CASES[0];
+    const currentOp = AGENT_SKINS.find((a) => a.id === 'cyberpunk_operator_v1') || AGENT_SKINS[0] || ACTIVE_CHARACTER_CATALOG[0];
 
     const cards = [
       {
@@ -880,11 +885,11 @@ export class LobbyUIController {
         img: getCasePreviewUrl(thunderCase),
       },
       {
-        tag: `CAIXA DA LOJA • ${creaturesCase.cost} GOLD`,
-        name: creaturesCase.name,
-        sub: 'Dinossauro, Palhaço IT, T-800 e Homem de Preto',
+        tag: `CAIXA DA LOJA • ${altCase.cost} ${altCase.currency === 'Gold' ? 'GOLD' : 'COINS'}`,
+        name: altCase.name,
+        sub: altCase.subtitle || 'Arsenal tático exclusivo para suas armas e luvas',
         color: '#f59e0b',
-        img: getCasePreviewUrl(creaturesCase),
+        img: getCasePreviewUrl(altCase),
       },
       {
         tag: 'SKIN ULTRA-RARA • RAIOS ⚡',
@@ -894,11 +899,11 @@ export class LobbyUIController {
         img: getWeaponPreviewUrl('akr', 41, true),
       },
       {
-        tag: 'PERSONAGEM ARCANE • T-800',
-        name: t800?.name || 'Exterminador (T-800)',
-        sub: 'Jaqueta de couro preta e olho cibernético vermelho',
-        color: '#ef4444',
-        img: getAgentPreviewUrl(t800),
+        tag: 'OPERADOR ATIVO • BASE',
+        name: currentOp?.name || 'Operador Novo Base',
+        sub: 'Personagem tático atual ativo. Novos operadores em breve.',
+        color: '#38bdf8',
+        img: currentOp?.palette ? getAgentPreviewUrl(currentOp) : buildFallbackGradientUrl('#263142', '#38bdf8', currentOp?.name || 'Operador Novo Base'),
       },
     ];
 
@@ -1218,6 +1223,7 @@ export class LobbyUIController {
   }
 
   renderInventory() {
+    purgeLegacyCharactersAndBots();
     const grid = document.getElementById('inv-grid');
     const detail = document.getElementById('inv-detail-panel');
     if (!grid || !detail) return;
@@ -1595,17 +1601,17 @@ export class LobbyUIController {
       <div class="inv-det-actions">
         ${owned ? (
           equipped
-            ? '<div class="stattrack-pill">OPERADOR EQUIPADO</div><button id="btn-uneq-agent" class="mini-close-btn">Voltar ao Recruta</button>'
+            ? '<div class="stattrack-pill">OPERADOR EQUIPADO</div><button id="btn-uneq-agent" class="mini-close-btn">Usar Operador Atual</button>'
             : '<button id="btn-eq-agent" class="primary-action-btn">EQUIPAR OPERADOR</button>'
-        ) : '<div class="inv-locked-note">Desbloqueie na aba Personagens ou Caixas da Loja.</div>'}
+        ) : '<div class="inv-locked-note">Loja pendente no operador atual.</div>'}
       </div>
     `;
     detail.querySelector('#btn-eq-agent')?.addEventListener('click', () => {
       if (agent.side === 'CT') {
-        this.save.equippedAgentCT = agent.id;
+        this.save.equippedAgentCT = agent.id || 'cyberpunk_operator_v1';
         this.save.matchPrefs.side = 'CT';
       } else {
-        this.save.equippedAgentTR = agent.id;
+        this.save.equippedAgentTR = agent.id || 'cyberpunk_operator_v1';
         this.save.matchPrefs.side = 'TR';
       }
       persistSaveData(this.save);
@@ -1615,13 +1621,8 @@ export class LobbyUIController {
       this.renderInventory();
     });
     detail.querySelector('#btn-uneq-agent')?.addEventListener('click', () => {
-      if (agent.side === 'CT') {
-        this.save.equippedAgentCT = 'ct_default_patrol';
-        this.save.matchPrefs.side = 'CT';
-      } else {
-        this.save.equippedAgentTR = 'tr_default_raider';
-        this.save.matchPrefs.side = 'TR';
-      }
+      this.save.equippedAgentCT = 'cyberpunk_operator_v1';
+      this.save.equippedAgentTR = 'cyberpunk_operator_v1';
       persistSaveData(this.save);
       this.refreshHomeSummary();
       this.cb.onInspectTarget(null);
@@ -1965,6 +1966,7 @@ export class LobbyUIController {
   }
 
   renderShop() {
+    purgeLegacyCharactersAndBots();
     const container = document.getElementById('shop-grid');
     if (!container) return;
     clearPreviewQueue();
@@ -2156,86 +2158,66 @@ export class LobbyUIController {
       return;
     }
 
-    // 3. TAB: PERSONAGENS (Separados por raridade - mais raros em baixo)
+    // 3. TAB: PERSONAGENS (Loja pendente - restrita apenas ao operador novo atual)
     if (this.shopTab === 'agents') {
-      const purchasableAgents = AGENT_SKINS.filter((ag) => !ag.passExclusive && !(ag.priceCoins === 0 && ag.priceGold === 0));
-      this._renderRarityGroupedCards(
-        container,
-        purchasableAgents,
-        (ag) => ag.rarity,
-        (ag, rConf) => {
-          const owned = this.save.unlockedAgentIds.includes(ag.id);
-          const goldCost = ag.priceGold || 0;
-          const coinsCost = ag.priceCoins || 0;
-          const canAny = (goldCost > 0 && this.save.gold >= goldCost) || (coinsCost > 0 && this.save.silverCoins >= coinsCost);
-          const pal = ag.palette || { suit: '#334155', visor: '#38bdf8' };
-          const fallbackUrl = buildFallbackGradientUrl(pal.suit, pal.visor);
+      const pendingNotice = document.createElement('div');
+      pendingNotice.className = 'shop-case-card';
+      pendingNotice.style.gridColumn = '1 / -1';
+      pendingNotice.innerHTML = `
+        <div class="scc-badge" style="color:#38bdf8">LOJA PENDENTE • SOMENTE OPERADOR ATUAL</div>
+        <div class="scc-title">Seleção de Personagens em Atualização</div>
+        <div class="scc-sub">Personagens e skins antigas foram removidos. Apenas o operador novo atual (${ACTIVE_CHARACTER_CATALOG[0]?.name || 'Operador Novo Base'}) está ativo nesta fase (${SHOP_CHARACTER_STATE.status}).</div>
+      `;
+      container.appendChild(pendingNotice);
 
-          const card = document.createElement('div');
-          card.className = 'shop-case-card';
-          card.style.borderTopColor = rConf.color;
-          card.innerHTML = `
-            <div class="scc-badge" style="color:${rConf.color}">${ag.side} • ${rConf.label}</div>
-            <div class="scc-title">${ag.name}</div>
-            <img class="preview-3d-thumb" src="${fallbackUrl}" alt="${ag.name}" />
-            <div class="scc-sub">${ag.desc || ''}</div>
-            <div class="scc-actions-row">
-              <button class="secondary-action-btn scc-preview-btn">VISUALIZAR</button>
-              ${this._buildPurchaseButtonsHtml(owned, 'DESBLOQUEADO', goldCost, coinsCost)}
-            </div>
-          `;
-          const imgEl = card.querySelector('img');
-          bindLazyPreview(imgEl, `agent:${ag.id}:std:std`, () => getAgentPreviewUrl(ag), fallbackUrl);
-          const getPreview = () => (imgEl?.src?.startsWith('data:image') ? imgEl.src : getAgentPreviewUrl(ag));
-          const confirmBuyWith = (payMode) => {
-            const useGold = payMode === 'gold' || (payMode !== 'coins' && goldCost > 0);
-            const cost = useGold ? goldCost : coinsCost;
-            if (owned || cost <= 0) return;
-            if ((useGold ? this.save.gold : this.save.silverCoins) < cost) return;
-            const priceLabel = `${cost.toLocaleString('pt-BR')} ${useGold ? 'GOLD' : 'COINS'}`;
-            this._requestPurchaseConfirm({
-              title: `COMPRAR OPERADOR ${ag.name.toUpperCase()}`,
-              previewUrl: getPreview(),
-              desc: `Personagem exclusivo do time ${ag.side}. Será adicionado ao seu inventário.`,
-              priceText: `Preço: ${priceLabel}`,
-              onConfirm: () => {
-                if (useGold) this.save.gold -= cost;
-                else this.save.silverCoins -= cost;
-                addUnlockedAgent(this.save, ag.id);
-                if (ag.side === 'CT') {
-                  this.save.equippedAgentCT = ag.id;
-                  this.save.matchPrefs.side = 'CT';
-                } else {
-                  this.save.equippedAgentTR = ag.id;
-                  this.save.matchPrefs.side = 'TR';
-                }
-                persistSaveData(this.save);
-                this.audio.playCaseWin(ag.rarity);
-                this.refreshHomeSummary();
-                this.cb.onInspectTarget({ type: 'agent', agent: ag });
-                this.refreshHeader();
-                this.renderShop();
-              },
-            });
-          };
-          card.querySelector('.scc-preview-btn')?.addEventListener('click', () => {
-            const preferredMode = (goldCost > 0 && this.save.gold >= goldCost) ? 'gold' : (coinsCost > 0 ? 'coins' : 'gold');
-            const primaryLabel = goldCost > 0 ? `${goldCost} GOLD` : `${coinsCost} COINS`;
-            this._openPureSkinViewer({
-              rarity: ag.rarity,
-              title: `${ag.side} • ${ag.name}`,
-              mode: 'agent',
-              agentSkin: ag,
-              buyLabel: owned ? '' : `COMPRAR • ${primaryLabel}`,
-              canBuy: !owned && canAny,
-              onBuy: () => confirmBuyWith(preferredMode),
-            });
-          });
-          card.querySelector('[data-pay="gold"]')?.addEventListener('click', () => confirmBuyWith('gold'));
-          card.querySelector('[data-pay="coins"]')?.addEventListener('click', () => confirmBuyWith('coins'));
-          return card;
-        }
-      );
+      const activeId = SHOP_CHARACTER_STATE.activeCharacterId || 'cyberpunk_operator_v1';
+      const activeAg = AGENT_SKINS.find((ag) => ag.id === activeId) || AGENT_SKINS[0] || {
+        id: activeId,
+        name: ACTIVE_CHARACTER_CATALOG[0]?.name || 'Operador Novo Base',
+        side: 'CT',
+        rarity: 'Common',
+        palette: { suit: '#263142', armor: '#1e293b', visor: '#38bdf8' },
+        desc: 'Operador tático padrão atual.',
+      };
+      const rConf = RARITY_CONFIG[activeAg.rarity] || RARITY_CONFIG.Common;
+      const pal = activeAg.palette || { suit: '#263142', visor: '#38bdf8' };
+      const fallbackUrl = buildFallbackGradientUrl(pal.suit, pal.visor, activeAg.name);
+
+      const card = document.createElement('div');
+      card.className = 'shop-case-card';
+      card.style.borderTopColor = rConf.color;
+      card.innerHTML = `
+        <div class="scc-badge" style="color:${rConf.color}">OPERADOR ATIVO • ${rConf.label}</div>
+        <div class="scc-title">${activeAg.name}</div>
+        <img class="preview-3d-thumb" src="${fallbackUrl}" alt="${activeAg.name}" />
+        <div class="scc-sub">${activeAg.desc || 'Operador novo atual pronto para Lobby e Partida.'}</div>
+        <div class="scc-actions-row">
+          <button class="secondary-action-btn scc-preview-btn">VISUALIZAR</button>
+          <button class="primary-action-btn scc-buy-btn" id="btn-equip-current-op">EQUIPAR ATUAL</button>
+        </div>
+      `;
+      const imgEl = card.querySelector('img');
+      bindLazyPreview(imgEl, `agent:${activeAg.id}:std:std`, () => getAgentPreviewUrl(activeAg), fallbackUrl);
+      card.querySelector('.scc-preview-btn')?.addEventListener('click', () => {
+        this._openPureSkinViewer({
+          rarity: activeAg.rarity,
+          title: activeAg.name,
+          mode: 'agent',
+          agentSkin: activeAg,
+          buyLabel: '',
+          canBuy: false,
+        });
+      });
+      card.querySelector('#btn-equip-current-op')?.addEventListener('click', () => {
+        this.save.equippedAgentCT = activeAg.id;
+        this.save.equippedAgentTR = activeAg.id;
+        persistSaveData(this.save);
+        this.audio.playBuy?.();
+        this.refreshHomeSummary();
+        this.cb.onInspectTarget({ type: 'agent', agent: activeAg });
+        this.cb.onRefreshStage?.();
+      });
+      container.appendChild(card);
       return;
     }
 

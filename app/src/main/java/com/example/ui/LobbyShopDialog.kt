@@ -290,28 +290,54 @@ fun LobbyShopDialog(
                         }
 
                         ShopTab.CHARACTERS -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 200.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                                contentPadding = PaddingValues(bottom = 4.dp),
                             ) {
-                                items(ProgressionCatalog.CHARACTER_SKINS, key = { it.id }) { charSkin ->
-                                    val owned = charSkin.id in progression.unlockedCharSkins
-                                    val equipped = progression.equippedCharSkinId == charSkin.id
-                                    CharacterSkinCard(
-                                        skin = charSkin,
-                                        owned = owned,
-                                        equipped = equipped,
-                                        canAfford = progression.coins >= charSkin.priceCoins,
-                                        onAction = {
-                                            if (owned) {
-                                                onEquipCharSkin(charSkin.id)
-                                            } else {
-                                                pendingPurchase = PendingPurchase.Character(charSkin)
-                                            }
-                                        },
-                                    )
+                                Surface(
+                                    color = SurfaceElevated,
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, DefenderCobalt.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                        Text(
+                                            text = "LOJA PENDENTE • SOMENTE OPERADOR ATUAL",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = DefenderCobalt,
+                                        )
+                                        Text(
+                                            text = "Personagens antigos removidos. Apenas o operador atual está ativo nesta versão.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MutedSteel,
+                                        )
+                                    }
+                                }
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 200.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(bottom = 4.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    items(ProgressionCatalog.CHARACTER_SKINS, key = { it.id }) { charSkin ->
+                                        val owned = charSkin.id in progression.unlockedCharSkins
+                                        val equipped = progression.equippedCharSkinId == charSkin.id
+                                        CharacterSkinCard(
+                                            skin = charSkin,
+                                            owned = owned,
+                                            equipped = equipped,
+                                            canAfford = progression.coins >= charSkin.priceCoins,
+                                            onAction = {
+                                                if (owned) {
+                                                    onEquipCharSkin(charSkin.id)
+                                                } else {
+                                                    pendingPurchase = PendingPurchase.Character(charSkin)
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

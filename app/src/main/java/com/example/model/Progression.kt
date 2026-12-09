@@ -58,9 +58,9 @@ data class PlayerProgression(
     val matchesPlayed: Int = 0,
     val matchesWon: Int = 0,
     val unlockedWeaponSkins: Set<String> = setOf("default_tactical", "rank_bronze_1"),
-    val unlockedCharSkins: Set<String> = setOf("ct_gign"),
+    val unlockedCharSkins: Set<String> = setOf("cyberpunk_operator_v1"),
     val equippedWeaponSkinId: String = "default_tactical",
-    val equippedCharSkinId: String = "ct_gign",
+    val equippedCharSkinId: String = "cyberpunk_operator_v1",
     val lastNameChangeMs: Long = 0L,
 ) {
     val level: Int get() = ProgressionCatalog.levelFromXp(xp)
@@ -259,11 +259,15 @@ object ProgressionCatalog {
     val ALL_WEAPON_SKINS: List<WeaponSkinItem> = SHOP_WEAPON_SKINS + RANK_EXCLUSIVE_SKINS
 
     val CHARACTER_SKINS: List<CharacterSkinItem> = listOf(
-        CharacterSkinItem("ct_gign", "Soldado GIGN", 0, 0x243B55, 0x1D2D44, 0x3B82F6, "Uniforme azul tático padrão."),
-        CharacterSkinItem("desert_fox", "Raposa do Deserto", 420, 0x8A6D46, 0x6B4C2E, 0xE89B2D, "Camuflagem de areia para combate no deserto."),
-        CharacterSkinItem("swat_night", "SWAT Noturno", 680, 0x1A1F29, 0x111827, 0x38BDF8, "Traje preto urbano com detalhes em ciano."),
-        CharacterSkinItem("ghost_olive", "Ghost Tático", 860, 0x364935, 0x243323, 0x84CC16, "Fardamento verde oliva de forças especiais."),
-        CharacterSkinItem("crimson_elite", "Elite Carmesim", 1250, 0x641B23, 0x261015, 0xF43F5E, "Armadura de elite vermelha e grafite."),
+        CharacterSkinItem(
+            "cyberpunk_operator_v1",
+            "Operador Novo Base",
+            0,
+            0x263142,
+            0x1E293B,
+            0x38BDF8,
+            "Operador tático atual ativo. Loja pendente para novos personagens.",
+        ),
     )
 
     fun findWeaponSkin(id: String): WeaponSkinItem =

@@ -6,6 +6,8 @@ import {
   isolateMaterials,
   resetManualBoneOffsets,
   stabilizeLeftArmRig,
+  normalizeLimbAndHandFibers,
+  purgeLegacyCharactersAndBots,
   loadGlbCached,
   resolveWeaponPreset,
 } from './fps-rig-ak47-fix.js';
@@ -457,10 +459,9 @@ function _computeSkinnedWorldBox(rootObj) {
       const count = posAttr.count;
       const stride = count > 6000 ? 2 : 1;
       for (let i = 0; i < count; i += stride) {
-        if (typeof obj.getVertexPosition === 'function') {
-          obj.getVertexPosition(i, _vVert);
-        } else {
-          _vVert.fromBufferAttribute(posAttr, i);
+        _vVert.fromBufferAttribute(posAttr, i);
+        if (typeof obj.applyBoneTransform === 'function') {
+          obj.applyBoneTransform(i, _vVert);
         }
         _vVert.applyMatrix4(obj.matrixWorld);
         if (Number.isFinite(_vVert.x) && Number.isFinite(_vVert.y) && Number.isFinite(_vVert.z)) {
@@ -806,7 +807,7 @@ function _cloneAndTintMeshMaterials(obj, tintHex = null, tintStrength = 0.22, ac
 
 function _isDefaultAgentSkin(agentSkin) {
   const id = agentSkin?.id || '';
-  return !id || id === 'ct_default_patrol' || id === 'tr_default_raider' || id === 'tr_goku';
+  return !id || id === 'cyberpunk_operator_v1';
 }
 
 function _isDefaultGloveSkin(gloveSkin) {
@@ -814,7 +815,47 @@ function _isDefaultGloveSkin(gloveSkin) {
   return !id || id === 'tactical_default' || id === 'glove_tactical_black';
 }
 
-function _getCategorySocketPose(handMode = 'rifle', isFirstPerson = false) {
+function _getCategorySocketPose(handMode = 'rifle', isFirstPerson = false, isLobby = false) {
+  if (isLobby) {
+    if (handMode === 'knife') {
+      return {
+        posX: 0.010,
+        posY: -0.004,
+        posZ: -0.008,
+        rotX: -0.14,
+        rotY: 0.24,
+        rotZ: -0.04,
+      };
+    }
+    if (handMode === 'pistol') {
+      return {
+        posX: 0.012,
+        posY: -0.006,
+        posZ: -0.010,
+        rotX: -0.16,
+        rotY: 0.28,
+        rotZ: -0.05,
+      };
+    }
+    if (handMode === 'nade') {
+      return {
+        posX: 0.008,
+        posY: -0.006,
+        posZ: -0.008,
+        rotX: 0.04,
+        rotY: 0.16,
+        rotZ: 0.0,
+      };
+    }
+    return {
+      posX: 0.014,
+      posY: -0.008,
+      posZ: -0.012,
+      rotX: -0.18,
+      rotY: 0.36,
+      rotZ: -0.04,
+    };
+  }
   if (handMode === 'knife') {
     return {
       posX: 0.002,
@@ -1008,8 +1049,9 @@ function _alignForearmTwistToHand(foreArm, handBone, targetHandWorldQuat, foreRe
 }
 
 export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh, onModelMounted = null } = {}) {
+  purgeLegacyCharactersAndBots(null);
   const root = new THREE.Group();
-  root.name = 'skin_cyberpunk_tr';
+  root.name = 'newOperator_cyberpunk_v1';
 
   const deathPivot = new THREE.Group();
   deathPivot.name = 'CyberpunkDeathPivot';
@@ -1083,129 +1125,13 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
   let lastLobbyTime = null;
   let lastWalkPhase = 0;
   let lastCombatMs = performance.now();
+  let lastWasLobby = true;
   const trackedRgbMats = [];
 
   const agentSkinCfg = options?.agentSkin || null;
   const gloveSkinCfg = options?.gloveSkin || null;
   const customAgentActive = !_isDefaultAgentSkin(agentSkinCfg);
   const customGloveActive = !_isDefaultGloveSkin(gloveSkinCfg);
-
-  // Fallback tático articulado imediato (aparece instantaneamente antes do download do GLB
-  // e responde a corrida, agachar, rasteira, pulo, mira, disparo e recarga)
-  let fallbackRigGroup = null;
-  let fallbackJoints = null;
-  if (!isGokuGlbReady()) {
-    fallbackRigGroup = new THREE.Group();
-    fallbackRigGroup.name = 'CyberpunkImmediateFallback';
-    const pal = agentSkinCfg?.palette || {};
-    const fbSuitMat = new THREE.MeshStandardMaterial({ color: pal.suit ?? 0x263142, roughness: 0.62, metalness: 0.22 });
-    const fbVestMat = new THREE.MeshStandardMaterial({ color: pal.armor ?? pal.vest ?? 0x171d27, roughness: 0.52, metalness: 0.36 });
-    const fbPantsMat = new THREE.MeshStandardMaterial({ color: pal.pants ?? pal.suit ?? 0x1e293b, roughness: 0.68, metalness: 0.16 });
-    const fbHelmetMat = new THREE.MeshStandardMaterial({ color: pal.helmet ?? 0x1b2330, roughness: 0.44, metalness: 0.42 });
-    const fbVisorMat = new THREE.MeshStandardMaterial({
-      color: pal.visor ?? 0x38bdf8,
-      emissive: pal.visor ?? 0x0284c7,
-      emissiveIntensity: 0.72,
-      roughness: 0.2,
-      metalness: 0.75,
-    });
-    const fbGloveMat = new THREE.MeshStandardMaterial({
-      color: gloveSkinCfg?.primary ?? pal.gloves ?? 0x111827,
-      emissive: gloveSkinCfg?.hasRgbEffect ? (gloveSkinCfg.accent ?? 0x38bdf8) : 0x000000,
-      emissiveIntensity: gloveSkinCfg?.hasRgbEffect ? 0.28 : 0,
-      roughness: 0.52,
-      metalness: 0.26,
-    });
-
-    const fbPelvis = new THREE.Group();
-    fbPelvis.position.set(0, 0.92, 0);
-    fallbackRigGroup.add(fbPelvis);
-
-    const fbSpine = new THREE.Group();
-    fbSpine.position.set(0, 0.08, 0);
-    fbPelvis.add(fbSpine);
-
-    const fbChest = new THREE.Mesh(new THREE.CapsuleGeometry(0.165, 0.31, 6, 12), fbSuitMat);
-    fbChest.position.set(0, 0.24, 0);
-    fbSpine.add(fbChest);
-
-    const fbVest = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.33, 0.24), fbVestMat);
-    fbVest.position.set(0, 0.26, 0);
-    fbSpine.add(fbVest);
-
-    const fbHead = new THREE.Group();
-    fbHead.position.set(0, 0.52, 0);
-    fbSpine.add(fbHead);
-
-    const fbHelmet = new THREE.Mesh(new THREE.SphereGeometry(0.132, 14, 12), fbHelmetMat);
-    fbHelmet.position.set(0, 0.10, 0);
-    fbHead.add(fbHelmet);
-
-    const fbVisor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.055, 0.11), fbVisorMat);
-    fbVisor.position.set(0, 0.11, -0.095);
-    fbHead.add(fbVisor);
-
-    const makeFbLeg = (side) => {
-      const hip = new THREE.Group();
-      hip.position.set(side * 0.105, -0.02, 0);
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.32, 6, 10), fbPantsMat);
-      thigh.position.set(0, -0.21, 0);
-      hip.add(thigh);
-      const knee = new THREE.Group();
-      knee.position.set(0, -0.43, 0);
-      hip.add(knee);
-      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.058, 0.34, 6, 10), fbPantsMat);
-      shin.position.set(0, -0.20, 0);
-      knee.add(shin);
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.22), fbVestMat);
-      boot.position.set(0, -0.435, -0.04);
-      knee.add(boot);
-      fbPelvis.add(hip);
-      return { hip, knee };
-    };
-    const fbLeftLeg = makeFbLeg(-1);
-    const fbRightLeg = makeFbLeg(1);
-
-    const makeFbArm = (side) => {
-      const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.22, 0.42, 0);
-      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.054, 0.23, 6, 10), fbSuitMat);
-      upper.position.set(0, -0.14, 0);
-      shoulder.add(upper);
-      const elbow = new THREE.Group();
-      elbow.position.set(0, -0.28, 0);
-      shoulder.add(elbow);
-      const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.22, 6, 10), fbSuitMat);
-      fore.position.set(0, -0.12, 0);
-      elbow.add(fore);
-      const hand = new THREE.Group();
-      hand.position.set(0, -0.25, 0);
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.088, 0.045), fbGloveMat);
-      palm.position.set(0, -0.035, 0);
-      hand.add(palm);
-      elbow.add(hand);
-      fbSpine.add(shoulder);
-      return { shoulder, elbow, hand };
-    };
-    const fbLeftArm = makeFbArm(-1);
-    const fbRightArm = makeFbArm(1);
-
-    fallbackRigGroup.traverse((o) => {
-      o.frustumCulled = false;
-      if (o.isMesh) o.castShadow = true;
-    });
-
-    deathPivot.add(fallbackRigGroup);
-    fallbackJoints = {
-      pelvis: fbPelvis,
-      spine: fbSpine,
-      head: fbHead,
-      leftLeg: fbLeftLeg,
-      rightLeg: fbRightLeg,
-      leftArm: fbLeftArm,
-      rightArm: fbRightArm,
-    };
-  }
 
   const _fixClonedMaterials = (obj, meshCategory = 'torso') => {
     const useAgent = customAgentActive;
@@ -1253,7 +1179,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     );
   };
 
-  const _alignWeaponInSocket = () => {
+  const _alignWeaponInSocket = (isLobbyPose = lastWasLobby) => {
     if (!currentWeaponMesh) return;
     currentWeaponMesh.scale.setScalar(1.0);
     currentWeaponMesh.rotation.set(0, 0, 0);
@@ -1270,7 +1196,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       currentLeftGripLocal.set(0, -0.02, -0.24);
     }
     currentHandMode = currentWeaponMesh.userData?.handMode || 'rifle';
-    const cat = _getCategorySocketPose(currentHandMode, false);
+    const cat = _getCategorySocketPose(currentHandMode, false, !!isLobbyPose);
 
     if (hasRightSocketCalibrated) {
       _rightPalmOffsetLocal.set(-0.010 + cat.posX, -0.014 + cat.posY, -rightPalmDist + cat.posZ);
@@ -1288,6 +1214,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       -currentRightGripLocal.z
     );
     currentWeaponMesh.visible = !firstPersonEnabled;
+    currentWeaponMesh.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false;
+    });
   };
 
   const _playBaseState = (stateName, fadeSec = 0.16) => {
@@ -1312,12 +1241,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
   };
 
   const _applyFirstPersonVisibility = () => {
-    if (fallbackRigGroup) {
-      fallbackRigGroup.visible = !firstPersonEnabled && !clonedScene;
-    }
     if (!clonedScene) {
-      weaponSocket.visible = !firstPersonEnabled;
-      if (currentWeaponMesh) currentWeaponMesh.visible = !firstPersonEnabled;
+      weaponSocket.visible = false;
+      if (currentWeaponMesh) currentWeaponMesh.visible = false;
       return;
     }
     clonedScene.visible = !firstPersonEnabled;
@@ -1332,17 +1258,6 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
   const _mountGlbInstance = (gltfData) => {
     if (disposed || clonedScene || !gltfData?.scene) return;
     try {
-      if (fallbackRigGroup) {
-        if (fallbackRigGroup.parent) fallbackRigGroup.parent.remove(fallbackRigGroup);
-        fallbackRigGroup.traverse((o) => {
-          if (o.isMesh) {
-            o.geometry?.dispose?.();
-            o.material?.dispose?.();
-          }
-        });
-        fallbackRigGroup = null;
-        fallbackJoints = null;
-      }
       clonedScene = SkeletonUtils.clone(gltfData.scene);
       clonedScene.position.set(0, 0, 0);
       clonedScene.rotation.set(0, 0, 0);
@@ -1636,76 +1551,14 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     }
     wasReloadingState = isReloading;
 
+    lastWasLobby = !!isLobby;
     const moveFactor = Math.min(1, speed / (isSprinting ? 6.4 : 5.0));
     animTime += delta * (isLobby ? 1.45 : (1.9 + moveFactor * (isSprinting ? 10.8 : 8.2)));
 
-    // Anima fallback articulado imediato enquanto cyberpunk_character.glb carrega
+    // Aguarda o GLB oficial do operador atual sem exibir boneco geometrico legado nem por 1 quadro
     if (!clonedScene) {
-      const wModeFb = currentHandMode;
-      const isPistolFb = wModeFb === 'pistol';
-      const isKnifeFb = wModeFb === 'knife' || wModeFb === 'nade';
-      const reloadWaveFb = isReloading ? Math.sin(reloadProg * Math.PI * 2) * 0.14 : 0;
-      const swingFb = Math.sin(animTime) * (isCrouching ? 0.36 : (isSprinting ? 0.85 : 0.56)) * moveFactor;
-
-      if (isDead) {
-        deathPivot.rotation.x = THREE.MathUtils.lerp(deathPivot.rotation.x, Math.PI * 0.48, delta * 8);
-        deathPivot.position.y = THREE.MathUtils.lerp(deathPivot.position.y, 0.14, delta * 8);
-        return;
-      }
-      deathPivot.rotation.x = THREE.MathUtils.lerp(deathPivot.rotation.x, 0, Math.min(1, delta * 14));
-      deathPivot.rotation.z = THREE.MathUtils.lerp(deathPivot.rotation.z, -lean * 0.18, Math.min(1, delta * 12));
-
-      if (fallbackJoints) {
-        const fbBreath = Math.sin(animTime * 1.25);
-        fallbackJoints.pelvis.position.y = isSliding ? 0.48 : isCrouching ? 0.64 : (!isGrounded ? 0.96 : 0.92 + fbBreath * 0.008);
-        fallbackJoints.spine.rotation.set(
-          isSliding ? -0.38 : isCrouching ? 0.22 : (isSprinting ? 0.16 : 0.03 + aimPitch * 0.25),
-          isLobby ? 0.08 : lean * 0.10,
-          -lean * 0.14
-        );
-        fallbackJoints.head.rotation.set(
-          isSliding ? 0.32 : aimPitch * 0.45,
-          isLobby ? Math.sin(animTime * 0.45) * 0.10 : 0,
-          0
-        );
-        if (isSliding) {
-          fallbackJoints.leftLeg.hip.rotation.set(-1.12, 0, 0.08);
-          fallbackJoints.leftLeg.knee.rotation.set(0.24, 0, 0);
-          fallbackJoints.rightLeg.hip.rotation.set(0.32, 0, -0.10);
-          fallbackJoints.rightLeg.knee.rotation.set(1.42, 0, 0);
-        } else if (!isGrounded) {
-          fallbackJoints.leftLeg.hip.rotation.set(-0.42, 0, 0.05);
-          fallbackJoints.leftLeg.knee.rotation.set(0.82, 0, 0);
-          fallbackJoints.rightLeg.hip.rotation.set(0.22, 0, -0.05);
-          fallbackJoints.rightLeg.knee.rotation.set(0.65, 0, 0);
-        } else if (isCrouching) {
-          fallbackJoints.leftLeg.hip.rotation.set(-0.78 + swingFb * 0.4, 0, 0.05);
-          fallbackJoints.leftLeg.knee.rotation.set(1.38, 0, 0);
-          fallbackJoints.rightLeg.hip.rotation.set(-0.72 - swingFb * 0.4, 0, -0.05);
-          fallbackJoints.rightLeg.knee.rotation.set(1.38, 0, 0);
-        } else {
-          fallbackJoints.leftLeg.hip.rotation.set(swingFb, 0, 0.04);
-          fallbackJoints.leftLeg.knee.rotation.set(Math.max(0, -swingFb * 0.72), 0, 0);
-          fallbackJoints.rightLeg.hip.rotation.set(-swingFb, 0, -0.04);
-          fallbackJoints.rightLeg.knee.rotation.set(Math.max(0, swingFb * 0.72), 0, 0);
-        }
-        fallbackJoints.rightArm.shoulder.rotation.set(-1.05 + aimPitch * 0.5 - shootKick * 0.16, 0.16, -0.10);
-        fallbackJoints.rightArm.elbow.rotation.set(-0.82 - shootKick * 0.12, 0, 0);
-        fallbackJoints.leftArm.shoulder.rotation.set(-0.98 + aimPitch * 0.4 + reloadWaveFb, -0.34, 0.18);
-        fallbackJoints.leftArm.elbow.rotation.set(-0.88 - reloadWaveFb, 0, 0);
-      }
-
-      const isLobbyRifleFb = !isKnifeFb && !isPistolFb;
-      weaponSocket.position.set(
-        isLobby ? (isKnifeFb ? 0.16 : isPistolFb ? 0.07 : 0.02) : (isPistolFb ? 0.07 : 0.11),
-        isLobby ? (isKnifeFb ? 1.20 : isPistolFb ? 1.27 : 1.23) : (isSliding ? 0.86 : isCrouching ? 1.02 : (isAiming ? 1.35 : 1.32)),
-        isLobby ? (isKnifeFb ? -0.26 : -0.255) : (isSprinting && !isAiming ? -0.23 : (isAiming ? -0.22 : -0.20) + shootKick * 0.032)
-      );
-      weaponSocket.rotation.set(
-        isLobby ? (isKnifeFb ? -0.08 : isPistolFb ? -0.22 : -0.38) : (-0.04 + aimPitch * 0.85 + shootKick * 0.14),
-        isLobby ? (isKnifeFb ? 0.24 : isPistolFb ? 0.48 : 1.12) : (isKnifeFb ? 0.12 : isPistolFb ? (isAiming ? 0.04 : 0.12) : (isSprinting && !isAiming ? 0.86 : (isAiming ? 0.06 : 0.22))),
-        isLobby ? (isLobbyRifleFb ? 0.10 : 0.04) : (isSliding ? -0.14 : -lean * 0.15)
-      );
+      weaponSocket.visible = false;
+      if (currentWeaponMesh) currentWeaponMesh.visible = false;
       return;
     }
 
@@ -1872,45 +1725,45 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     if (isLobby) {
       const wCat = isKnifeOrNade ? 'knife' : (isPistol ? 'pistol' : 'rifle');
       const preset = resolveWeaponPreset('lobby', wCat);
-      const px = preset?.position?.[0] ?? (isKnifeOrNade ? 0.14 : isPistol ? 0.16 : 0.24);
-      const py = preset?.position?.[1] ?? (isKnifeOrNade ? 0.04 : isPistol ? 0.05 : 0.06);
-      const pz = preset?.position?.[2] ?? (isKnifeOrNade ? 0.22 : isPistol ? 0.26 : 0.38);
+      const px = preset?.position?.[0] ?? (isKnifeOrNade ? 0.12 : isPistol ? 0.14 : 0.18);
+      const py = preset?.position?.[1] ?? (isKnifeOrNade ? 0.03 : isPistol ? 0.03 : 0.04);
+      const pz = preset?.position?.[2] ?? (isKnifeOrNade ? 0.16 : isPistol ? 0.20 : 0.28);
       if (isKnifeOrNade) {
         _vRightGripW.set(
-          0.16 + (px - 0.14) + shiftWave * 0.010,
-          1.20 + (py - 0.04) + breath * 0.012,
-          -0.26 - (pz - 0.22)
+          0.23 + (px - 0.12) + shiftWave * 0.008,
+          1.14 + (py - 0.03) + breath * 0.008,
+          -0.31 - (pz - 0.16)
         );
-        _eWeapon.set(-0.08 + breath * 0.020, 0.24 + shiftWave * 0.025, 0.04 + shiftWave * 0.020, 'YXZ');
+        _eWeapon.set(-0.04 + breath * 0.012, 0.16 + shiftWave * 0.018, 0.02 + shiftWave * 0.012, 'YXZ');
       } else if (isPistol) {
         _vRightGripW.set(
-          0.07 + (px - 0.16) + shiftWave * 0.008,
-          1.27 + (py - 0.05) + breath * 0.012,
-          -0.265 - (pz - 0.26) - breath * 0.005
+          0.21 + (px - 0.14) + shiftWave * 0.008,
+          1.14 + (py - 0.03) + breath * 0.008,
+          -0.34 - (pz - 0.20) - breath * 0.004
         );
-        _eWeapon.set(-0.22 + breath * 0.018, 0.48 + shiftWave * 0.028, 0.04 + shiftWave * 0.018, 'YXZ');
+        _eWeapon.set(-0.05 + breath * 0.012, 0.24 + shiftWave * 0.018, -0.02 + shiftWave * 0.010, 'YXZ');
       } else {
-        // Low-ready diagonal across chest: stock tucked against right front shoulder, barrel angled ~22 deg down across left
+        // Pegada tática natural no Lobby: antebraço alinhado sem dobrar o pulso para trás
         _vRightGripW.set(
-          0.02 + (px - 0.24) + shiftWave * 0.010,
-          1.23 + (py - 0.06) + breath * 0.012,
-          -0.255 - (pz - 0.38) - breath * 0.005
+          0.22 + (px - 0.18) + shiftWave * 0.008,
+          1.12 + (py - 0.04) + breath * 0.008,
+          -0.34 - (pz - 0.28) - breath * 0.004
         );
-        _eWeapon.set(-0.38 + breath * 0.020, 1.12 + shiftWave * 0.028, 0.10 + shiftWave * 0.022, 'YXZ');
+        _eWeapon.set(-0.04 + breath * 0.012, 0.30 + shiftWave * 0.018, -0.02 + shiftWave * 0.012, 'YXZ');
       }
     } else {
       const wCat = isKnifeOrNade ? 'knife' : (isPistol ? 'pistol' : 'rifle');
       const preset = resolveWeaponPreset('thirdPerson', wCat);
-      const px = preset?.position?.[0] ?? (isKnifeOrNade ? 0.04 : isPistol ? 0.05 : 0.07);
-      const py = preset?.position?.[1] ?? (isKnifeOrNade ? 0.02 : isPistol ? 0.02 : 0.03);
-      const pz = preset?.position?.[2] ?? (isKnifeOrNade ? 0.08 : isPistol ? 0.10 : 0.14);
-      const kickPitch = shootKick * 0.14;
-      const kickBackZ = shootKick * 0.036;
-      const reloadDropY = isReloading ? -0.075 : 0;
-      const reloadTiltRoll = isReloading ? Math.sin(reloadProg * Math.PI) * 0.26 : 0;
+      const px = preset?.position?.[0] ?? (isKnifeOrNade ? 0.10 : isPistol ? 0.12 : 0.16);
+      const py = preset?.position?.[1] ?? (isKnifeOrNade ? 0.03 : isPistol ? 0.04 : 0.06);
+      const pz = preset?.position?.[2] ?? (isKnifeOrNade ? 0.16 : isPistol ? 0.20 : 0.28);
+      const kickPitch = shootKick * 0.12;
+      const kickBackZ = shootKick * 0.032;
+      const reloadDropY = isReloading ? -0.035 : 0;
+      const reloadTiltRoll = isReloading ? Math.sin(reloadProg * Math.PI) * 0.18 : 0;
       const sprintAcross = (isSprinting && !isAiming && !isReloading) ? 1 : 0;
       const adsRaise = isAiming ? 0.035 : 0;
-      const adsCenter = isAiming ? -0.022 : 0;
+      const adsCenter = isAiming ? -0.016 : 0;
       const swayMult = isAiming ? 0.32 : 1.0;
       const combatBreathY = moveFactor <= 0.05
         ? (breath * 0.008 * swayMult)
@@ -1921,38 +1774,38 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
 
       if (isKnifeOrNade) {
         _vRightGripW.set(
-          0.16 + (px - 0.04) - slashWave * 0.09 + combatSwayX,
-          1.24 + (py - 0.02) + aimPitch * 0.08 + reloadDropY - slashWave * 0.05 + combatBreathY,
-          -0.25 - (pz - 0.08) - slashWave * 0.18
+          0.20 + (px - 0.10) - slashWave * 0.09 + combatSwayX,
+          1.22 + (py - 0.03) + aimPitch * 0.08 + reloadDropY - slashWave * 0.05 + combatBreathY,
+          -0.29 - (pz - 0.16) - slashWave * 0.18
         );
         _eWeapon.set(
           -0.06 + aimPitch * 0.65 - slashWave * 0.54,
           0.12 + slashWave * 0.30,
-          0.04 - slashWave * 0.38,
+          0.02 - slashWave * 0.38,
           'YXZ'
         );
       } else if (isPistol) {
         _vRightGripW.set(
-          0.075 + (px - 0.05) + adsCenter * 0.65 + combatSwayX - sprintAcross * 0.02,
-          1.33 + (py - 0.02) + adsRaise * 0.7 + aimPitch * 0.08 + reloadDropY + combatBreathY - sprintAcross * 0.04,
-          -0.24 - (pz - 0.10) + kickBackZ
+          0.17 + (px - 0.12) + adsCenter * 0.55 + combatSwayX - sprintAcross * 0.015,
+          1.29 + (py - 0.04) + adsRaise * 0.7 + aimPitch * 0.08 + reloadDropY + combatBreathY - sprintAcross * 0.03,
+          -0.32 - (pz - 0.20) + kickBackZ
         );
         _eWeapon.set(
-          -0.02 + aimPitch * 0.86 + kickPitch - sprintAcross * 0.22,
-          (isAiming ? 0.04 : 0.12) + sprintAcross * 0.30,
-          0.02 + reloadTiltRoll,
+          -0.02 + aimPitch * 0.86 + kickPitch - sprintAcross * 0.14,
+          (isAiming ? 0.04 : 0.14) + sprintAcross * 0.18,
+          0.0 + reloadTiltRoll,
           'YXZ'
         );
       } else {
         _vRightGripW.set(
-          0.13 + (px - 0.07) + adsCenter + combatSwayX - sprintAcross * 0.065,
-          1.32 + (py - 0.03) + adsRaise + aimPitch * 0.08 + reloadDropY + combatBreathY - sprintAcross * 0.06,
-          -0.20 - (pz - 0.14) + kickBackZ - sprintAcross * 0.035
+          0.20 + (px - 0.16) + adsCenter * 0.5 + combatSwayX - sprintAcross * 0.020,
+          1.28 + (py - 0.06) + adsRaise + aimPitch * 0.08 + reloadDropY + combatBreathY - sprintAcross * 0.03,
+          -0.34 - (pz - 0.28) + kickBackZ - sprintAcross * 0.015
         );
         _eWeapon.set(
-          (isAiming ? -0.02 : -0.10) + aimPitch * (isAiming ? 0.88 : 0.84) + kickPitch - sprintAcross * 0.14,
-          (isAiming ? 0.06 : 0.22) + sprintAcross * 0.66,
-          0.02 + reloadTiltRoll + (isSliding ? -0.14 : 0) + sprintAcross * 0.06,
+          (isAiming ? -0.02 : -0.06) + aimPitch * (isAiming ? 0.88 : 0.84) + kickPitch - sprintAcross * 0.08,
+          (isAiming ? 0.05 : 0.20) + sprintAcross * 0.24,
+          0.0 + reloadTiltRoll + (isSliding ? -0.14 : 0) + sprintAcross * 0.04,
           'YXZ'
         );
       }
@@ -1980,7 +1833,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
             bones.rightForeArm,
             bones.rightHand,
             _vWristTarget,
-            _vPole.set(0.58, -0.76, 0.34),
+            isLobby ? _vPole.set(0.74, -0.36, 0.42) : _vPole.set(0.58, -0.76, 0.34),
             root,
             rightLen1,
             rightLen2
@@ -1995,8 +1848,12 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           _qHandTargetW,
           rightForeRefLocal,
           rightHandRefLocal,
-          0.55
+          isLobby ? 0.68 : 0.55
         );
+        if (isLobby) {
+          normalizeLimbAndHandFibers(clonedScene, 'lobby');
+          _alignWeaponInSocket(true);
+        }
 
         _applyFingerCurl(bones.rightFingers, rightCurlAxes, isKnifeOrNade ? {
           thumb: 0.92,
@@ -2016,6 +1873,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
         weaponSocket.position.copy(_vRightGripW);
         weaponSocket.rotation.copy(_eWeapon);
       }
+    } else if (isLobby) {
+      normalizeLimbAndHandFibers(clonedScene, 'lobby');
+      _alignWeaponInSocket(true);
     }
 
     // Update rightHand + weaponSocket + currentWeaponMesh world matrices BEFORE placing left hand onto forend
@@ -2194,8 +2054,16 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           _applyRootAxisDelta(bones.leftHand, root, _axisY, isLobby ? -0.28 : -0.18);
           _applyRootAxisDelta(bones.leftHand, root, _axisZ, 0.48);
         }
+        if (isLobby) {
+          normalizeLimbAndHandFibers(clonedScene, 'lobby');
+        }
         _applyFingerCurl(bones.leftFingers, leftCurlAxes, isPistol ? 0.88 : 0.78);
       }
+    }
+
+    if (isLobby) {
+      normalizeLimbAndHandFibers(clonedScene, 'lobby');
+      _alignWeaponInSocket(true);
     }
 
     // 7. Grounded leg stride, slide, crouch, jump & sprint articulation (boots stay planted at y = 0)
@@ -2421,7 +2289,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
   return {
     root,
     group: root,
-    skinKey: 'goku',
+    skinKey: 'cyberpunk_operator_v1',
     isGlbCharacter: true,
     isArticulatedGoku: true,
     isCyberpunkGlb: true,
@@ -2439,6 +2307,17 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     pivots: bones,
     weaponSocket,
     weaponMount: weaponSocket,
+    weaponAttachment: {
+      update(_dt) {
+        if (!clonedScene) return;
+        if (!firstPersonEnabled && lastWasLobby) {
+          normalizeLimbAndHandFibers(clonedScene, 'lobby');
+          _alignWeaponInSocket(true);
+        } else {
+          _alignWeaponInSocket(false);
+        }
+      },
+    },
     getWeaponMesh: () => currentWeaponMesh,
     getAllMeshes: () => allMeshes,
     equipWeapon,
@@ -2449,6 +2328,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     triggerShoot,
     triggerHit,
     resetPose,
+    update: (dt, state) => updateAnimation(dt, state),
     updateAnimation,
     setFirstPersonMode,
     setFirstPersonHidden: (hide) => setFirstPersonMode(!!hide),
@@ -2512,47 +2392,6 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
   const fpAgentSkin = skinOpts?.agentSkin || null;
   const fpGloveSkin = skinOpts?.gloveSkin || null;
 
-  // Fallback imediato articulado em 1ª pessoa (visível nos primeiros quadros antes do GLB chegar)
-  let fpFallbackArmGroup = null;
-  let fpFbUpper = null;
-  let fpFbFore = null;
-  let fpFbHand = null;
-  if (!isGokuGlbReady()) {
-    fpFallbackArmGroup = new THREE.Group();
-    fpFallbackArmGroup.name = isRight ? 'FPFallbackRightArm' : 'FPFallbackLeftArm';
-    const sleeveHex = fpAgentSkin?.palette?.suit ?? 0x263142;
-    const gloveHex = fpGloveSkin?.primary ?? fpAgentSkin?.palette?.gloves ?? 0x151a22;
-    const fbSleeveMat = new THREE.MeshStandardMaterial({ color: sleeveHex, roughness: 0.6, metalness: 0.2 });
-    const fbGloveMat = new THREE.MeshStandardMaterial({
-      color: gloveHex,
-      emissive: fpGloveSkin?.hasRgbEffect ? (fpGloveSkin.accent ?? 0x38bdf8) : 0x000000,
-      emissiveIntensity: fpGloveSkin?.hasRgbEffect ? 0.26 : 0,
-      roughness: 0.48,
-      metalness: 0.25,
-    });
-    fpFbUpper = new THREE.Group();
-    fpFbUpper.position.copy(shoulderOrigin);
-    const upperM = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.22, 6, 10), fbSleeveMat);
-    upperM.position.set(0, -0.13, 0);
-    fpFbUpper.add(upperM);
-
-    fpFbFore = new THREE.Group();
-    fpFbFore.position.set(0, -0.28, 0);
-    fpFbUpper.add(fpFbFore);
-    const foreM = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.22, 6, 10), fbSleeveMat);
-    foreM.position.set(0, -0.12, 0);
-    fpFbFore.add(foreM);
-
-    fpFbHand = new THREE.Group();
-    fpFbHand.position.set(0, -0.25, 0);
-    const palmM = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.072, 0.038), fbGloveMat);
-    palmM.position.set(0, -0.02, -0.02);
-    fpFbHand.add(palmM);
-    fpFbFore.add(fpFbHand);
-    fpFallbackArmGroup.add(fpFbUpper);
-    armRoot.add(fpFallbackArmGroup);
-  }
-
   let attachedWeaponRoot = null;
   let attachedFlashGroup = null;
   let attachedHandMode = handMode || 'rifle';
@@ -2606,24 +2445,13 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
 
   const _applyWristAndIK = () => {
     if (!cloned || !upperArm || !foreArm || !handBone) {
-      if (fpFallbackArmGroup && fpFbUpper && fpFbFore && fpFbHand) {
-        armRoot.updateMatrixWorld(true);
-        const target = _vWristTarget.set(
-          THREE.MathUtils.clamp(lastTarget.x, -0.46, 0.46),
-          THREE.MathUtils.clamp(lastTarget.y, -0.44, 0.26),
-          THREE.MathUtils.clamp(lastTarget.z, -0.72, 0.20)
+      if (isRight && weaponSocket) {
+        weaponSocket.position.set(
+          lastTarget.x - attachedRightGrip.x,
+          lastTarget.y - attachedRightGrip.y,
+          lastTarget.z - attachedRightGrip.z
         );
-        armRoot.localToWorld(target);
-        const pole = isRight ? _vPole.set(0.66, -0.78, 0.22) : _vPole.set(-0.66, -0.78, 0.20);
-        _solveTwoBoneArmIK(fpFbUpper, fpFbFore, fpFbHand, target, pole, armRoot, 0.28, 0.25);
-        if (isRight && weaponSocket) {
-          weaponSocket.position.set(
-            lastTarget.x - attachedRightGrip.x,
-            lastTarget.y - attachedRightGrip.y,
-            lastTarget.z - attachedRightGrip.z
-          );
-          weaponSocket.rotation.set(lastOrient?.pitch || 0, lastOrient?.yaw || 0, lastOrient?.roll || 0);
-        }
+        weaponSocket.rotation.set(lastOrient?.pitch || 0, lastOrient?.yaw || 0, lastOrient?.roll || 0);
       }
       return;
     }
@@ -2736,24 +2564,12 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
   const _mountArm = (gltfData) => {
     if (disposed || cloned || !gltfData?.scene) return;
     try {
-      if (fpFallbackArmGroup) {
-        if (fpFallbackArmGroup.parent) fpFallbackArmGroup.parent.remove(fpFallbackArmGroup);
-        fpFallbackArmGroup.traverse((o) => {
-          if (o.isMesh) {
-            o.geometry?.dispose?.();
-            o.material?.dispose?.();
-          }
-        });
-        fpFallbackArmGroup = null;
-        fpFbUpper = null;
-        fpFbFore = null;
-        fpFbHand = null;
-      }
       cloned = SkeletonUtils.clone(gltfData.scene);
       cloned.position.set(0, 0, 0);
       cloned.rotation.set(0, 0, 0);
       cloned.scale.setScalar(1);
       resetManualBoneOffsets(cloned);
+      stabilizeLeftArmRig(cloned);
 
       const b = _discoverSkeletonNodes(cloned);
       const allB = _collectAllBones(cloned);
@@ -2786,8 +2602,8 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
       const rawFullH = fullBodyBox.getSize(new THREE.Vector3()).y;
 
       const armRegex = isRight
-        ? /^(r|right)[._\s-]*(arm|forearm|elbow|hand|wrist|thumb|index|middle|ring|pinky)/i
-        : /^(l|left)[._\s-]*(arm|forearm|elbow|hand|wrist|thumb|index|middle|ring|pinky)/i;
+        ? /^(r|right)[._\s-]*(clavicle|upperarm|uparm|lowerarm|lowarm|arm|forearm|elbow|hand|wrist|thumb|index|middle|ring|pinky)/i
+        : /^(l|left)[._\s-]*(clavicle|upperarm|uparm|lowerarm|lowarm|arm|forearm|elbow|hand|wrist|thumb|index|middle|ring|pinky)/i;
 
       cloned.traverse((obj) => {
         obj.frustumCulled = false;
@@ -2975,6 +2791,32 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
     preloadGokuGlb();
   }
 
+  const stabilize = () => {
+    if (cloned) {
+      resetManualBoneOffsets(cloned);
+      stabilizeLeftArmRig(cloned);
+      cloned.visible = true;
+      cloned.traverse((o) => {
+        if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false;
+      });
+    }
+    if (isRight) {
+      _syncSocketSlotTransform();
+      if (attachedWeaponRoot) {
+        attachedWeaponRoot.visible = true;
+        attachedWeaponRoot.position.set(0, 0, 0);
+        attachedWeaponRoot.rotation.set(0, 0, 0);
+        attachedWeaponRoot.scale.set(1, 1, 1);
+        attachedWeaponRoot.traverse((o) => {
+          if (o.isMesh || o.isSkinnedMesh) {
+            o.visible = true;
+            o.frustumCulled = false;
+          }
+        });
+      }
+    }
+  };
+
   return {
     armRoot,
     handGroup: handMount,
@@ -2986,6 +2828,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
     setGripPose,
     setFingerPose,
     updateFingers,
+    stabilize,
     shoulderOrigin,
     dispose: () => {
       disposed = true;
@@ -2999,6 +2842,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
 }
 
 export function createCyberpunkFirstPersonArmPair(handMode = 'rifle', skinOpts = {}) {
+  purgeLegacyCharactersAndBots(null);
   return {
     rightArm: _createSingleCyberpunkFirstPersonArm(true, handMode, skinOpts),
     leftArm: _createSingleCyberpunkFirstPersonArm(false, handMode, skinOpts),
