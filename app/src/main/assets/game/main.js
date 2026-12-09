@@ -14,8 +14,11 @@ import {
   TacticalBallisticsController,
 } from './tacticalWeaponsAndBallistics.js';
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
-import { preloadGokuGlb, isGokuGlbReady } from './gokuCharacter3D.js';
-import { disposeObject3D, updateAnimatedSkinMaterials } from './skinMaterial.js';
+import { buildGokuCharacterRig, preloadGokuGlb, isGokuGlbReady } from './gokuCharacter3D.js';
+import { disposeObject3D, updateAnimatedSkinMaterials, getClothCreaseBumpTexture } from './skinMaterial.js';
+if (typeof globalThis !== 'undefined' && typeof globalThis.getClothCreaseBumpTexture !== 'function') {
+  globalThis.getClothCreaseBumpTexture = getClothCreaseBumpTexture;
+}
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
 import { buildMap, MAPS_META, preloadFirstMapGlb, preloadProvinceMapGlb, preloadRustMapGlb, preloadZone9MapGlb, resolveCSMapId } from './map.js';
 import { TacticalAudio } from './audio.js';
@@ -194,6 +197,7 @@ class StandoffEngine {
     this.fpsCurrent = 60;
 
     this.player = null;
+    this.playerGokuRig = null;
     this.weaponRig = null;
     this.c4Rig = null;
     this.defuserRig = null;
@@ -308,8 +312,8 @@ class StandoffEngine {
     this.hud.setInMatchVisible(false);
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
-    preloadFirstMapGlb();
     preloadGokuGlb();
+    preloadFirstMapGlb();
     const initialMapKey = resolveCSMapId(this.save?.matchPrefs?.mapId);
     if (initialMapKey === 'inferno_town') {
       preloadProvinceMapGlb();
@@ -456,6 +460,7 @@ class StandoffEngine {
   }
 
   _rebuildLobbyStageActor() {
+    try { this.lobbyOperator?.dispose?.(); } catch {}
     this.lobbyOperator = null;
     this.lobbyWeaponFx = null;
     this.weaponShowcase = null;
@@ -820,11 +825,15 @@ class StandoffEngine {
     const ts = Math.max(5, Math.min(15, Math.round(Number(prefs.teamSize) || 5)));
     const modeLabel = `${modeNames[prefs.gameMode] || 'PARTIDA'} • ${ts}v${ts}`;
 
-    if (this.lobbyInspectTarget) {
-      this.lobbyInspectTarget = null;
-      this._rebuildLobbyStageActor();
-    } else if (!this.lobbyOperator) {
-      this._rebuildLobbyStageActor();
+    try {
+      if (this.lobbyInspectTarget) {
+        this.lobbyInspectTarget = null;
+        this._rebuildLobbyStageActor();
+      } else if (!this.lobbyOperator) {
+        this._rebuildLobbyStageActor();
+      }
+    } catch (e) {
+      console.warn('Lobby stage prep warning:', e);
     }
 
     const preset = pickNextLoadingPreset();
@@ -865,7 +874,15 @@ class StandoffEngine {
 
     const runAsyncLoad = async () => {
       try {
-        await new Promise((r) => setTimeout(r, 80));
+        if (!isGokuGlbReady()) {
+          this.csLoadingOverlay.setProgress(0.24, 'Carregando modelo 3D do operador Cyberpunk...');
+          try {
+            await Promise.race([
+              preloadGokuGlb(),
+              new Promise((resolve) => setTimeout(() => resolve(false), 6000)),
+            ]);
+          } catch {}
+        }
         if (resolveCSMapId(chosenMapId) === 'dust_mirage') {
           this.csLoadingOverlay.setProgress(0.32, 'Carregando cenário Sandstone 3D e colisões...');
           await preloadFirstMapGlb();
@@ -879,23 +896,17 @@ class StandoffEngine {
           this.csLoadingOverlay.setProgress(0.32, `Carregando cenário ${mapMeta.name} 3D e colisões...`);
           await preloadZone9MapGlb();
         }
-        if (!isGokuGlbReady()) {
-          await Promise.race([
-            preloadGokuGlb(),
-            new Promise((r) => setTimeout(r, 2500)),
-          ]);
-        }
         this.csLoadingOverlay.setProgress(0.66, 'Construindo mapa 3D tático e pontos de cobertura...');
         await new Promise((r) => setTimeout(r, 60));
 
         this._enterMatch(prefs);
         this.csLoadingOverlay.setProgress(0.92, 'Posicionando esquadrões e ativando barreira de 10s...');
         setTimeout(() => {
-          this.csLoadingOverlay.setProgress(1.0, 'Pronto para o combate!');
+          try { this.csLoadingOverlay.setProgress(1.0, 'Pronto para o combate!'); } catch {}
           setTimeout(() => {
             this._startingMatch = false;
-            this.csLoadingOverlay.hide();
-            restoreLobbyStageCam();
+            try { this.csLoadingOverlay.hide(); } catch {}
+            try { restoreLobbyStageCam(); } catch {}
           }, 180);
         }, 100);
       } catch (err) {
@@ -937,6 +948,7 @@ class StandoffEngine {
     }
     this.combat.clearRoundEntities();
     this.botManager.clearBots();
+    this._clearPlayerBodyRig();
 
     this.map = buildMap(this.scene, prefs.mapId, prefs.gameMode);
     this._syncedGlbVersion = Math.max(
@@ -1049,6 +1061,7 @@ class StandoffEngine {
       this.ballistics?.clearTracers?.();
       this.botManager.clearBots();
       this._clearViewmodels();
+      this._clearPlayerBodyRig();
       if (this.map) {
         this.map.dispose();
         this.map = null;
@@ -1263,6 +1276,40 @@ class StandoffEngine {
     };
   }
 
+  _clearPlayerBodyRig() {
+    if (this.playerGokuRig) {
+      try { this.playerGokuRig.dispose?.(); } catch {}
+      this.scene.remove(this.playerGokuRig.root);
+      disposeObject3D(this.playerGokuRig.root);
+      this.playerGokuRig = null;
+    }
+  }
+
+  _syncPlayerBodyRig() {
+    this._clearPlayerBodyRig();
+    if (!this.player) return;
+    const cosmeticTeam = this._getCosmeticTeam();
+    const agent = getEquippedAgent(this.save, cosmeticTeam);
+    if (agent?.id !== 'tr_goku' && agent?.archetype !== 'goku') return;
+    const wId = this.player.activeSlot === 4 ? 'nade' : (this.player.slots[this.player.activeSlot] || 'karambit');
+    const sk = getEquippedSkinForWeapon(this.save, wId, cosmeticTeam);
+    this.playerGokuRig = buildGokuCharacterRig({
+      options: {
+        team: this.player.team,
+        agentSkin: agent,
+        weaponId: wId,
+        weaponSkinId: sk.skinId,
+        isStatTrack: sk.statTrack,
+        statCount: sk.statKills,
+      },
+      createWeaponWorldMesh,
+    });
+    this.playerGokuRig.root.position.copy(this.player.pos);
+    this.playerGokuRig.root.rotation.y = this.player.yaw;
+    this.playerGokuRig.setFirstPersonMode?.(!!this.player.alive);
+    this.scene.add(this.playerGokuRig.root);
+  }
+
   _clearViewmodels() {
     this._reloadAudioPlaying = false;
     this.ballistics?.equipWeapon(null);
@@ -1297,6 +1344,8 @@ class StandoffEngine {
     const skinId = override ? override.skinId : sk.skinId;
     const isSt = override ? override.statTrack : sk.statTrack;
     const stCount = override ? override.statKills : sk.statKills;
+
+    this.playerGokuRig?.equipWeapon?.(wId, skinId, isSt, stCount);
 
     const gloveSkin = getEquippedGlove(this.save, cosmeticTeam);
     this.weaponRig = createWeaponViewModel(wId, skinId, isSt, stCount, agent?.palette, gloveSkin, agent);
@@ -1458,6 +1507,12 @@ class StandoffEngine {
     this.buyMenuOpen = false;
     this.hud.el.buyMenu?.classList.add('hidden');
     this.hud.setBuyButtonVisible(this._isBuyAllowed());
+    if (!this.playerGokuRig) {
+      this._syncPlayerBodyRig();
+    } else {
+      this.playerGokuRig.resetPose?.();
+      this.playerGokuRig.setFirstPersonMode?.(true);
+    }
     this._rebuildWeaponRig();
   }
 
@@ -1748,6 +1803,7 @@ class StandoffEngine {
         this.weaponRig.knifeRig.mesh.rotation.set(0, 0, 0);
       }
       this.audio.playKnife(false);
+      this.playerGokuRig?.triggerShoot?.();
       this.combat.knifeSlash({
         origin: this.camera.position,
         forward: this.player.lookDir,
@@ -1834,6 +1890,7 @@ class StandoffEngine {
       this.weaponAnim.inspect = 0;
 
       this.audio.playShot(wId, 1.0, true);
+      this.playerGokuRig?.triggerShoot?.();
 
       const rightDir = new THREE.Vector3().crossVectors(this.player.lookDir, new THREE.Vector3(0, 1, 0)).normalize();
       const upDir = new THREE.Vector3().crossVectors(rightDir, this.player.lookDir).normalize();
@@ -1880,6 +1937,7 @@ class StandoffEngine {
     this.weaponAnim.inspect = 0;
 
     this.audio.playShot(wId, 1.0, true);
+    this.playerGokuRig?.triggerShoot?.();
 
     // Physical Caliber-Matched Shell Ejection from weapon ejection port
     const rightDir = new THREE.Vector3().crossVectors(this.player.lookDir, new THREE.Vector3(0, 1, 0)).normalize();
@@ -2088,13 +2146,15 @@ class StandoffEngine {
   _restoreAllBotHeads() {
     if (!this.botManager?.bots) return;
     for (const b of this.botManager.bots) {
-      if (b.setFirstPersonHidden) {
-        b.setFirstPersonHidden(false);
-      } else if (b.headMesh?.parent) {
-        b.headMesh.parent.visible = true;
-      } else if (b.headMesh) {
-        b.headMesh.visible = true;
-      }
+      try {
+        if (b.setFirstPersonHidden) {
+          b.setFirstPersonHidden(false);
+        } else if (b.headMesh?.parent) {
+          b.headMesh.parent.visible = true;
+        } else if (b.headMesh) {
+          b.headMesh.visible = true;
+        }
+      } catch {}
     }
   }
 
@@ -2259,6 +2319,7 @@ class StandoffEngine {
     this.player.hp -= dmg;
     this.player.damageAlpha = Math.min(0.72, this.player.damageAlpha + 0.44);
     this.player.shakeIntensity = Math.min(0.08, this.player.shakeIntensity + 0.03);
+    this.playerGokuRig?.triggerHit?.();
     this.hud.triggerDamagePulse();
 
     if (this.player.hp <= 0) {
@@ -2352,6 +2413,8 @@ class StandoffEngine {
     this._buyUnlockedByElimination = true;
     this._eliminatedInMatch = false;
     this.hud.setBuyButtonVisible(this._isBuyAllowed());
+    this.playerGokuRig?.resetPose?.();
+    this.playerGokuRig?.setFirstPersonMode?.(true);
     this._rebuildWeaponRig();
   }
 
@@ -2539,14 +2602,17 @@ class StandoffEngine {
     this.canvas.addEventListener('pointerdown', (e) => {
       this.audio.unlock();
       if (this.mode === 'LOBBY') {
-        this._lobbyDrag = { x: e.clientX, y: e.clientY };
+        this._lobbyDrag = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+        try { this.canvas.setPointerCapture?.(e.pointerId); } catch {}
       }
     });
     window.addEventListener('pointermove', (e) => {
       if (this.mode === 'LOBBY' && this._lobbyDrag) {
+        if (this._lobbyDrag.pointerId !== undefined && e.pointerId !== this._lobbyDrag.pointerId) return;
         const dx = e.clientX - this._lobbyDrag.x;
         const dy = e.clientY - this._lobbyDrag.y;
-        this._lobbyDrag = { x: e.clientX, y: e.clientY };
+        this._lobbyDrag.x = e.clientX;
+        this._lobbyDrag.y = e.clientY;
         this.lobbyRotY += dx * 0.011;
         if (this.weaponShowcase) {
           this.weaponShowcase.addDragRotation(dx);
@@ -2556,7 +2622,18 @@ class StandoffEngine {
         }
       }
     });
-    window.addEventListener('pointerup', () => { this._lobbyDrag = null; });
+    const endLobbyDrag = (e) => {
+      if (!this._lobbyDrag) return;
+      if (e && this._lobbyDrag.pointerId !== undefined && e.pointerId !== this._lobbyDrag.pointerId) return;
+      try {
+        if (e?.pointerId !== undefined && this.canvas.hasPointerCapture?.(e.pointerId)) {
+          this.canvas.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+      this._lobbyDrag = null;
+    };
+    window.addEventListener('pointerup', endLobbyDrag);
+    window.addEventListener('pointercancel', endLobbyDrag);
 
     this.canvas.addEventListener('click', () => {
       this.audio.unlock();
@@ -2672,15 +2749,19 @@ class StandoffEngine {
 
     if (this.mode === 'LOBBY' || this.loadingPreset) {
       if (this.lobbyOperator) {
-        if (this.loadingPreset) {
-          applyShoulderStancePose(
-            this.lobbyOperator,
-            this.lobbyOperator.getWeaponMesh?.(),
-            this.loadingPreset.stance || 'shoulder_guard',
-            this.elapsedTime
-          );
-        } else {
-          this.lobbyOperator.poseLobbyIdle?.(this.elapsedTime);
+        try {
+          if (this.loadingPreset) {
+            applyShoulderStancePose(
+              this.lobbyOperator,
+              this.lobbyOperator.getWeaponMesh?.(),
+              this.loadingPreset.stance || 'shoulder_guard',
+              this.elapsedTime
+            );
+          } else {
+            this.lobbyOperator.poseLobbyIdle?.(this.elapsedTime);
+          }
+        } catch (err) {
+          console.warn('Lobby operator pose warning:', err);
         }
       }
       if (this.lobbyWeaponFx) {
@@ -2860,6 +2941,19 @@ class StandoffEngine {
     }
 
     this._updatePlayerPhysics(dt);
+    if (this.playerGokuRig && this.player) {
+      this.playerGokuRig.root.position.copy(this.player.pos);
+      this.playerGokuRig.root.rotation.y = this.player.yaw;
+      this.playerGokuRig.setFirstPersonMode?.(!!this.player.alive);
+      this.playerGokuRig.updateAnimation?.(dt, {
+        speed: this.player.lastMoveSpeed || 0,
+        isGrounded: !!this.player.grounded,
+        isCrouching: !!this.player.crouching,
+        isReloading: (this.player.reloadTimer || 0) > 0,
+        isDead: !this.player.alive,
+        aimPitch: this.player.pitch || 0,
+      });
+    }
     this._updateWeaponAnimations(dt);
 
     if ((this.mouseDown || tIn.firing) && this.player.activeSlot === 1) {
@@ -3034,9 +3128,11 @@ class StandoffEngine {
           this.spectateBotId = specBot.id;
           for (const b of this.botManager.bots) {
             const hide = b === specBot;
-            if (b.setFirstPersonHidden) b.setFirstPersonHidden(hide);
-            else if (b.headMesh?.parent) b.headMesh.parent.visible = !hide;
-            else if (b.headMesh) b.headMesh.visible = !hide;
+            try {
+              if (b.setFirstPersonHidden) b.setFirstPersonHidden(hide);
+              else if (b.headMesh?.parent) b.headMesh.parent.visible = !hide;
+              else if (b.headMesh) b.headMesh.visible = !hide;
+            } catch {}
             if (hide && b.teamArrow) b.teamArrow.visible = false;
           }
           const bYaw = specBot.group.rotation.y;
@@ -4187,7 +4283,16 @@ class StandoffEngine {
           THREE.MathUtils.lerp(b0.z, b1.z, alpha)
         );
         b.group.rotation.y = THREE.MathUtils.lerp(b0.yaw, b1.yaw, alpha);
-        b.group.rotation.x = b0.alive ? 0 : Math.PI * 0.45;
+        if (b.isGlbCharacter || b.isArticulatedGoku) {
+          b.group.rotation.x = 0;
+          if (!b0.alive) {
+            b.poseDeath?.(dt * 0.55);
+          } else {
+            b.poseCombat?.({ walkPhase: 0, speed: 0, crouching: false, aiming: true, recoil: 0, dt: dt * 0.55 });
+          }
+        } else {
+          b.group.rotation.x = b0.alive ? 0 : Math.PI * 0.45;
+        }
       }
     }
   }

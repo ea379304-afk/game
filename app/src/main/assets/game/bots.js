@@ -96,6 +96,20 @@ export class BotManager {
     this._mergedCoverCache = null;
     this._mergedCoverMapRef = null;
     this._aliveSepPool = [];
+    this._poseArgs = {
+      walkPhase: 0,
+      speed: 0,
+      crouching: false,
+      aiming: false,
+      recoil: 0,
+      reloading: false,
+      reloadProgress: 0,
+      grounded: true,
+      vy: 0,
+      aimPitch: 0,
+      hitReact: 0,
+      dt: 0.016,
+    };
     this.teamIntel = {
       T: { threatPos: null, threatTime: -30, clearedZones: new Map() },
       CT: { threatPos: null, threatTime: -30, clearedZones: new Map() },
@@ -106,6 +120,58 @@ export class BotManager {
     this.map = map;
     this._mergedCoverCache = null;
     this._mergedCoverMapRef = null;
+  }
+
+  _applyBotPose(bot, walkPhase, crouching, aiming, recoil, dt, lookTargetPos = null) {
+    if (!bot?.poseCombat) return;
+    const safeDt = Math.max(0.001, dt || 0.016);
+    const getY = this.map?.getGroundHeightAt || this.map?.getGroundHeight;
+    const prevX = Number.isFinite(bot._prevFrameX) ? bot._prevFrameX : bot.pos.x;
+    const prevZ = Number.isFinite(bot._prevFrameZ) ? bot._prevFrameZ : bot.pos.z;
+    const prevY = Number.isFinite(bot.prevPosY) ? bot.prevPosY : bot.pos.y;
+    const instSpeed = Math.hypot(bot.pos.x - prevX, bot.pos.z - prevZ) / safeDt;
+    bot._currentSpeed = bot._currentSpeed !== undefined
+      ? bot._currentSpeed + (instSpeed - bot._currentSpeed) * Math.min(1, safeDt * 14)
+      : instSpeed;
+    const vy = (bot.pos.y - prevY) / safeDt;
+    const gy = getY ? getY(bot.pos.x, bot.pos.z, bot.pos.y) : bot.pos.y;
+    const grounded = !Number.isFinite(gy) || (bot.pos.y - gy) <= 0.14;
+    bot.vy = vy;
+    bot.grounded = grounded;
+
+    const wMeta = WEAPONS[bot.weaponId] || WEAPONS.akr;
+    const totalReload = Math.max(1.35, wMeta.reloadTime || 2.1);
+    const reloading = bot.reloadTimer > 0;
+    const reloadProgress = reloading ? THREE.MathUtils.clamp(1.0 - (bot.reloadTimer / totalReload), 0, 1) : 0;
+
+    let aimPitch = 0;
+    const pitchTarget = lookTargetPos || (bot.threatPos && ((performance.now() * 0.001) - (bot.lastThreatTime || -10) < 2.2) ? bot.threatPos : null);
+    if (pitchTarget) {
+      const hDist = Math.max(0.5, Math.hypot(pitchTarget.x - bot.pos.x, pitchTarget.z - bot.pos.z));
+      const targetY = Number.isFinite(pitchTarget.chestY)
+        ? pitchTarget.chestY
+        : (Number.isFinite(pitchTarget.y) ? pitchTarget.y : (bot.pos.y + 1.44));
+      aimPitch = THREE.MathUtils.clamp(Math.atan2(targetY - (bot.pos.y + 1.44), hDist), -0.65, 0.65);
+    }
+
+    const args = this._poseArgs;
+    args.walkPhase = walkPhase;
+    args.speed = bot._currentSpeed;
+    args.crouching = !!crouching;
+    args.aiming = !!aiming;
+    args.recoil = recoil || 0;
+    args.reloading = reloading;
+    args.reloadProgress = reloadProgress;
+    args.grounded = grounded;
+    args.vy = vy;
+    args.aimPitch = aimPitch;
+    args.hitReact = bot.hitPulse || 0;
+    args.dt = safeDt;
+    try {
+      bot.poseCombat(args);
+    } catch (err) {
+      console.warn('Bot poseCombat warning:', err);
+    }
   }
 
   _isPointNavigable(x, refY, z, radius = 0.36, maxDeltaY = 1.35) {
@@ -145,6 +211,7 @@ export class BotManager {
   clearBots() {
     this.map?.navMesh?.resetTraffic?.();
     for (const b of this.bots) {
+      try { b.dispose?.(); } catch {}
       this.scene.remove(b.group);
       disposeObject3D(b.group);
     }
@@ -314,18 +381,64 @@ export class BotManager {
   }
 
   _createBotEntity({ id, name, team, slotIndex = 0, spawnX, spawnY, spawnZ, weaponId, weaponSkinId, agentSkin, gloveSkin, difficulty, kills, deaths, money, ladderIdx, hasC4, gameMode }) {
-    const op = buildSkinCharacter(
-      agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
-      gloveSkin?.id || 'glove_tactical_black',
-      {
-        team,
-        agentSkin,
-        gloveSkin,
-        weaponId,
-        weaponSkinId,
-        isStatTrack: false,
+    const isGokuAgent = agentSkin?.id === 'tr_goku' || agentSkin?.archetype === 'goku';
+    let pendingBotRef = null;
+    const registerGlbMeshes = (meshes) => {
+      if (!pendingBotRef || !Array.isArray(meshes)) return;
+      for (let mIdx = 0; mIdx < meshes.length; mIdx++) {
+        const m = meshes[mIdx];
+        if (!m || (!m.isMesh && !m.isSkinnedMesh)) continue;
+        if (!m.userData) m.userData = {};
+        const nm = String(m.name || '').toLowerCase();
+        const zone = /(head|hair|helmet|visor|face|mask)/.test(nm) ? 'head' : 'auto';
+        m.userData.bot = pendingBotRef;
+        m.userData.zone = zone;
+        if (!pendingBotRef.hitMeshes.includes(m)) {
+          pendingBotRef.hitMeshes.push(m);
+        }
       }
-    );
+    };
+
+    let op;
+    if (isGokuAgent) {
+      op = buildSkinCharacter(
+        agentSkin?.id || 'tr_goku',
+        gloveSkin?.id || 'glove_tactical_black',
+        {
+          team,
+          agentSkin,
+          gloveSkin,
+          weaponId,
+          weaponSkinId,
+          isStatTrack: false,
+          onModelMounted: (_sceneObj, meshes) => registerGlbMeshes(meshes),
+        }
+      );
+    } else {
+      try {
+        op = buildSkinCharacter(
+          agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+          gloveSkin?.id || 'glove_tactical_black',
+          {
+            team,
+            agentSkin,
+            gloveSkin,
+            weaponId,
+            weaponSkinId,
+            isStatTrack: false,
+          }
+        );
+      } catch (err) {
+        console.warn('Bot buildSkinCharacter fallback to default operator:', err);
+        const fallbackId = team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider';
+        op = buildSkinCharacter(fallbackId, 'glove_tactical_black', {
+          team,
+          weaponId,
+          weaponSkinId,
+          isStatTrack: false,
+        });
+      }
+    }
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const preserveSpawnY = this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab';
@@ -342,7 +455,9 @@ export class BotManager {
 
     const spreadBand = ((slotIndex % 5) - 2) * 2.1 + (Math.random() - 0.5) * 1.1;
 
-    const hitMeshes = [op.headMesh, op.bodyMesh];
+    const hitMeshes = [];
+    if (op.headMesh?.isMesh) hitMeshes.push(op.headMesh);
+    if (op.bodyMesh?.isMesh) hitMeshes.push(op.bodyMesh);
     const bot = {
       id,
       name,
@@ -374,11 +489,19 @@ export class BotManager {
       leftLeg: op.leftLeg,
       rightLeg: op.rightLeg,
       hitMeshes,
+      isGlbCharacter: !!op.isGlbCharacter,
+      isArticulatedGoku: !!op.isArticulatedGoku,
       equipWeapon: op.equipWeapon,
       poseCombat: op.poseCombat,
       poseSkydiving: op.poseSkydiving,
       poseDeath: op.poseDeath,
+      triggerShoot: op.triggerShoot,
+      triggerHit: op.triggerHit,
+      resetPose: op.resetPose,
+      updateAnimation: op.updateAnimation,
+      setFirstPersonMode: op.setFirstPersonMode,
       setFirstPersonHidden: op.setFirstPersonHidden,
+      dispose: op.dispose,
       route,
       routeIdx: 0,
       assignedSite,
@@ -412,6 +535,13 @@ export class BotManager {
       burstCooldown: 0,
       recoilVis: 0,
       lastPos: new THREE.Vector3(spawnX, gy, spawnZ),
+      _prevFrameX: spawnX,
+      _prevFrameZ: spawnZ,
+      prevPosY: gy,
+      _currentSpeed: 0,
+      vy: 0,
+      grounded: true,
+      hitPulse: 0,
       stuckTimer: 0,
       unstuckFlipCooldown: 0,
       _stuckWindowTimer: 0,
@@ -446,8 +576,12 @@ export class BotManager {
       _losScanCooldown: (slotIndex % 3) * 0.04,
     };
 
-    op.bodyMesh.userData = { bot, zone: 'body' };
-    op.headMesh.userData = { bot, zone: 'head' };
+    pendingBotRef = bot;
+    if (op.bodyMesh) op.bodyMesh.userData = { bot, zone: 'body' };
+    if (op.headMesh) op.headMesh.userData = { bot, zone: 'head' };
+    if (typeof op.getAllMeshes === 'function') {
+      registerGlbMeshes(op.getAllMeshes());
+    }
 
     const attachLimbHitbox = (root, zone) => {
       if (!root) return;
@@ -1061,6 +1195,10 @@ export class BotManager {
       return true;
     }
 
+    const hitStr = Math.min(1.0, Math.max(0.4, (dmg || 25) / 42));
+    bot.hitPulse = Math.max(bot.hitPulse || 0, hitStr);
+    bot.triggerHit?.(hitStr);
+
     const tune = DIFFICULTY_TUNING[bot.difficulty] || DIFFICULTY_TUNING.normal;
     if (bot.aiState !== 'TAKE_COVER' && (bot.hp < 68 || bot.reloadTimer > 0) && Math.random() < tune.coverChance) {
       const sp = this._findBestCoverSpot(bot, bot.threatPos);
@@ -1080,7 +1218,11 @@ export class BotManager {
     const wMeta = WEAPONS[bot.weaponId] || WEAPONS.akr;
     bot.ammoClip = wMeta.clipSize || 0;
     bot.reloadTimer = 0;
-    bot.equipWeapon(bot.weaponId, bot.weaponSkinId || 1, false, 0);
+    try {
+      bot.equipWeapon?.(bot.weaponId, bot.weaponSkinId || 1, false, 0);
+    } catch (err) {
+      console.warn('Bot advanceArmsRace equipWeapon warning:', err);
+    }
   }
 
   _respawnBot(bot, gameMode) {
@@ -1102,15 +1244,27 @@ export class BotManager {
     const gy = sp.y ?? getY(sp.x, sp.z, (preserveSpawnY && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0);
     bot.group.rotation.x = 0;
     bot.deathTilt = 0;
+    bot.hitPulse = 0;
+    bot.vy = 0;
+    bot.grounded = true;
     bot.pos.set(sp.x, gy, sp.z);
+    bot._prevFrameX = sp.x;
+    bot._prevFrameZ = sp.z;
+    bot.prevPosY = gy;
+    bot._currentSpeed = 0;
     bot.hp = 100;
     bot.armor = 100;
     bot.alive = true;
+    try { bot.resetPose?.(); } catch {}
     bot.weaponId = this._pickBotWeapon(bot.team, 2, gameMode, bot.ladderIdx || 0);
     const wMeta = WEAPONS[bot.weaponId] || WEAPONS.akr;
     bot.ammoClip = wMeta.clipSize || 30;
     bot.reloadTimer = 0;
-    bot.equipWeapon(bot.weaponId, bot.weaponSkinId || 1, false, 0);
+    try {
+      bot.equipWeapon?.(bot.weaponId, bot.weaponSkinId || 1, false, 0);
+    } catch (err) {
+      console.warn('Bot respawn equipWeapon warning:', err);
+    }
 
     const tune = DIFFICULTY_TUNING[bot.difficulty] || DIFFICULTY_TUNING.normal;
     bot.grenadeType = this._pickGrenade(gameMode, tune);
@@ -1954,6 +2108,7 @@ export class BotManager {
       }
     }
     bot.recoilVis = 1.0;
+    bot.triggerShoot?.();
     const dir = _tmpV2.sub(eye).normalize();
     onBotFire(bot, eye, dir, weapon, tune.aimJitter);
   }
@@ -2045,7 +2200,7 @@ export class BotManager {
       if (distToBomb < 2.85 && (!target || urgentTime || targetDist > 7.5)) {
         bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
         bot.defuseProgress += dt;
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+        if (shouldPoseThisFrame) this._applyBotPose(bot, 0, true, false, 0, dt, c4Planted.pos);
         if (bot.defuseProgress >= 6.5) {
           onBotDefuseC4(bot);
         }
@@ -2079,7 +2234,7 @@ export class BotManager {
         const speed = weapon.moveSpeed * 0.94 * tune.speedMult;
         this._moveAlongNavMesh(bot, bot.coverSpot, speed, dt, playerState, null, bot.threatPos);
         bot.walkPhase += dt * 11;
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: false, recoil: bot.recoilVis });
+        if (shouldPoseThisFrame) this._applyBotPose(bot, bot.walkPhase, false, false, bot.recoilVis, dt, targetInfo || bot.threatPos);
         if (target && targetDist < 12 && bot.fireCooldown <= 0 && bot.reloadTimer <= 0 && bot.reactionTimer >= tune.reaction) {
           this._fireAtTarget(bot, _tmpEye, targetInfo, targetDist, weapon, tune, onBotFire);
         }
@@ -2094,6 +2249,7 @@ export class BotManager {
         bot.aiState = 'HOLD_COVER';
         bot.coverHoldTimer = Math.max(bot.coverHoldTimer, 0.42 + Math.random() * 0.42);
         bot.lastCoverObs = bot.coverSpot;
+        if (shouldPoseThisFrame) this._applyBotPose(bot, 0, true, false, bot.recoilVis, dt, bot.threatPos);
         return;
       }
     }
@@ -2104,7 +2260,7 @@ export class BotManager {
         bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
       }
       bot.coverHoldTimer -= dt;
-      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: true, recoil: 0 });
+      if (shouldPoseThisFrame) this._applyBotPose(bot, 0, true, true, bot.recoilVis, dt, bot.threatPos);
 
       if (target && targetDist < 9.5 && bot.reloadTimer <= 0) {
         bot.aiState = 'ADVANCE';
@@ -2153,7 +2309,7 @@ export class BotManager {
           bot.targetYaw = Math.atan2(-(bot.threatPos.x - bot.pos.x), -(bot.threatPos.z - bot.pos.z));
         }
       }
-      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: true, recoil: bot.recoilVis });
+      if (shouldPoseThisFrame) this._applyBotPose(bot, bot.walkPhase, false, true, bot.recoilVis, dt, targetInfo || bot.threatPos);
 
       if (target && targetInfo) {
         bot.reactionTimer += dt;
@@ -2221,7 +2377,7 @@ export class BotManager {
       }
 
       const crouching = (bot.hp < 44 && targetDist > 8) || (isSniper && bot.burstCooldown <= 0);
-      if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching, aiming: true, recoil: bot.recoilVis });
+      if (shouldPoseThisFrame) this._applyBotPose(bot, bot.walkPhase, crouching, true, bot.recoilVis, dt, targetInfo);
 
       bot.reactionTimer += dt;
       const shotgunOutOfRange = isShotgun && targetDist > 14.5;
@@ -2250,7 +2406,7 @@ export class BotManager {
           if (distToBomb < 2.85) {
             bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z));
             bot.defuseProgress += dt;
-            if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+            if (shouldPoseThisFrame) this._applyBotPose(bot, 0, true, false, 0, dt, c4Planted.pos);
             if (bot.defuseProgress >= 6.5) {
               onBotDefuseC4(bot);
             }
@@ -2307,7 +2463,7 @@ export class BotManager {
             return;
           } else {
             bot.targetYaw = Math.atan2(-(c4Planted.pos.x - bot.pos.x), -(c4Planted.pos.z - bot.pos.z)) + Math.sin(bot.scanPhase) * 0.45;
-            if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: false, aiming: true, recoil: 0 });
+            if (shouldPoseThisFrame) this._applyBotPose(bot, 0, false, true, bot.recoilVis, dt, c4Planted.pos);
             return;
           }
         }
@@ -2316,7 +2472,7 @@ export class BotManager {
         const distToSite = Math.hypot(bot.pos.x - site.x, bot.pos.z - site.z);
         if (distToSite < site.radius * 0.82) {
           bot.plantProgress += dt;
-          if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: 0, crouching: true, aiming: false, recoil: 0 });
+          if (shouldPoseThisFrame) this._applyBotPose(bot, 0, true, false, 0, dt);
           if (bot.plantProgress >= 3.2) {
             bot.hasC4 = false;
             onBotPlantC4(bot, site, bot.pos);
@@ -2407,19 +2563,37 @@ export class BotManager {
           bot.targetYaw += Math.sin(bot.scanPhase) * 0.16;
         }
         bot.walkPhase += dt * 10;
-        if (shouldPoseThisFrame) bot.poseCombat?.({ walkPhase: bot.walkPhase, crouching: false, aiming: !!lookTarget, recoil: 0 });
+        if (shouldPoseThisFrame) this._applyBotPose(bot, bot.walkPhase, false, !!lookTarget, bot.recoilVis, dt, lookTarget);
       } else if (bot.sweepTarget) {
         const intel = this.teamIntel[bot.team];
         if (intel && bot.sweepZoneKey) {
           intel.clearedZones.set(bot.sweepZoneKey, nowSec + 14.0);
         }
         bot.sweepTarget = null;
+        if (shouldPoseThisFrame) this._applyBotPose(bot, 0, false, false, bot.recoilVis, dt);
+      } else if (shouldPoseThisFrame) {
+        this._applyBotPose(bot, 0, false, false, bot.recoilVis, dt);
       }
+    } else if (shouldPoseThisFrame) {
+      this._applyBotPose(bot, 0, false, false, bot.recoilVis, dt);
     }
   }
 
   update(dt, { roundPhase, gameMode, playerState, onBotFire, onBotPlantC4, onBotDefuseC4 }) {
-    if (roundPhase === 'BUY' || roundPhase === 'ROUND_END' || roundPhase === 'MATCH_END') return;
+    if (roundPhase === 'BUY' || roundPhase === 'ROUND_END' || roundPhase === 'MATCH_END') {
+      if (roundPhase === 'BUY' || roundPhase === 'ROUND_END') {
+        for (let bi = 0; bi < this.bots.length; bi++) {
+          const bot = this.bots[bi];
+          if (!bot.alive) continue;
+          bot.hitPulse = Math.max(0, (bot.hitPulse || 0) - dt * 4.5);
+          this._applyBotPose(bot, 0, false, false, 0, dt);
+          bot._prevFrameX = bot.pos.x;
+          bot._prevFrameZ = bot.pos.z;
+          bot.prevPosY = bot.pos.y;
+        }
+      }
+      return;
+    }
 
     this._frameCounter++;
     this._coverScanBudget = 2; // Max 2 full cover obstacle scans per frame for steady Android framerate
@@ -2446,7 +2620,12 @@ export class BotManager {
     for (let bi = 0; bi < this.bots.length; bi++) {
       const bot = this.bots[bi];
       if (!bot.alive) {
-        const hasDeathAnim = bot.poseDeath?.();
+        let hasDeathAnim = false;
+        try {
+          hasDeathAnim = !!bot.poseDeath?.(dt);
+        } catch (err) {
+          console.warn('Bot poseDeath warning:', err);
+        }
         if (!hasDeathAnim && bot.deathTilt > 0 && bot.deathTilt < Math.PI / 2) {
           bot.deathTilt = Math.min(Math.PI / 2, bot.deathTilt + dt * 5.2);
           bot.group.rotation.x = -bot.deathTilt;
@@ -2461,10 +2640,16 @@ export class BotManager {
         continue;
       }
 
+      bot.hitPulse = Math.max(0, (bot.hitPulse || 0) - dt * 4.5);
+
       if (bot.flashTimer > 0) {
         bot.flashTimer -= dt;
         bot._wantsMoveThisTick = false;
+        this._applyBotPose(bot, 0, false, false, 0, dt);
         this._updateBotAntiStuck(bot, dt, nowSec, gameMode);
+        bot._prevFrameX = bot.pos.x;
+        bot._prevFrameZ = bot.pos.z;
+        bot.prevPosY = bot.pos.y;
         continue;
       }
 
@@ -2502,6 +2687,9 @@ export class BotManager {
         }
       }
       this._updateBotAntiStuck(bot, dt, nowSec, gameMode);
+      bot._prevFrameX = bot.pos.x;
+      bot._prevFrameZ = bot.pos.z;
+      bot.prevPosY = bot.pos.y;
     }
 
     // Reuse separation array instead of allocating 15 objects per frame

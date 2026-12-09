@@ -4,7 +4,7 @@ import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsA
 import { createGloveHand, mountSkinOnScene, roundedBlock } from './characterModel3D.js';
 import { disposeObject3D } from './skinMaterial.js';
 import { RARITY_CONFIG } from './skinsData.js';
-import { isGokuGlbReady, onGokuGlbReady } from './gokuCharacter3D.js';
+import { isGokuGlbReady, preloadGokuGlb, onGokuGlbReady } from './gokuCharacter3D.js';
 
 const PREVIEW_W = 240;
 const PREVIEW_H = 148;
@@ -75,11 +75,24 @@ function clearHolder() {
   }
 }
 
-function frameAndRender(camDir = new THREE.Vector3(0.65, 0.25, 1.0), targetBias = new THREE.Vector3(0, 0, 0), fillScale = 1.18) {
+function frameAndRender(camDir = new THREE.Vector3(0.65, 0.25, 1.0), targetBias = new THREE.Vector3(0, 0, 0), fillScale = 1.18, fallbackBox = null) {
   if (!_renderer || !_scene || !_camera || !_holder) return '';
   _holder.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(_holder);
-  if (box.isEmpty()) return '';
+  _holder.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton) {
+      obj.skeleton.update();
+    }
+  });
+  let box = new THREE.Box3().setFromObject(_holder);
+  if (box.isEmpty()) {
+    if (!fallbackBox) return '';
+    box = fallbackBox;
+  } else if (fallbackBox) {
+    const testSize = box.getSize(new THREE.Vector3());
+    if (!Number.isFinite(testSize.y) || testSize.y < 0.35 || testSize.y > 4.5) {
+      box = fallbackBox;
+    }
+  }
 
   const center = box.getCenter(new THREE.Vector3()).add(targetBias);
   const size = box.getSize(new THREE.Vector3());
@@ -270,20 +283,19 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
 
   const pal = agentSkin?.palette || { suit: '#334155', visor: '#38bdf8' };
   const fallback = () => buildFallbackGradientUrl(pal.suit, pal.visor, agentSkin?.name || 'Operador');
-  const isGoku = agentSkin?.archetype === 'goku' || agentSkin?.id === 'tr_goku';
+  const isCyberpunk = agentSkin?.archetype === 'goku' || agentSkin?.id === 'tr_goku';
 
-  if (isGoku && !isGokuGlbReady()) {
-    onGokuGlbReady((asset) => {
-      if (!asset) return;
-      _cache.delete(key);
-      const rendered = getAgentPreviewUrl(agentSkin, weaponId, gloveSkin);
-      if (rendered && typeof document !== 'undefined') {
-        document.querySelectorAll('img[data-preview-key]').forEach((el) => {
-          if (el.dataset.previewKey === key) {
-            el.src = rendered;
-          }
+  if (isCyberpunk && !isGokuGlbReady()) {
+    preloadGokuGlb();
+    onGokuGlbReady(() => {
+      try {
+        const imgs = document.querySelectorAll('img[data-preview-key^="agent:tr_goku"]');
+        imgs.forEach((imgEl) => {
+          if (!imgEl?.isConnected) return;
+          const url = getAgentPreviewUrl(agentSkin, weaponId, gloveSkin);
+          if (url && url.startsWith('data:image')) imgEl.src = url;
         });
-      }
+      } catch {}
     });
     return fallback();
   }
@@ -313,22 +325,23 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
     );
     op.poseLobbyIdle?.(0);
     const isDino = agentSkin?.archetype === 'dinossauro' || op?.skinKey === 'dino';
-    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isGoku ? 0.34 : 0.36);
+    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isCyberpunk ? 0.34 : 0.36);
 
     const camDir = isDino
       ? new THREE.Vector3(0.42, 0.18, 1.0)
-      : isGoku
+      : isCyberpunk
         ? new THREE.Vector3(0.20, 0.10, 1.0)
         : new THREE.Vector3(0.22, 0.14, 1.0);
     const targetBias = isDino
       ? new THREE.Vector3(0, 0.05, 0)
-      : isGoku
+      : isCyberpunk
         ? new THREE.Vector3(0, 0.0, 0)
         : new THREE.Vector3(0, 0.24, 0);
-    const fillScale = isDino ? 1.02 : isGoku ? 1.15 : 0.85;
+    const fillScale = isDino ? 1.02 : isCyberpunk ? 1.15 : 0.85;
 
     const url = frameAndRender(camDir, targetBias, fillScale) || fallback();
     clearHolder();
+    op.dispose?.();
     _cache.set(key, url);
     return url;
   } catch {

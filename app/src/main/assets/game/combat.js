@@ -692,7 +692,8 @@ export class CombatSystem {
             targetMeshes.push(b.hitMeshes[hIdx]);
           }
         } else {
-          targetMeshes.push(b.headMesh, b.bodyMesh);
+          if (b.headMesh?.isMesh) targetMeshes.push(b.headMesh);
+          if (b.bodyMesh?.isMesh) targetMeshes.push(b.bodyMesh);
         }
       }
     }
@@ -762,7 +763,13 @@ export class CombatSystem {
             if (b && b.team !== shooter.team) {
               closestDist = h.distance;
               hitBot = b;
-              hitZone = h.object.userData.zone || 'body';
+              const rawZone = h.object.userData.zone || 'body';
+              if (rawZone === 'auto') {
+                const relY = h.point.y - b.pos.y;
+                hitZone = relY >= 1.38 ? 'head' : (relY <= 0.72 ? 'limb' : 'body');
+              } else {
+                hitZone = rawZone;
+              }
               hitPoint.copy(h.point);
               break;
             }

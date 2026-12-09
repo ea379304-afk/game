@@ -2,549 +2,1031 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
-export const GOKU_GLB_URL =
-  'https://raw.githubusercontent.com/ea379304-afk/glbs/fe5e15cd810e2f88ac1d64068816629579b0436c/goku.glb';
+export const CYBERPUNK_GLB_URL =
+  'https://raw.githubusercontent.com/ea379304-afk/glbs/0b47231d573e91631386007a1b5ff74049bd0326/cyberpunk_character.glb';
 
-const TARGET_CHARACTER_HEIGHT = 1.78;
+const TARGET_CHARACTER_HEIGHT = 1.76;
 
-let _cachedAsset = null;
+let _gltfCache = null;
 let _loadPromise = null;
-const _readyListeners = new Set();
+let _loadError = null;
+let _loggedSummary = false;
 
-const _sharedHitMat = new THREE.MeshBasicMaterial({
-  visible: false,
-  depthWrite: false,
-});
-_sharedHitMat.userData = { sharedMat: true };
-
-const _headGeo = new THREE.SphereGeometry(0.148, 8, 6);
-const _bodyGeo = new THREE.BoxGeometry(0.46, 0.74, 0.30);
-const _armHitGeo = new THREE.BoxGeometry(0.16, 0.56, 0.16);
-const _legHitGeo = new THREE.BoxGeometry(0.19, 0.78, 0.21);
-
-function _tagSharedResources(root) {
-  root.traverse((obj) => {
-    if (!obj) return;
-    obj.frustumCulled = true;
-    if (!obj.isMesh && !obj.isSkinnedMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = false;
-    obj.userData = { ...(obj.userData || {}), sharedGeo: true };
-    if (obj.isSkinnedMesh) {
-      obj.computeBoundingBox?.();
-      obj.computeBoundingSphere?.();
-    }
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const m of mats) {
-      if (!m) continue;
-      m.userData = { ...(m.userData || {}), sharedMat: true };
-      const texKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap', 'alphaMap'];
-      for (const tk of texKeys) {
-        const tex = m[tk];
-        if (tex) {
-          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
-          tex.userData = { ...(tex.userData || {}), sharedTex: true };
-        }
-      }
-    }
-  });
-}
-
-function _computeSceneBox(sceneObj) {
-  sceneObj.updateMatrixWorld(true);
-  const box = new THREE.Box3();
-  const meshBox = new THREE.Box3();
-  sceneObj.traverse((obj) => {
-    if (!obj.isMesh && !obj.isSkinnedMesh) return;
-    if (obj.isSkinnedMesh && typeof obj.computeBoundingBox === 'function') {
-      obj.computeBoundingBox();
-    } else if (obj.geometry && !obj.geometry.boundingBox) {
-      obj.geometry.computeBoundingBox();
-    }
-    const localBox = obj.boundingBox || obj.geometry?.boundingBox;
-    if (localBox && !localBox.isEmpty()) {
-      meshBox.copy(localBox).applyMatrix4(obj.matrixWorld);
-      box.union(meshBox);
-    }
-  });
-  if (box.isEmpty()) {
-    box.setFromObject(sceneObj);
-  }
-  return box;
-}
-
-function _prepareGokuTemplate(gltf) {
-  const rawScene = gltf?.scene || gltf?.scenes?.[0];
-  if (!rawScene) return null;
-
-  _tagSharedResources(rawScene);
-  const rawBox = _computeSceneBox(rawScene);
-  if (rawBox.isEmpty()) return null;
-
-  const rawSize = rawBox.getSize(new THREE.Vector3());
-  const rawCenter = rawBox.getCenter(new THREE.Vector3());
-  const safeH = rawSize.y > 0.001 ? rawSize.y : 1.0;
-  const normScale = TARGET_CHARACTER_HEIGHT / safeH;
-
-  const templatePivot = new THREE.Group();
-  templatePivot.name = 'goku_template_pivot';
-  rawScene.scale.setScalar(normScale);
-  rawScene.position.set(
-    -rawCenter.x * normScale,
-    -rawBox.min.y * normScale,
-    -rawCenter.z * normScale
-  );
-  templatePivot.add(rawScene);
-
-  // Micro-correction pass to ensure feet sit strictly at y = 0 and X/Z centered
-  const verifyBox = _computeSceneBox(templatePivot);
-  if (!verifyBox.isEmpty()) {
-    const vCenter = verifyBox.getCenter(new THREE.Vector3());
-    rawScene.position.x -= vCenter.x;
-    rawScene.position.z -= vCenter.z;
-    rawScene.position.y -= verifyBox.min.y;
-  }
-  templatePivot.updateMatrixWorld(true);
-
-  const finalBox = _computeSceneBox(templatePivot);
-  const finalHeight = finalBox.isEmpty() ? TARGET_CHARACTER_HEIGHT : finalBox.max.y - finalBox.min.y;
-
-  // Classify separable head/hair sub-meshes for 1st-person visibility safety
-  const meshes = [];
-  templatePivot.traverse((obj) => {
-    if (obj.isMesh || obj.isSkinnedMesh) meshes.push(obj);
-  });
-
-  const headRegex = /head|hair|face|eye|brow|ear|mouth|jaw|neck|scalp|cabeca|cabelo|rosto/i;
-  let headCount = 0;
-  for (const m of meshes) {
-    const label = `${m.name || ''} ${m.parent?.name || ''}`;
-    let isHead = headRegex.test(label);
-    if (!isHead && meshes.length > 1) {
-      const mBox = _computeSceneBox(m);
-      if (!mBox.isEmpty() && mBox.min.y >= finalHeight * 0.76) {
-        isHead = true;
-      }
-    }
-    m.userData = { ...(m.userData || {}), isGokuHeadPart: isHead };
-    if (isHead) headCount++;
-  }
-
-  const hasSeparateHead = meshes.length > 1 && headCount > 0 && headCount < meshes.length;
-
-  return {
-    templatePivot,
-    animations: Array.isArray(gltf.animations) ? gltf.animations : [],
-    hasSeparateHead,
-    height: finalHeight,
-  };
-}
+const _readyCallbacks = new Set();
+const _errorCallbacks = new Set();
 
 export function isGokuGlbReady() {
-  return !!_cachedAsset;
+  return Boolean(_gltfCache?.scene);
 }
+
+export const isCyberpunkGlbReady = isGokuGlbReady;
+
+export function getGokuGlbError() {
+  return _loadError;
+}
+
+export const getCyberpunkGlbError = getGokuGlbError;
 
 export function onGokuGlbReady(cb) {
-  if (typeof cb !== 'function') return;
-  if (_cachedAsset) {
-    cb(_cachedAsset);
-    return;
+  if (typeof cb !== 'function') return () => {};
+  if (_gltfCache?.scene) {
+    try { cb(_gltfCache); } catch (e) { console.warn('onGokuGlbReady callback error:', e); }
+    return () => {};
   }
-  _readyListeners.add(cb);
-  preloadGokuGlb();
+  _readyCallbacks.add(cb);
+  return () => _readyCallbacks.delete(cb);
 }
 
+export const onCyberpunkGlbReady = onGokuGlbReady;
+
+export function onGokuGlbError(cb) {
+  if (typeof cb !== 'function') return () => {};
+  if (_loadError) {
+    try { cb(_loadError); } catch (e) { console.warn('onGokuGlbError callback error:', e); }
+    return () => {};
+  }
+  _errorCallbacks.add(cb);
+  return () => _errorCallbacks.delete(cb);
+}
+
+export const onCyberpunkGlbError = onGokuGlbError;
+
 export function preloadGokuGlb() {
-  if (_cachedAsset) return Promise.resolve(_cachedAsset);
+  if (_gltfCache?.scene) return Promise.resolve(true);
   if (_loadPromise) return _loadPromise;
 
-  _loadPromise = new Promise((resolve) => {
-    const loader = new GLTFLoader();
-    loader.setCrossOrigin('anonymous');
-    loader.load(
-      GOKU_GLB_URL,
-      (gltf) => {
-        try {
-          const prepared = _prepareGokuTemplate(gltf);
-          _cachedAsset = prepared;
-          if (!prepared) _loadPromise = null;
-          const listeners = Array.from(_readyListeners);
-          _readyListeners.clear();
-          for (const fn of listeners) {
-            try { fn(prepared); } catch {}
-          }
-          resolve(prepared);
-        } catch (err) {
-          console.warn('Goku GLB prepare failed:', err);
-          _loadPromise = null;
-          _readyListeners.clear();
-          resolve(null);
-        }
-      },
-      undefined,
-      (err) => {
-        console.warn('Goku GLB load failed:', err);
-        _loadPromise = null;
-        _readyListeners.clear();
-        resolve(null);
+  _loadPromise = (async () => {
+    try {
+      const loader = new GLTFLoader();
+      if (typeof loader.setCrossOrigin === 'function') {
+        loader.setCrossOrigin('anonymous');
       }
-    );
-  });
+      const gltf = await loader.loadAsync(CYBERPUNK_GLB_URL);
+      if (!gltf || !gltf.scene) {
+        throw new Error('GLTFLoader retornou cena vazia para cyberpunk_character.glb');
+      }
+      _gltfCache = {
+        scene: gltf.scene,
+        animations: Array.isArray(gltf.animations) ? gltf.animations : [],
+      };
+      _loadError = null;
+      const cbs = Array.from(_readyCallbacks);
+      _readyCallbacks.clear();
+      for (const cb of cbs) {
+        try { cb(_gltfCache); } catch (e) { console.warn('GLB ready listener error:', e); }
+      }
+      return true;
+    } catch (err) {
+      _loadError = err || new Error('Erro desconhecido ao carregar cyberpunk_character.glb');
+      console.error('[CyberpunkGLB] Falha ao carregar modelo .glb:', {
+        url: CYBERPUNK_GLB_URL,
+        message: err?.message || String(err),
+        error: err,
+      });
+      const errCbs = Array.from(_errorCallbacks);
+      _errorCallbacks.clear();
+      for (const cb of errCbs) {
+        try { cb(_loadError); } catch {}
+      }
+      return false;
+    }
+  })();
 
   return _loadPromise;
 }
 
-function _buildFallbackSilhouette() {
-  const grp = new THREE.Group();
-  grp.name = 'goku_loading_silhouette';
-  const giMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.65, metalness: 0.08 });
-  const beltMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.55, metalness: 0.10 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.65, metalness: 0.05 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.72, metalness: 0.05 });
+export const preloadCyberpunkGlb = preloadGokuGlb;
 
-  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 0.82, 10), giMat);
-  legs.position.y = 0.41;
-  legs.castShadow = true;
-  grp.add(legs);
-
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.17, 0.12, 10), beltMat);
-  belt.position.y = 0.88;
-  grp.add(belt);
-
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.16, 0.52, 10), giMat);
-  torso.position.y = 1.18;
-  torso.castShadow = true;
-  grp.add(torso);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), skinMat);
-  head.position.y = 1.56;
-  head.userData = { isGokuHeadPart: true };
-  grp.add(head);
-
-  const hair = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.22, 6), hairMat);
-  hair.position.y = 1.70;
-  hair.userData = { isGokuHeadPart: true };
-  grp.add(hair);
-
-  return grp;
+// Kick off background fetch early so Lobby & Matches mount instantly without blocking startup
+try {
+  preloadGokuGlb();
+} catch (err) {
+  console.error('[CyberpunkGLB] Falha ao iniciar pré-carregamento:', { url: CYBERPUNK_GLB_URL, error: err });
 }
 
-function _pickClip(clips, regex, fallback = null) {
-  if (!Array.isArray(clips) || !clips.length) return fallback;
-  return clips.find((c) => regex.test(c?.name || '')) || fallback;
+// Reusable temp vectors/quaternions for zero-GC per-frame bone math
+const _pA = new THREE.Vector3();
+const _pB = new THREE.Vector3();
+const _vCur = new THREE.Vector3();
+const _vTarget = new THREE.Vector3();
+const _vAxis = new THREE.Vector3();
+const _qRoot = new THREE.Quaternion();
+const _qParent = new THREE.Quaternion();
+const _qInvParent = new THREE.Quaternion();
+const _qBoneWorld = new THREE.Quaternion();
+const _qTargetWorld = new THREE.Quaternion();
+const _qDelta = new THREE.Quaternion();
+const _qId = new THREE.Quaternion();
+const _qHandWorld = new THREE.Quaternion();
+const _handScale = new THREE.Vector3();
+
+function _normalizeBoneName(rawName) {
+  return String(rawName || '')
+    .toLowerCase()
+    .replace(/^mixamorig\d*[:_.-]?/g, '')
+    .replace(/^valvebiped[:_.-]?bip01[:_.-]?/g, '')
+    .replace(/^bip0?\d*[:_.-]?/g, '')
+    .replace(/^(def|org|mch|jnt|bone|skl)[-_.:]/g, '')
+    .replace(/^armature\|/g, '');
 }
 
-export function buildGokuCharacterRig({ options = {}, createWeaponWorldMesh }) {
-  const root = new THREE.Group();
-  root.name = 'skin_goku';
+function _compactName(rawName) {
+  return _normalizeBoneName(rawName).replace(/[^a-z0-9]/g, '');
+}
 
-  // Rotate inner pivot 180 deg so +Z glTF front faces -Z in root world space
-  const modelPivot = new THREE.Group();
-  modelPivot.rotation.y = Math.PI;
-  root.add(modelPivot);
+function _isFingerOrToe(compact) {
+  return /(thumb|index|middle|ring|pinky|little|finger|metacarpal|carpal|toe|ball|end|nub)/.test(compact);
+}
 
-  const animPivot = new THREE.Group();
-  animPivot.name = 'goku_anim_pivot';
-  modelPivot.add(animPivot);
+function _hasSide(norm, compact, side) {
+  if (side === 'right') {
+    if (/(^|[._\s-])(r|rt|right)([._\s-]|$)/.test(norm)) return true;
+    if (/right/.test(compact)) return true;
+    if (/^r(shoulder|clavicle|arm|upperarm|forearm|lowerarm|hand|wrist|upleg|thigh|leg|calf|shin|foot)$/.test(compact)) return true;
+    if (/(shoulder|clavicle|arm|upperarm|forearm|lowerarm|hand|wrist|upleg|thigh|leg|calf|shin|foot)r$/.test(compact)) return true;
+    return false;
+  }
+  if (/(^|[._\s-])(l|lt|left)([._\s-]|$)/.test(norm)) return true;
+  if (/left/.test(compact)) return true;
+  if (/^l(shoulder|clavicle|arm|upperarm|forearm|lowerarm|hand|wrist|upleg|thigh|leg|calf|shin|foot)$/.test(compact)) return true;
+  if (/(shoulder|clavicle|arm|upperarm|forearm|lowerarm|hand|wrist|upleg|thigh|leg|calf|shin|foot)l$/.test(compact)) return true;
+  return false;
+}
 
-  const visualRoot = new THREE.Group();
-  visualRoot.name = 'goku_visual_root';
-  animPivot.add(visualRoot);
-
-  // Invisible proportional hitboxes (skipped by WebGL render, hit cleanly by Raycaster)
-  const pelvis = new THREE.Group();
-  pelvis.position.set(0, 0.92, 0);
-  modelPivot.add(pelvis);
-
-  const spine = new THREE.Group();
-  spine.position.set(0, 0.08, 0);
-  pelvis.add(spine);
-
-  const chest = new THREE.Group();
-  chest.position.set(0, 0.23, 0);
-  spine.add(chest);
-
-  const neck = new THREE.Group();
-  neck.position.set(0, 0.21, 0);
-  chest.add(neck);
-
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.09, 0);
-  neck.add(headGroup);
-
-  const bodyMesh = new THREE.Mesh(_bodyGeo, _sharedHitMat);
-  bodyMesh.position.set(0, 1.12, 0);
-  bodyMesh.userData = { sharedGeo: true };
-  modelPivot.add(bodyMesh);
-
-  const headHitParent = new THREE.Group();
-  headHitParent.position.set(0, 1.60, 0);
-  modelPivot.add(headHitParent);
-
-  const headMesh = new THREE.Mesh(_headGeo, _sharedHitMat);
-  headMesh.userData = { sharedGeo: true };
-  headHitParent.add(headMesh);
-
-  const makeHitLimb = (name, x, y, geo) => {
-    const limbRoot = new THREE.Group();
-    limbRoot.name = name;
-    limbRoot.position.set(x, y, 0);
-    const hitMesh = new THREE.Mesh(geo, _sharedHitMat);
-    hitMesh.userData = { sharedGeo: true };
-    limbRoot.add(hitMesh);
-    modelPivot.add(limbRoot);
-    return limbRoot;
+function _discoverSkeletonNodes(rootScene) {
+  const candidates = [];
+  const seen = new Set();
+  const pushNode = (node, priorityBoost = 0) => {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    const norm = _normalizeBoneName(node.name);
+    const compact = _compactName(node.name);
+    candidates.push({
+      node,
+      isBone: !!node.isBone,
+      norm,
+      compact,
+      priorityBoost: (node.isBone ? 10 : 0) + priorityBoost,
+    });
   };
 
-  const leftLegRoot = makeHitLimb('leftLeg', 0.11, 0.42, _legHitGeo);
-  const rightLegRoot = makeHitLimb('rightLeg', -0.11, 0.42, _legHitGeo);
-  const leftArmRoot = makeHitLimb('leftArm', 0.26, 1.16, _armHitGeo);
-  const rightArmRoot = makeHitLimb('rightArm', -0.26, 1.16, _armHitGeo);
+  rootScene.traverse((obj) => {
+    if (obj.isSkinnedMesh && obj.skeleton?.bones?.length) {
+      for (const b of obj.skeleton.bones) {
+        pushNode(b, 20);
+      }
+    }
+    pushNode(obj, 0);
+  });
 
-  const weaponMount = new THREE.Group();
-  weaponMount.name = 'weaponMount';
-  weaponMount.position.set(-0.17, 1.16, 0.25);
-  weaponMount.rotation.set(0.04, 0.28, -0.05);
-  animPivot.add(weaponMount);
+  const pickBest = (matcher) => {
+    let best = null;
+    let bestScore = -1;
+    for (const c of candidates) {
+      if (!c.compact) continue;
+      const baseScore = matcher(c.norm, c.compact, c.node);
+      if (baseScore <= 0) continue;
+      const total = baseScore + c.priorityBoost;
+      if (total > bestScore) {
+        bestScore = total;
+        best = c.node;
+      }
+    }
+    return best;
+  };
+
+  const hips = pickBest((norm, compact) => {
+    if (_isFingerOrToe(compact)) return 0;
+    if (/^(hips|pelvis)$/.test(compact)) return 100;
+    if (/^(rootbone|cog|waist|hip)$/.test(compact)) return 85;
+    if (/(hips|pelvis)/.test(compact)) return 70;
+    return 0;
+  });
+
+  const spine = pickBest((norm, compact) => {
+    if (_isFingerOrToe(compact)) return 0;
+    if (/^(spine|spine0?1|abdomen)$/.test(compact)) return 100;
+    if (/spine/.test(compact) && !/(2|3|02|03|upper)/.test(compact)) return 80;
+    return 0;
+  });
+
+  const chest = pickBest((norm, compact) => {
+    if (_isFingerOrToe(compact)) return 0;
+    if (/^(chest|upperchest|spine0?2|spine0?3|thorax|ribcage)$/.test(compact)) return 100;
+    if (/(chest|upperchest|spine2|spine3|torso)/.test(compact)) return 80;
+    return 0;
+  });
+
+  const neck = pickBest((norm, compact) => {
+    if (_isFingerOrToe(compact)) return 0;
+    if (/^neck0?1?$/.test(compact)) return 100;
+    if (/neck/.test(compact)) return 75;
+    return 0;
+  });
+
+  const head = pickBest((norm, compact) => {
+    if (_isFingerOrToe(compact) || /headtop|end|nub/.test(compact)) return 0;
+    if (/^head$/.test(compact)) return 100;
+    if (/head/.test(compact) && !/shoulder|band/.test(compact)) return 75;
+    return 0;
+  });
+
+  const findSideBone = (side, category) =>
+    pickBest((norm, compact) => {
+      if (_isFingerOrToe(compact)) return 0;
+      if (!_hasSide(norm, compact, side)) return 0;
+      if (category === 'shoulder') {
+        if (/(shoulder|clavicle|collar)/.test(compact) && !/upperarm|forearm/.test(compact)) return 95;
+      } else if (category === 'upperarm') {
+        if (/(upperarm|uparm)/.test(compact)) return 110;
+        if (/(^|[^a-z])arm/.test(compact) && !/(fore|lower|hand|shoulder|clavicle|elbow)/.test(compact)) return 95;
+      } else if (category === 'forearm') {
+        if (/(forearm|lowerarm|lowarm|elbow)/.test(compact)) return 110;
+      } else if (category === 'hand') {
+        if (/(hand|wrist|palm)/.test(compact) && !/(fore|upper|shoulder|socket|gun|weapon)/.test(compact)) return 115;
+      } else if (category === 'upleg') {
+        if (/(upleg|thigh|upperleg)/.test(compact)) return 110;
+        if (/hip/.test(compact) && !/hips/.test(compact)) return 80;
+      } else if (category === 'leg') {
+        if (/(calf|shin|lowerleg|lowleg|knee)/.test(compact)) return 110;
+        if (/leg/.test(compact) && !/(up|thigh|foot)/.test(compact)) return 95;
+      } else if (category === 'foot') {
+        if (/(foot|ankle)/.test(compact)) return 100;
+      }
+      return 0;
+    });
+
+  return {
+    hips,
+    spine,
+    chest,
+    neck,
+    head,
+    rightShoulder: findSideBone('right', 'shoulder'),
+    rightArm: findSideBone('right', 'upperarm'),
+    rightForeArm: findSideBone('right', 'forearm'),
+    rightHand: findSideBone('right', 'hand'),
+    leftShoulder: findSideBone('left', 'shoulder'),
+    leftArm: findSideBone('left', 'upperarm'),
+    leftForeArm: findSideBone('left', 'forearm'),
+    leftHand: findSideBone('left', 'hand'),
+    rightUpLeg: findSideBone('right', 'upleg'),
+    rightLeg: findSideBone('right', 'leg'),
+    rightFoot: findSideBone('right', 'foot'),
+    leftUpLeg: findSideBone('left', 'upleg'),
+    leftLeg: findSideBone('left', 'leg'),
+    leftFoot: findSideBone('left', 'foot'),
+  };
+}
+
+function _classifyAnimations(animations = []) {
+  const clips = {
+    idle: null,
+    walk: null,
+    run: null,
+    jump: null,
+    crouch: null,
+    shoot: null,
+    reload: null,
+    hit: null,
+    death: null,
+  };
+  if (!Array.isArray(animations) || animations.length === 0) return clips;
+
+  const findByRegex = (re) => animations.find((c) => re.test(String(c?.name || '').toLowerCase())) || null;
+
+  clips.idle = findByRegex(/(idle|stand|breath|wait|combat_idle|rifle_idle|aim_idle)/);
+  clips.walk = findByRegex(/(walk|strut|march|patrol)/);
+  clips.run = findByRegex(/(run|sprint|jog|locomotion|move)/);
+  clips.jump = findByRegex(/(jump|air|fall|leap|hop)/);
+  clips.crouch = findByRegex(/(crouch|duck|squat|sneak)/);
+  clips.shoot = findByRegex(/(shoot|fire|attack|shot|recoil|gunfire)/);
+  clips.reload = findByRegex(/(reload|mag|chamber)/);
+  clips.hit = findByRegex(/(hit|damage|hurt|flinch|impact)/);
+  clips.death = findByRegex(/(death|die|dead|knockout|ko|fall_down)/);
+
+  // If animations exist but none matched 'idle', pick the first non-T-pose clip as idle
+  if (!clips.idle) {
+    const nonT = animations.find((c) => !/t[-_\s]?pose|bind/.test(String(c?.name || '').toLowerCase()));
+    if (nonT && nonT !== clips.death) {
+      clips.idle = nonT;
+    }
+  }
+  return clips;
+}
+
+function _steerBoneTowardRootDir(bone, childRef, targetDirRoot, rootObj, blend = 1.0) {
+  if (!bone || !childRef || !rootObj || blend <= 0.001) return;
+  bone.updateMatrixWorld(true);
+  childRef.updateMatrixWorld(true);
+  bone.getWorldPosition(_pA);
+  childRef.getWorldPosition(_pB);
+  _vCur.subVectors(_pB, _pA);
+  if (_vCur.lengthSq() < 1e-6) return;
+  _vCur.normalize();
+
+  rootObj.getWorldQuaternion(_qRoot);
+  _vTarget.copy(targetDirRoot).normalize().applyQuaternion(_qRoot);
+
+  _qDelta.setFromUnitVectors(_vCur, _vTarget);
+  if (blend < 0.999) {
+    _qId.identity();
+    _qDelta.slerpQuaternions(_qId, _qDelta, blend);
+  }
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(_qParent);
+    _qInvParent.copy(_qParent).invert();
+    bone.getWorldQuaternion(_qBoneWorld);
+    _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
+    bone.quaternion.multiplyQuaternions(_qInvParent, _qTargetWorld).normalize();
+    bone.updateMatrixWorld(true);
+  }
+}
+
+function _applyRootAxisDelta(bone, rootObj, axisRoot, angleRad) {
+  if (!bone || !rootObj || Math.abs(angleRad) < 1e-4) return;
+  bone.updateMatrixWorld(true);
+  rootObj.getWorldQuaternion(_qRoot);
+  _vAxis.copy(axisRoot).normalize().applyQuaternion(_qRoot);
+  _qDelta.setFromAxisAngle(_vAxis, angleRad);
+  if (bone.parent) {
+    bone.parent.getWorldQuaternion(_qParent);
+    _qInvParent.copy(_qParent).invert();
+    bone.getWorldQuaternion(_qBoneWorld);
+    _qTargetWorld.multiplyQuaternions(_qDelta, _qBoneWorld);
+    bone.quaternion.multiplyQuaternions(_qInvParent, _qTargetWorld).normalize();
+    bone.updateMatrixWorld(true);
+  }
+}
+
+export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh, onModelMounted = null } = {}) {
+  const root = new THREE.Group();
+  root.name = 'skin_cyberpunk_tr';
+
+  const deathPivot = new THREE.Group();
+  deathPivot.name = 'CyberpunkDeathPivot';
+  root.add(deathPivot);
+
+  const facingPivot = new THREE.Group();
+  facingPivot.name = 'CyberpunkFacingPivot';
+  facingPivot.rotation.y = Math.PI;
+  deathPivot.add(facingPivot);
+
+  const modelOffsetGroup = new THREE.Group();
+  modelOffsetGroup.name = 'CyberpunkModelOffset';
+  facingPivot.add(modelOffsetGroup);
+
+  const weaponSocket = new THREE.Group();
+  weaponSocket.name = 'WeaponSocket';
+  facingPivot.add(weaponSocket);
+
+  let clonedScene = null;
+  let mixer = null;
+  let actions = {};
+  let clips = {};
+  let activeBaseAction = null;
+  let activeBaseState = null;
+  let bones = {};
+  let restQuats = new Map();
+  let restPositions = new Map();
+  let headTorsoMeshes = [];
+  let armMeshes = [];
+  let allMeshes = [];
+  let hasSeparableFirstPersonMeshes = false;
+  let needsArmReadyPose = true;
+  let handAttachNode = null;
+  let socketBaseQuat = new THREE.Quaternion();
+  let socketCalibrated = false;
+  let firstPersonEnabled = false;
+  let disposed = false;
 
   let currentWeaponMesh = null;
-  const equipWeapon = (weaponId, skinId = 0, isStatTrack = false, statCount = 0) => {
-    while (weaponMount.children.length > 0) {
-      weaponMount.remove(weaponMount.children.pop());
+  let animTime = 0;
+  let shootKick = 0;
+  let hitPulse = 0;
+  let lastLobbyTime = null;
+  let lastWalkPhase = 0;
+  let lastCombatMs = performance.now();
+
+  const _axisX = new THREE.Vector3(1, 0, 0);
+  const _axisY = new THREE.Vector3(0, 1, 0);
+  const _axisZ = new THREE.Vector3(0, 0, 1);
+
+  const _alignWeaponInSocket = () => {
+    if (!currentWeaponMesh) return;
+    currentWeaponMesh.scale.setScalar(1.0);
+    // In calibrated weaponSocket: -Z is character forward, +Y is up, +X is character right.
+    // Weapons from createWeaponWorldMesh already have barrel along -Z and sights along +Y.
+    currentWeaponMesh.rotation.set(0.02, 0.04, 0);
+    const grip = currentWeaponMesh.userData?.rightGripAnchor;
+    if (grip && Number.isFinite(grip.x) && Number.isFinite(grip.y) && Number.isFinite(grip.z)) {
+      currentWeaponMesh.position.set(-grip.x + 0.014, -grip.y + 0.008, -grip.z - 0.025);
+    } else {
+      currentWeaponMesh.position.set(0.0, 0.055, 0.055);
     }
-    currentWeaponMesh = null;
-    if (!weaponId || typeof createWeaponWorldMesh !== 'function') return null;
-    currentWeaponMesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, statCount);
-    if (currentWeaponMesh) {
-      currentWeaponMesh.scale.setScalar(0.95);
-      weaponMount.add(currentWeaponMesh);
-    }
-    return currentWeaponMesh;
+    currentWeaponMesh.visible = true;
   };
+
+  const _calibrateWeaponSocket = () => {
+    if (!clonedScene || !handAttachNode) return;
+    root.updateMatrixWorld(true);
+    handAttachNode.getWorldScale(_handScale);
+    const avgScale = Math.max(0.0001, (_handScale.x + _handScale.y + _handScale.z) / 3);
+    weaponSocket.scale.setScalar(1 / avgScale);
+
+    // Local offset inside rightHand (meters converted into hand bone local units)
+    if (handAttachNode === bones.rightHand) {
+      weaponSocket.position.set(0, 0.04 / avgScale, 0);
+    } else if (handAttachNode === bones.rightForeArm) {
+      weaponSocket.position.set(0, 0.22 / avgScale, 0);
+    } else if (handAttachNode === bones.rightArm) {
+      weaponSocket.position.set(0, 0.44 / avgScale, 0);
+    } else {
+      weaponSocket.position.set(0.24, 1.12, -0.36);
+    }
+
+    // Align weaponSocket orientation to root world axes (-Z forward, +Y up) in the idle/ready stance
+    handAttachNode.getWorldQuaternion(_qHandWorld);
+    root.getWorldQuaternion(_qRoot);
+    socketBaseQuat.copy(_qHandWorld).invert().multiply(_qRoot).normalize();
+    weaponSocket.quaternion.copy(socketBaseQuat);
+    socketCalibrated = true;
+    _alignWeaponInSocket();
+  };
+
+  const _fixClonedMaterials = (obj) => {
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.visible = true;
+      if (mat.side === THREE.FrontSide) mat.side = THREE.DoubleSide;
+      if (!mat.transparent || (typeof mat.opacity === 'number' && mat.opacity <= 0.01)) {
+        mat.opacity = 1;
+      }
+      if (mat.alphaTest > 0) {
+        mat.depthWrite = true;
+      }
+      mat.needsUpdate = true;
+    }
+  };
+
+  const _playBaseState = (stateName, fadeSec = 0.16) => {
+    if (!mixer) return;
+    const nextAction = actions[stateName] || actions.idle || null;
+    if (!nextAction || nextAction === activeBaseAction) return;
+
+    if (activeBaseAction) {
+      nextAction.reset();
+      nextAction.enabled = true;
+      nextAction.setEffectiveWeight(1);
+      nextAction.play();
+      activeBaseAction.crossFadeTo(nextAction, fadeSec, true);
+    } else {
+      nextAction.reset();
+      nextAction.enabled = true;
+      nextAction.setEffectiveWeight(1);
+      nextAction.play();
+    }
+    activeBaseAction = nextAction;
+    activeBaseState = stateName;
+  };
+
+  const _applyFirstPersonVisibility = () => {
+    if (!clonedScene) return;
+    if (hasSeparableFirstPersonMeshes) {
+      for (const m of headTorsoMeshes) m.visible = !firstPersonEnabled;
+      for (const m of armMeshes) m.visible = true;
+      deathPivot.position.z = 0;
+    } else {
+      // Single merged mesh: shrink head/neck bones & offset slightly behind local camera origin
+      const s = firstPersonEnabled ? 0.0001 : 1.0;
+      if (bones.head) bones.head.scale.setScalar(s);
+      if (bones.neck) bones.neck.scale.setScalar(s);
+      deathPivot.position.z = firstPersonEnabled ? 0.22 : 0;
+    }
+    if (currentWeaponMesh) currentWeaponMesh.visible = true;
+  };
+
+  const _mountGlbInstance = (gltfData) => {
+    if (disposed || clonedScene || !gltfData?.scene) return;
+    try {
+      clonedScene = SkeletonUtils.clone(gltfData.scene);
+      clonedScene.position.set(0, 0, 0);
+      clonedScene.rotation.set(0, 0, 0);
+      clonedScene.scale.setScalar(1);
+
+      headTorsoMeshes = [];
+      armMeshes = [];
+      allMeshes = [];
+
+      clonedScene.traverse((obj) => {
+        obj.frustumCulled = false;
+        obj.visible = true;
+        if (obj.isMesh || obj.isSkinnedMesh) {
+          obj.castShadow = true;
+          obj.receiveShadow = true;
+          _fixClonedMaterials(obj);
+          allMeshes.push(obj);
+          const nm = String(obj.name || '').toLowerCase();
+          const isArm = /(arm|forearm|elbow|hand|wrist|glove|sleeve|finger)/.test(nm);
+          if (isArm) {
+            armMeshes.push(obj);
+          } else {
+            headTorsoMeshes.push(obj);
+          }
+          if (obj.isSkinnedMesh && obj.skeleton) {
+            try { obj.skeleton.update(); } catch {}
+          }
+        }
+      });
+
+      hasSeparableFirstPersonMeshes = armMeshes.length > 0 && headTorsoMeshes.length > 0;
+      bones = _discoverSkeletonNodes(clonedScene);
+
+      // Save rest transforms for all discovered bones
+      restQuats.clear();
+      restPositions.clear();
+      Object.values(bones).forEach((b) => {
+        if (b && !restQuats.has(b)) {
+          restQuats.set(b, b.quaternion.clone());
+          restPositions.set(b, b.position.clone());
+        }
+      });
+
+      modelOffsetGroup.add(clonedScene);
+      clonedScene.updateMatrixWorld(true);
+
+      // Auto-detect facing (+Z vs -Z) from right vs left limb X coordinates in clonedScene space
+      const rightRef = bones.rightHand || bones.rightForeArm || bones.rightArm || bones.rightFoot || bones.rightUpLeg;
+      const leftRef = bones.leftHand || bones.leftForeArm || bones.leftArm || bones.leftFoot || bones.leftUpLeg;
+      if (rightRef && leftRef) {
+        rightRef.getWorldPosition(_pA);
+        leftRef.getWorldPosition(_pB);
+        clonedScene.worldToLocal(_pA);
+        clonedScene.worldToLocal(_pB);
+        // When facing +Z, character's right limb is at -X and left limb is at +X
+        if (_pA.x < _pB.x - 0.03) {
+          facingPivot.rotation.y = Math.PI;
+        } else if (_pA.x > _pB.x + 0.03) {
+          facingPivot.rotation.y = 0;
+        } else {
+          facingPivot.rotation.y = Math.PI;
+        }
+      } else {
+        facingPivot.rotation.y = Math.PI;
+      }
+
+      // Normalize height & ground alignment using real Box3
+      facingPivot.updateMatrixWorld(true);
+      const rawBox = new THREE.Box3().setFromObject(clonedScene);
+      const rawSize = rawBox.getSize(new THREE.Vector3());
+      const normScale = (Number.isFinite(rawSize.y) && rawSize.y > 0.0005)
+        ? THREE.MathUtils.clamp(TARGET_CHARACTER_HEIGHT / rawSize.y, 0.001, 500)
+        : 1.0;
+
+      modelOffsetGroup.scale.setScalar(normScale);
+      modelOffsetGroup.position.set(0, 0, 0);
+      modelOffsetGroup.updateMatrixWorld(true);
+
+      const scaledBox = new THREE.Box3().setFromObject(modelOffsetGroup);
+      const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
+      if (Number.isFinite(scaledCenter.x) && Number.isFinite(scaledCenter.z) && Number.isFinite(scaledBox.min.y)) {
+        modelOffsetGroup.position.set(-scaledCenter.x, -scaledBox.min.y, -scaledCenter.z);
+      }
+      modelOffsetGroup.updateMatrixWorld(true);
+
+      // Attach weaponSocket onto real right hand (falling back to forearm/arm only if no hand exists)
+      handAttachNode = bones.rightHand || bones.rightForeArm || bones.rightArm || modelOffsetGroup;
+      handAttachNode.add(weaponSocket);
+      if (currentWeaponMesh) {
+        weaponSocket.add(currentWeaponMesh);
+      }
+
+      // Setup per-instance AnimationMixer & clip actions
+      const animList = gltfData.animations || [];
+      if (animList.length > 0) {
+        mixer = new THREE.AnimationMixer(clonedScene);
+        clips = _classifyAnimations(animList);
+        actions = {};
+        for (const [key, clip] of Object.entries(clips)) {
+          if (!clip) continue;
+          const act = mixer.clipAction(clip);
+          if (key === 'death') {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = true;
+          } else if (key === 'shoot' || key === 'hit') {
+            act.setLoop(THREE.LoopOnce, 1);
+            act.clampWhenFinished = false;
+          } else {
+            act.setLoop(THREE.LoopRepeat, Infinity);
+          }
+          actions[key] = act;
+        }
+        if (actions.idle) {
+          _playBaseState('idle', 0.01);
+          mixer.update(0.016);
+        }
+      }
+
+      // Determine whether the idle pose already aims arms forward or needs tactical ready bend
+      needsArmReadyPose = true;
+      if (bones.rightArm && (bones.rightHand || bones.rightForeArm)) {
+        root.updateMatrixWorld(true);
+        bones.rightArm.getWorldPosition(_pA);
+        (bones.rightHand || bones.rightForeArm).getWorldPosition(_pB);
+        _vCur.subVectors(_pB, _pA).normalize();
+        root.getWorldQuaternion(_qRoot);
+        _vTarget.set(0, 0, -1).applyQuaternion(_qRoot);
+        if (_vCur.dot(_vTarget) > 0.48) {
+          needsArmReadyPose = false;
+        }
+      }
+
+      if (!_loggedSummary) {
+        _loggedSummary = true;
+        console.info('[CyberpunkGLB] Instância pronta:', {
+          url: CYBERPUNK_GLB_URL,
+          animations: animList.map((a) => a.name),
+          rightHandNode: handAttachNode?.name || '(root)',
+          hasMixer: Boolean(mixer),
+          needsArmReadyPose,
+        });
+      }
+
+      // Settle initial ready stance & calibrate weaponSocket to forward -Z
+      updateAnimation(0.05, {
+        speed: 0,
+        isGrounded: true,
+        isCrouching: false,
+        isReloading: false,
+        isDead: false,
+        aimPitch: 0,
+      });
+      _calibrateWeaponSocket();
+      _applyFirstPersonVisibility();
+
+      if (typeof onModelMounted === 'function') {
+        try { onModelMounted(clonedScene, allMeshes); } catch (e) { console.warn('onModelMounted callback error:', e); }
+      }
+    } catch (err) {
+      console.error('[CyberpunkGLB] Erro ao clonar/montar instância:', {
+        url: CYBERPUNK_GLB_URL,
+        message: err?.message || String(err),
+        error: err,
+      });
+    }
+  };
+
+  function setFirstPersonMode(enabled) {
+    firstPersonEnabled = Boolean(enabled);
+    _applyFirstPersonVisibility();
+  }
+
+  function triggerShoot() {
+    shootKick = 1.0;
+    if (mixer && actions.shoot) {
+      try {
+        actions.shoot.reset();
+        actions.shoot.setEffectiveWeight(0.85);
+        actions.shoot.play();
+      } catch {}
+    }
+  }
+
+  function triggerHit() {
+    hitPulse = 1.0;
+    if (mixer && actions.hit) {
+      try {
+        actions.hit.reset();
+        actions.hit.setEffectiveWeight(0.75);
+        actions.hit.play();
+      } catch {}
+    }
+  }
+
+  function resetPose() {
+    animTime = 0;
+    shootKick = 0;
+    hitPulse = 0;
+    deathPivot.position.set(0, 0, firstPersonEnabled && !hasSeparableFirstPersonMeshes ? 0.22 : 0);
+    deathPivot.rotation.set(0, 0, 0);
+
+    restQuats.forEach((q, b) => {
+      b.quaternion.copy(q);
+    });
+    restPositions.forEach((p, b) => {
+      b.position.copy(p);
+    });
+
+    if (mixer) {
+      try {
+        mixer.stopAllAction();
+        activeBaseAction = null;
+        activeBaseState = null;
+        if (actions.idle) _playBaseState('idle', 0.05);
+      } catch {}
+    }
+    _applyFirstPersonVisibility();
+  }
+
+  function updateAnimation(dt, state = {}) {
+    if (disposed) return;
+    const delta = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    const speed = state.speed || 0;
+    const isGrounded = state.isGrounded !== false;
+    const isCrouching = Boolean(state.isCrouching);
+    const isReloading = Boolean(state.isReloading);
+    const isDead = Boolean(state.isDead);
+    const aimPitch = THREE.MathUtils.clamp(state.aimPitch || 0, -0.7, 0.7);
+
+    shootKick = Math.max(0, shootKick - delta * 6.5);
+    hitPulse = Math.max(0, hitPulse - delta * 4.0);
+
+    const moveFactor = Math.min(1, speed / 5.2);
+    animTime += delta * (2.2 + moveFactor * 9.0);
+
+    if (!clonedScene) return;
+
+    // 1. Update AnimationMixer & switch locomotion/action clips smoothly
+    if (mixer) {
+      let desiredState = 'idle';
+      if (isDead && actions.death) {
+        desiredState = 'death';
+      } else if (isReloading && actions.reload) {
+        desiredState = 'reload';
+      } else if (!isGrounded && actions.jump) {
+        desiredState = 'jump';
+      } else if (isCrouching && actions.crouch) {
+        desiredState = 'crouch';
+      } else if (moveFactor > 0.45 && actions.run) {
+        desiredState = 'run';
+      } else if (moveFactor > 0.08 && (actions.walk || actions.run)) {
+        desiredState = actions.walk ? 'walk' : 'run';
+      }
+
+      if (desiredState !== activeBaseState) {
+        _playBaseState(desiredState, isDead ? 0.12 : 0.18);
+      }
+
+      // If no mixer clip controls rest bones, reset to rest before procedural offsets
+      if (!activeBaseAction) {
+        restQuats.forEach((q, b) => b.quaternion.copy(q));
+      }
+      try {
+        mixer.update(delta);
+      } catch {}
+    } else {
+      // No clips in GLB: start each frame cleanly from rest pose before procedural bone animation
+      restQuats.forEach((q, b) => b.quaternion.copy(q));
+    }
+
+    // 2. Death handling (uses clip if present, otherwise collapses cleanly onto ground)
+    if (isDead) {
+      if (!actions.death) {
+        deathPivot.rotation.x = THREE.MathUtils.lerp(deathPivot.rotation.x, Math.PI * 0.48, delta * 8);
+        deathPivot.position.y = THREE.MathUtils.lerp(deathPivot.position.y, 0.14, delta * 8);
+      }
+      return;
+    }
+
+    deathPivot.rotation.x = THREE.MathUtils.lerp(deathPivot.rotation.x, 0, Math.min(1, delta * 14));
+    const crouchDrop = (isCrouching && !actions.crouch) ? -0.34 : 0;
+    const stepBob = (isGrounded && !(moveFactor > 0.08 && (actions.walk || actions.run)))
+      ? Math.abs(Math.sin(animTime)) * 0.035 * moveFactor
+      : 0;
+    deathPivot.position.y = THREE.MathUtils.lerp(deathPivot.position.y, crouchDrop - stepBob, Math.min(1, delta * 12));
+
+    // 3. Spine / chest / head aimPitch & hit flinch layered safely after mixer.update
+    const torsoLean = -((isCrouching ? 0.16 : 0.05) + moveFactor * 0.10) + hitPulse * 0.18;
+    if (bones.chest || bones.spine) {
+      const upperSpine = bones.chest || bones.spine;
+      _applyRootAxisDelta(upperSpine, root, _axisX, torsoLean + aimPitch * 0.42);
+      if (moveFactor > 0.05 && !(actions.walk || actions.run)) {
+        _applyRootAxisDelta(upperSpine, root, _axisY, Math.sin(animTime * 0.5) * 0.08 * moveFactor);
+      }
+    }
+    if (bones.head && !firstPersonEnabled) {
+      _applyRootAxisDelta(bones.head, root, _axisX, aimPitch * 0.52);
+    }
+
+    // 4. Right & Left Arm tactical weapon stance + recoil + reload (bone-roll independent!)
+    if (needsArmReadyPose || shootKick > 0.01 || isReloading) {
+      const armBlend = needsArmReadyPose ? 1.0 : 0.35;
+      const recoilLift = shootKick * 0.22;
+      const reloadDrop = isReloading ? -0.18 : 0;
+
+      if (bones.rightArm && (bones.rightForeArm || bones.rightHand)) {
+        _vTarget.set(0.08, -0.52 + recoilLift * 0.4, -0.85).normalize();
+        _steerBoneTowardRootDir(bones.rightArm, bones.rightForeArm || bones.rightHand, _vTarget, root, armBlend);
+        _applyRootAxisDelta(bones.rightArm, root, _axisX, aimPitch * 0.72 + recoilLift + reloadDrop);
+      }
+      if (bones.rightForeArm && bones.rightHand) {
+        _vTarget.set(-0.08, 0.14 + aimPitch * 0.45 + recoilLift * 0.5, -0.98).normalize();
+        _steerBoneTowardRootDir(bones.rightForeArm, bones.rightHand, _vTarget, root, armBlend);
+      }
+      if (bones.leftArm && (bones.leftForeArm || bones.leftHand)) {
+        const lReloadY = isReloading ? -0.35 : -0.48;
+        _vTarget.set(0.28, lReloadY, -0.82).normalize();
+        _steerBoneTowardRootDir(bones.leftArm, bones.leftForeArm || bones.leftHand, _vTarget, root, armBlend);
+        _applyRootAxisDelta(bones.leftArm, root, _axisX, aimPitch * 0.65);
+      }
+      if (bones.leftForeArm && bones.leftHand) {
+        const lx = isReloading ? 0.52 : 0.38;
+        const ly = isReloading ? 0.34 : 0.16 + aimPitch * 0.4;
+        _vTarget.set(lx, ly, -0.91).normalize();
+        _steerBoneTowardRootDir(bones.leftForeArm, bones.leftHand, _vTarget, root, armBlend);
+      }
+    }
+
+    if (socketCalibrated && handAttachNode) {
+      // Keep weapon aligned in hand with subtle recoil tilt
+      weaponSocket.quaternion.copy(socketBaseQuat);
+      if (shootKick > 0.005 || isReloading) {
+        _qDelta.setFromAxisAngle(_axisX, shootKick * 0.16 - (isReloading ? 0.25 : 0));
+        weaponSocket.quaternion.multiply(_qDelta);
+      }
+    }
+
+    // 5. Procedural leg animation when walk/run/jump/crouch clips are absent
+    if (!isGrounded && !actions.jump) {
+      if (bones.rightUpLeg) _applyRootAxisDelta(bones.rightUpLeg, root, _axisX, 0.58);
+      if (bones.rightLeg) _applyRootAxisDelta(bones.rightLeg, root, _axisX, -0.90);
+      if (bones.leftUpLeg) _applyRootAxisDelta(bones.leftUpLeg, root, _axisX, -0.32);
+      if (bones.leftLeg) _applyRootAxisDelta(bones.leftLeg, root, _axisX, -0.52);
+    } else {
+      const needCrouchLegs = isCrouching && !actions.crouch;
+      const needMoveLegs = moveFactor > 0.05 && !(actions.walk || actions.run);
+      if (needCrouchLegs || needMoveLegs) {
+        const swing = needMoveLegs ? Math.sin(animTime) * 0.68 * moveFactor : 0;
+        const crouchHip = needCrouchLegs ? 0.68 : 0;
+        const crouchKnee = needCrouchLegs ? -1.18 : 0;
+
+        const rHip = crouchHip + swing;
+        const lHip = crouchHip - swing;
+        const rKnee = crouchKnee - (needMoveLegs ? Math.max(0, -Math.cos(animTime)) * 0.85 * moveFactor : 0);
+        const lKnee = crouchKnee - (needMoveLegs ? Math.max(0, Math.cos(animTime)) * 0.85 * moveFactor : 0);
+
+        if (bones.rightUpLeg) _applyRootAxisDelta(bones.rightUpLeg, root, _axisX, rHip);
+        if (bones.leftUpLeg) _applyRootAxisDelta(bones.leftUpLeg, root, _axisX, lHip);
+        if (bones.rightLeg) _applyRootAxisDelta(bones.rightLeg, root, _axisX, rKnee);
+        if (bones.leftLeg) _applyRootAxisDelta(bones.leftLeg, root, _axisX, lKnee);
+        if (bones.rightFoot) _applyRootAxisDelta(bones.rightFoot, root, _axisX, -rHip * 0.35);
+        if (bones.leftFoot) _applyRootAxisDelta(bones.leftFoot, root, _axisX, -lHip * 0.35);
+      }
+    }
+  }
+
+  const equipWeapon = (weaponId, skinId = 0, isStatTrack = false, statCount = 0) => {
+    try {
+      while (weaponSocket.children.length > 0) {
+        weaponSocket.remove(weaponSocket.children.pop());
+      }
+      currentWeaponMesh = null;
+      if (!weaponId || typeof createWeaponWorldMesh !== 'function') return null;
+      currentWeaponMesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, statCount);
+      if (currentWeaponMesh) {
+        _alignWeaponInSocket();
+        weaponSocket.add(currentWeaponMesh);
+      }
+      return currentWeaponMesh;
+    } catch (err) {
+      console.warn('Cyberpunk equipWeapon warning:', err);
+      currentWeaponMesh = null;
+      return null;
+    }
+  };
+
   if (options.weaponId) {
     equipWeapon(options.weaponId, options.weaponSkinId || 0, !!options.isStatTrack, options.statCount || 0);
   }
 
-  let _mixer = null;
-  let _actions = null;
-  let _activeActionKey = '';
-  let _hasSeparateHead = true;
-  let _firstPersonHidden = false;
-  let _lastWalkPhase = 0;
-  let _lastWallMs = performance.now();
-  let _lastIdleTime = null;
-  let _isDead = false;
-
-  const _applyVisibility = () => {
-    if (!_hasSeparateHead) {
-      visualRoot.visible = !_firstPersonHidden;
-      return;
-    }
-    visualRoot.visible = true;
-    visualRoot.traverse((obj) => {
-      if (obj.userData?.isGokuHeadPart) {
-        obj.visible = !_firstPersonHidden;
-      }
-    });
-  };
-
-  const _mountAsset = (asset) => {
-    if (!asset || root.userData?._disposed) return;
-    while (visualRoot.children.length > 0) {
-      visualRoot.remove(visualRoot.children.pop());
-    }
-    const cloned = SkeletonUtils.clone(asset.templatePivot);
-    cloned.traverse((obj) => {
-      if (obj.isMesh || obj.isSkinnedMesh) {
-        obj.frustumCulled = true;
-        obj.castShadow = true;
-        obj.receiveShadow = false;
-        obj.userData = { ...(obj.userData || {}), sharedGeo: true };
-      }
-    });
-    visualRoot.add(cloned);
-    _hasSeparateHead = !!asset.hasSeparateHead;
-
-    if (asset.animations?.length > 0) {
-      _mixer = new THREE.AnimationMixer(cloned);
-      const idleClip = _pickClip(asset.animations, /idle|stand|breath|wait/i, asset.animations[0]);
-      const runClip = _pickClip(asset.animations, /run|walk|move|jog|sprint/i, idleClip);
-      const crouchClip = _pickClip(asset.animations, /crouch|sneak/i, null);
-      const deathClip = _pickClip(asset.animations, /death|die|dead|fall/i, null);
-
-      _actions = {
-        idle: idleClip ? _mixer.clipAction(idleClip) : null,
-        run: runClip ? _mixer.clipAction(runClip) : null,
-        crouch: crouchClip ? _mixer.clipAction(crouchClip) : null,
-        death: deathClip ? _mixer.clipAction(deathClip) : null,
-      };
-      if (_actions.death) {
-        _actions.death.setLoop(THREE.LoopOnce, 1);
-        _actions.death.clampWhenFinished = true;
-      }
-      _activeActionKey = '';
-      if (_actions.idle) {
-        _actions.idle.reset().play();
-        _activeActionKey = 'idle';
-      }
-    } else {
-      _mixer = null;
-      _actions = null;
-    }
-    _applyVisibility();
-  };
-
-  if (_cachedAsset) {
-    _mountAsset(_cachedAsset);
-  } else {
-    visualRoot.add(_buildFallbackSilhouette());
-    preloadGokuGlb().then((asset) => {
-      if (asset) _mountAsset(asset);
-    });
-  }
-
-  const _switchAction = (key) => {
-    if (!_actions || _activeActionKey === key) return;
-    const next = _actions[key] || _actions.idle;
-    if (!next) return;
-    const prev = _actions[_activeActionKey];
-    if (prev && prev !== next) {
-      next.reset();
-      next.enabled = true;
-      next.play();
-      prev.crossFadeTo(next, 0.16, true);
-    } else {
-      next.reset().play();
-    }
-    _activeActionKey = key;
-  };
-
-  const _stepMixerWall = () => {
-    const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - _lastWallMs) * 0.001));
-    _lastWallMs = now;
-    _mixer?.update(dt);
-    return dt;
-  };
-
   const poseLobbyIdle = (t = 0) => {
-    _isDead = false;
-    if (_mixer) {
-      const dt = _lastIdleTime === null ? 0.016 : Math.min(0.05, Math.max(0, t - _lastIdleTime));
-      _lastIdleTime = t;
-      _switchAction('idle');
-      if (dt > 0) _mixer.update(dt);
+    let dt = 0.016;
+    if (lastLobbyTime !== null && Number.isFinite(t)) {
+      dt = Math.min(0.05, Math.max(0.001, t - lastLobbyTime));
     }
-    const breath = Math.sin(t * 2.1);
-    animPivot.position.set(0, 0, 0);
-    animPivot.scale.set(1, 1 + breath * (_mixer ? 0.004 : 0.012), 1);
-    animPivot.rotation.set(0, Math.sin(t * 1.05) * (_mixer ? 0.015 : 0.035), 0);
-
-    if (currentWeaponMesh) {
-      currentWeaponMesh.visible = true;
-      weaponMount.position.set(-0.17, 1.16 + breath * 0.006, 0.25);
-      weaponMount.rotation.set(0.04, 0.28, -0.05);
-    }
+    lastLobbyTime = Number.isFinite(t) ? t : 0;
+    if (currentWeaponMesh) currentWeaponMesh.visible = true;
+    setFirstPersonMode(false);
+    updateAnimation(dt, {
+      speed: 0,
+      isGrounded: true,
+      isCrouching: false,
+      isReloading: false,
+      isDead: false,
+      aimPitch: 0,
+    });
   };
 
-  const poseCombat = ({ walkPhase = 0, crouching = false, aiming = false, recoil = 0 } = {}) => {
-    _isDead = false;
-    const phaseDelta = Math.abs(walkPhase - _lastWalkPhase);
-    _lastWalkPhase = walkPhase;
-    const isMoving = phaseDelta > 0.002;
+  const poseCombat = ({
+    walkPhase = 0,
+    speed = null,
+    crouching = false,
+    recoil = 0,
+    reloading = false,
+    grounded = true,
+    aimPitch = 0,
+    dt = null,
+  } = {}) => {
+    const now = performance.now();
+    const measuredDt = (now - lastCombatMs) * 0.001;
+    lastCombatMs = now;
+    const safeDt = typeof dt === 'number' && dt > 0 ? Math.min(0.05, dt) : Math.min(0.05, Math.max(0.001, measuredDt));
 
-    if (_mixer) {
-      _stepMixerWall();
-      if (crouching && _actions?.crouch) _switchAction('crouch');
-      else if (isMoving && _actions?.run) _switchAction('run');
-      else _switchAction('idle');
+    const phaseDelta = Math.abs((walkPhase || 0) - lastWalkPhase);
+    lastWalkPhase = walkPhase || 0;
+    const effectiveSpeed = typeof speed === 'number' && Number.isFinite(speed)
+      ? speed
+      : Math.min(6.2, (phaseDelta / Math.max(0.005, safeDt)) * 0.45);
+
+    if (recoil >= 0.85) {
+      triggerShoot();
     }
+    updateAnimation(safeDt, {
+      speed: effectiveSpeed,
+      isGrounded: grounded !== false,
+      isCrouching: !!crouching,
+      isReloading: !!reloading,
+      isDead: false,
+      aimPitch: aimPitch || 0,
+    });
+  };
 
-    const crouchScaleY = (crouching && !_actions?.crouch) ? 0.74 : 1.0;
-    const strideBob = isMoving && !_mixer ? Math.abs(Math.sin(walkPhase)) * 0.036 : 0;
-    const strideSway = isMoving && !_mixer ? Math.sin(walkPhase) * 0.025 : 0;
-    const leanX = (crouching ? 0.07 : isMoving ? 0.05 : 0) - recoil * 0.07;
-
-    animPivot.position.set(0, strideBob, 0);
-    animPivot.scale.set(1, crouchScaleY, 1);
-    animPivot.rotation.set(leanX, aiming ? 0.10 : 0, strideSway);
-
-    if (currentWeaponMesh) {
-      currentWeaponMesh.visible = true;
-      const mode = currentWeaponMesh.userData?.handMode || 'rifle';
-      const baseY = mode === 'pistol' ? 1.24 : 1.18;
-      weaponMount.position.set(
-        -0.16,
-        baseY + (aiming ? 0.04 : 0) + recoil * 0.015,
-        0.26 - recoil * 0.035
-      );
-      weaponMount.rotation.set(-0.02 - recoil * 0.16, aiming ? 0.20 : 0.30, -0.04);
-    }
+  const poseDeath = (explicitDt = null) => {
+    const safeDt = typeof explicitDt === 'number' && explicitDt > 0 ? Math.min(0.05, explicitDt) : 0.016;
+    updateAnimation(safeDt, {
+      speed: 0,
+      isGrounded: true,
+      isCrouching: false,
+      isReloading: false,
+      isDead: true,
+      aimPitch: 0,
+    });
+    return true;
   };
 
   const poseSkydiving = (t = 0) => {
-    _isDead = false;
-    if (currentWeaponMesh) currentWeaponMesh.visible = false;
-    if (_mixer) {
-      _stepMixerWall();
-      _switchAction('idle');
-    }
-    animPivot.position.set(0, 0, 0);
-    animPivot.scale.set(1, 1, 1);
-    animPivot.rotation.set(-1.12 + Math.sin(t * 14) * 0.04, 0, Math.sin(t * 3.5) * 0.08);
+    poseLobbyIdle(t);
   };
 
-  const poseDeath = () => {
-    const hasDeathClip = !!_actions?.death;
-    if (_isDead) {
-      if (_mixer) _stepMixerWall();
-      return hasDeathClip;
-    }
-    _isDead = true;
-    if (hasDeathClip) {
-      _switchAction('death');
-    }
-    return hasDeathClip;
-  };
+  const unsubReady = onGokuGlbReady((gltfData) => {
+    _mountGlbInstance(gltfData);
+  });
 
-  const setFirstPersonHidden = (hide) => {
-    const next = !!hide;
-    if (_firstPersonHidden === next) return;
-    _firstPersonHidden = next;
-    _applyVisibility();
-  };
+  if (!isGokuGlbReady()) {
+    preloadGokuGlb();
+  }
 
-  poseLobbyIdle(0);
+  const dispose = () => {
+    disposed = true;
+    try { unsubReady(); } catch {}
+    if (mixer && clonedScene) {
+      try {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(clonedScene);
+      } catch {}
+    }
+    mixer = null;
+    actions = {};
+  };
 
   return {
     root,
     group: root,
     skinKey: 'goku',
     isGlbCharacter: true,
-    pelvis,
-    spine,
-    chest,
-    neck,
-    headGroup,
-    upperBody: pelvis,
-    bodyMesh,
-    headMesh,
-    leftLeg: leftLegRoot,
-    rightLeg: rightLegRoot,
-    limbs: {
-      leftArm: { root: leftArmRoot, joint: leftArmRoot, end: leftArmRoot },
-      rightArm: { root: rightArmRoot, joint: rightArmRoot, end: rightArmRoot },
-      leftLeg: { root: leftLegRoot, joint: leftLegRoot },
-      rightLeg: { root: rightLegRoot, joint: rightLegRoot },
-    },
-    weaponMount,
+    isArticulatedGoku: true,
+    isCyberpunkGlb: true,
+    pelvis: deathPivot,
+    spine: deathPivot,
+    chest: facingPivot,
+    neck: bones.neck || facingPivot,
+    headGroup: bones.head || facingPivot,
+    upperBody: deathPivot,
+    bodyMesh: null,
+    headMesh: null,
+    leftLeg: bones.leftUpLeg || null,
+    rightLeg: bones.rightUpLeg || null,
+    limbs: null,
+    pivots: bones,
+    weaponSocket,
+    weaponMount: weaponSocket,
     getWeaponMesh: () => currentWeaponMesh,
+    getAllMeshes: () => allMeshes,
     equipWeapon,
     poseLobbyIdle,
     poseCombat,
     poseSkydiving,
     poseDeath,
-    setFirstPersonHidden,
+    triggerShoot,
+    triggerHit,
+    resetPose,
+    updateAnimation,
+    setFirstPersonMode,
+    setFirstPersonHidden: (hide) => setFirstPersonMode(!!hide),
+    dispose,
     clampRig: () => {},
   };
 }
+
+export const buildGokuCharacterRig = buildCyberpunkCharacterRig;

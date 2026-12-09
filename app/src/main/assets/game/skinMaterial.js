@@ -12,10 +12,12 @@ export const ANIMATED_PEARL_MATERIALS = new Set();
 
 export function getClothCreaseBumpTexture(style = 'cloth') {
   if (_bumpTexCache.has(style)) return _bumpTexCache.get(style);
+  if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d');
+  if (!ctx) return null;
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 512, 512);
   const r = seededRand(style === 'armor' ? 313 : style === 'muscle' ? 719 : style === 'cargo' ? 509 : 211);
@@ -94,6 +96,10 @@ export function getClothCreaseBumpTexture(style = 'cloth') {
   tex.userData = { sharedTex: true };
   _bumpTexCache.set(style, tex);
   return tex;
+}
+
+if (typeof globalThis !== 'undefined' && typeof globalThis.getClothCreaseBumpTexture !== 'function') {
+  globalThis.getClothCreaseBumpTexture = getClothCreaseBumpTexture;
 }
 
 let _sharedWeaponBumpTex = null;

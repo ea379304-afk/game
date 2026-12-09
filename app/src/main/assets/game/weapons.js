@@ -4,6 +4,7 @@ import {
   createStatTrackBadgeTexture,
   createGloveTexture,
   createC4LcdTexture,
+  getClothCreaseBumpTexture,
   ANIMATED_RGB_MATERIALS,
 } from './skinMaterial.js';
 import { AGENT_SKINS, GLOVE_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
@@ -3318,44 +3319,76 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
 
   const isHulk = false;
   const isDino = archetype === 'dinossauro';
+  const isGoku = archetype === 'goku' || agentSkin?.id === 'tr_goku';
   const isBareMonsterSkin = coversHands && (isHulk || isDino);
   const isIronman = archetype === 'ironman';
-  const isRgbGlove = !coversHands && !!effectiveGlove.hasRgbEffect;
-  const isStormGlove = !coversHands && !!effectiveGlove.hasDarkStormEffect;
+  const isRgbGlove = !coversHands && !isGoku && !!effectiveGlove.hasRgbEffect;
+  const isStormGlove = !coversHands && !isGoku && !!effectiveGlove.hasDarkStormEffect;
 
-  const gloveTex = createGloveTexture(effectiveGlove);
+  const gloveTex = (!isGoku && !coversHands) ? createGloveTexture(effectiveGlove) : null;
+  const skinToneHex = isGoku ? '#d8a682' : (palette.skin || '#f1c29b');
+  const gokuSkinBump = isGoku ? getClothCreaseBumpTexture('cargo') : null;
+  const gokuGiBump = isGoku ? getClothCreaseBumpTexture('armor') : null;
 
-  const sleeveColor = isHulk ? (palette.skin || '#527143') : palette.suit;
+  const sleeveColor = isHulk ? (palette.skin || '#527143') : (isGoku ? '#181c24' : palette.suit);
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: sleeveColor,
-    roughness: isIronman ? 0.24 : archetype === 'symbiote' ? 0.22 : isHulk ? 0.62 : 0.72,
-    metalness: isIronman ? 0.85 : archetype === 'symbiote' ? 0.35 : isHulk ? 0.04 : 0.14,
+    bumpMap: gokuGiBump,
+    bumpScale: isGoku ? 0.009 : 0,
+    roughness: isIronman ? 0.24 : archetype === 'symbiote' ? 0.22 : isGoku ? 0.44 : isHulk ? 0.62 : 0.72,
+    metalness: isIronman ? 0.85 : archetype === 'symbiote' ? 0.35 : isGoku ? 0.38 : isHulk ? 0.04 : 0.14,
   });
-  const gloveMat = isBareMonsterSkin
-    ? new THREE.MeshStandardMaterial({ color: isDino ? (palette.suit || '#15803d') : (palette.skin || '#527143'), roughness: 0.62, metalness: 0.04 })
+  const foreArmMat = isGoku
+    ? new THREE.MeshStandardMaterial({
+        color: skinToneHex,
+        bumpMap: gokuSkinBump,
+        bumpScale: 0.008,
+        roughness: 0.58,
+        metalness: 0.06,
+      })
+    : sleeveMat;
+  const gokuBlueBandMat = isGoku
+    ? new THREE.MeshStandardMaterial({
+        color: '#00e5ff',
+        emissive: new THREE.Color('#00b8d4'),
+        emissiveIntensity: 0.42,
+        bumpMap: gokuGiBump,
+        bumpScale: 0.008,
+        roughness: 0.28,
+        metalness: 0.62,
+      })
+    : null;
+  const gloveMat = isGoku
+    ? foreArmMat
+    : isBareMonsterSkin
+      ? new THREE.MeshStandardMaterial({ color: isDino ? (palette.suit || '#15803d') : (palette.skin || '#527143'), roughness: 0.62, metalness: 0.04 })
+      : new THREE.MeshStandardMaterial({
+          map: coversHands ? null : gloveTex,
+          color: coversHands ? (palette.gloves || palette.suit) : 0xffffff,
+          roughness: isIronman ? 0.20 : archetype === 'symbiote' ? 0.20 : 0.38,
+          metalness: isIronman ? 0.88 : coversHands ? 0.22 : 0.28,
+        });
+  const trimMat = isGoku
+    ? foreArmMat
     : new THREE.MeshStandardMaterial({
-        map: coversHands ? null : gloveTex,
-        color: coversHands ? (palette.gloves || palette.suit) : 0xffffff,
-        roughness: isIronman ? 0.20 : archetype === 'symbiote' ? 0.20 : 0.38,
-        metalness: isIronman ? 0.88 : coversHands ? 0.22 : 0.28,
+        color: effectiveGlove.knuckle || '#0f172a',
+        roughness: 0.48,
+        metalness: 0.35,
       });
-  const trimMat = new THREE.MeshStandardMaterial({
-    color: effectiveGlove.knuckle || '#0f172a',
-    roughness: 0.48,
-    metalness: 0.35,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: effectiveGlove.accent,
-    roughness: 0.28,
-    metalness: 0.60,
-    emissive: (isRgbGlove || isIronman)
-      ? new THREE.Color(effectiveGlove.accent)
-      : isStormGlove
-        ? new THREE.Color('#9333ea')
-        : new THREE.Color(0x000000),
-    emissiveIntensity: isRgbGlove ? 0.88 : isIronman ? 0.55 : isStormGlove ? 0.52 : 0,
-    userData: isRgbGlove ? { isRgbMat: true } : {},
-  });
+  const accentMat = isGoku
+    ? gokuBlueBandMat
+    : new THREE.MeshStandardMaterial({
+        color: effectiveGlove.accent,
+        roughness: 0.28,
+        metalness: 0.60,
+        emissive: (isRgbGlove || isIronman)
+          ? new THREE.Color(effectiveGlove.accent)
+          : isStormGlove
+            ? new THREE.Color('#9333ea')
+            : new THREE.Color(0x000000),
+        emissiveIntensity: isRgbGlove ? 0.88 : isIronman ? 0.55 : isStormGlove ? 0.52 : 0,
+        userData: isRgbGlove ? { isRgbMat: true } : {},
+      });
   if (isRgbGlove) {
     ANIMATED_RGB_MATERIALS.add(accentMat);
   }
@@ -3363,7 +3396,7 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   const armRoot = new THREE.Group();
   const shoulderOrigin = new THREE.Vector3(isRight ? 0.235 : -0.225, -0.275, 0.22);
 
-  const armR = isHulk ? 0.052 : 0.041;
+  const armR = isHulk ? 0.052 : isGoku ? 0.0445 : 0.041;
   const upperArmGroup = new THREE.Group();
   const upperGeo = latheProfile(
     [
@@ -3379,25 +3412,43 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   );
   const upperMesh = new THREE.Mesh(upperGeo, sleeveMat);
   upperArmGroup.add(upperMesh);
+  if (isGoku && gokuBlueBandMat) {
+    // Blue undershirt edge peeking out under Goku's orange short Gi sleeve
+    const giCuffBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(armR * 0.94, armR * 0.90, 0.036, 18),
+      gokuBlueBandMat
+    );
+    giCuffBand.position.y = 0.242;
+    upperArmGroup.add(giCuffBand);
+  }
   armRoot.add(upperArmGroup);
 
   const foreArmGroup = new THREE.Group();
   const foreGeo = latheProfile(
-    [
-      [0.008, -armR * 0.45],
-      [armR * 0.82, -armR * 0.20],
-      [armR * 0.90, 0.0],
-      [armR * 0.80, 0.14],
-      [armR * 0.70, 0.246],
-      [0.008, 0.256],
-    ],
+    isGoku
+      ? [
+          [0.008, -armR * 0.45],
+          [armR * 0.86, -armR * 0.18],
+          [armR * 0.98, 0.02],
+          [armR * 0.86, 0.14],
+          [armR * 0.74, 0.246],
+          [0.008, 0.256],
+        ]
+      : [
+          [0.008, -armR * 0.45],
+          [armR * 0.82, -armR * 0.20],
+          [armR * 0.90, 0.0],
+          [armR * 0.80, 0.14],
+          [armR * 0.70, 0.246],
+          [0.008, 0.256],
+        ],
     20
   );
-  const foreMesh = new THREE.Mesh(foreGeo, sleeveMat);
+  const foreMesh = new THREE.Mesh(foreGeo, foreArmMat);
   foreArmGroup.add(foreMesh);
   armRoot.add(foreArmGroup);
 
-  // Sculpted 3D Glove Hand (armRoot space: -Z forward to muzzle, +Z back to camera, +Y up)
+  // Sculpted 3D Glove / Saiyan Hand (armRoot space: -Z forward to muzzle, +Z back to camera, +Y up)
   const handMount = new THREE.Group();
   const rightHandNode = new THREE.Group();
   const handRoll = new THREE.Group();
@@ -3409,14 +3460,15 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
   const gloveApi = createGloveHand({
     isLeft,
     gloveId: effectiveGlove.id || 'tactical_default',
-    scale: isHulk ? 0.92 : 0.98,
+    scale: isHulk ? 0.92 : isGoku ? 1.02 : 0.98,
     gloveSkin: effectiveGlove,
     gloveMat,
     accentMat,
     knuckleMat: trimMat,
     isHulk,
     isDino,
-    coversHands,
+    isGoku,
+    coversHands: coversHands || isGoku,
   });
   // Rotate +PI/2 around X:
   // local -Y (fingers) -> -Z (forward along barrel)

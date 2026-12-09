@@ -234,6 +234,7 @@ export function createGloveHand({
   knuckleMat: knuckleOverride = null,
   isHulk = false,
   isDino = false,
+  isGoku = false,
   coversHands = false,
 } = {}) {
   const th = resolveGloveTheme(gloveId, gloveSkin);
@@ -243,8 +244,10 @@ export function createGloveHand({
   const group = new THREE.Group();
   group.name = isLeft ? 'glove_left' : 'glove_right';
 
-  const gloveTex = (!matOverride && !isHulk && !isDino && gCatalog) ? createGloveTexture(gCatalog) : null;
-  const cuffMat = matOverride || makeMat(gloveTex ? 0xffffff : th.cuff, { map: gloveTex, roughness: th.rough, metalness: th.metal });
+  const gloveTex = (!matOverride && !isHulk && !isDino && !isGoku && gCatalog) ? createGloveTexture(gCatalog) : null;
+  const cuffMat = (isGoku && accentOverride)
+    ? accentOverride
+    : (matOverride || makeMat(gloveTex ? 0xffffff : th.cuff, { map: gloveTex, roughness: th.rough, metalness: th.metal }));
   const palmMat = matOverride || makeMat(gloveTex ? 0xffffff : th.palm, { map: gloveTex, roughness: th.rough, metalness: th.metal });
   const knuckleMat = accentOverride || makeMat(th.knuckle, {
     roughness: 0.32,
@@ -256,42 +259,64 @@ export function createGloveHand({
     knuckleMat.userData = { isRgbMat: true };
     ANIMATED_RGB_MATERIALS.add(knuckleMat);
   }
-  const fingerMat = (!coversHands && knuckleOverride)
-    ? knuckleOverride
-    : (matOverride || makeMat(th.finger, { roughness: th.rough, metalness: th.metal }));
+  const fingerMat = (isGoku && matOverride)
+    ? matOverride
+    : ((!coversHands && knuckleOverride)
+        ? knuckleOverride
+        : (matOverride || makeMat(th.finger, { roughness: th.rough, metalness: th.metal })));
 
   if (!isHulk && !isDino) {
-    const cuff = new THREE.Mesh(
-      latheProfile(
-        [
-          [0.032, -0.052],
-          [0.036, -0.024],
-          [0.035, 0],
-          [0.006, 0.004],
-        ],
-        18,
-        1.04,
-        0.90
-      ),
-      cuffMat
-    );
-    group.add(cuff);
+    if (isGoku) {
+      // Goku's iconic royal-blue cloth wristband (munhequeira) cleanly wrapped over wrist
+      const gokuWristband = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.036, -0.052],
+            [0.041, -0.024],
+            [0.040, 0.012],
+            [0.036, 0.036],
+            [0.008, 0.042],
+          ],
+          18,
+          1.05,
+          0.92
+        ),
+        cuffMat
+      );
+      group.add(gokuWristband);
+    } else {
+      const cuff = new THREE.Mesh(
+        latheProfile(
+          [
+            [0.032, -0.052],
+            [0.036, -0.024],
+            [0.035, 0],
+            [0.006, 0.004],
+          ],
+          18,
+          1.04,
+          0.90
+        ),
+        cuffMat
+      );
+      group.add(cuff);
 
-    const strap = new THREE.Mesh(
-      new THREE.TorusGeometry(0.0365, 0.0045, 10, 20),
-      knuckleMat
-    );
-    strap.rotation.x = Math.PI / 2;
-    strap.scale.set(1.04, 0.90, 1);
-    strap.position.y = -0.020;
-    group.add(strap);
+      const strap = new THREE.Mesh(
+        new THREE.TorusGeometry(0.0365, 0.0045, 10, 20),
+        knuckleMat
+      );
+      strap.rotation.x = Math.PI / 2;
+      strap.scale.set(1.04, 0.90, 1);
+      strap.position.y = -0.020;
+      group.add(strap);
 
-    const clasp = new THREE.Mesh(
-      roundedBlock(0.020, 0.012, 0.008, 0.003, 0.002),
-      knuckleMat
-    );
-    clasp.position.set(0, -0.020, 0.034);
-    group.add(clasp);
+      const clasp = new THREE.Mesh(
+        roundedBlock(0.020, 0.012, 0.008, 0.003, 0.002),
+        knuckleMat
+      );
+      clasp.position.set(0, -0.020, 0.034);
+      group.add(clasp);
+    }
   }
 
   const palm = new THREE.Mesh(
@@ -301,7 +326,7 @@ export function createGloveHand({
   palm.position.set(0, -0.082, 0.002);
   group.add(palm);
 
-  if (!isHulk && !isDino) {
+  if (!isHulk && !isDino && !isGoku) {
     const knuckleGuard = new THREE.Mesh(
       roundedBlock(0.072, 0.018, 0.015, 0.007, 0.004),
       knuckleMat
@@ -820,7 +845,11 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const skinKey = rawKey === 'soldier' ? (isTR ? 'tr_default_raider' : 'ct_default_patrol') : rawKey;
 
   if (skinKey === 'goku') {
-    return buildGokuCharacterRig({ options, createWeaponWorldMesh });
+    return buildGokuCharacterRig({
+      options,
+      createWeaponWorldMesh,
+      onModelMounted: options.onModelMounted,
+    });
   }
 
   const root = new THREE.Group();
