@@ -2381,6 +2381,8 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
   let curlAxes = new Map();
   let restQuats = new Map();
   let socketBaseQuat = new THREE.Quaternion();
+  // Keep the wrist target separate from the temporary quaternions used by the arm IK.
+  const socketTargetWorld = new THREE.Quaternion();
   let foreRefLocal = new THREE.Vector3(1, 0, 0);
   let handRefLocal = new THREE.Vector3(1, 0, 0);
   let hasSocketCalibrated = false;
@@ -2397,6 +2399,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
   let attachedHandMode = handMode || 'rifle';
   const attachedRightGrip = new THREE.Vector3(0.015, -0.056, -0.055);
   const _palmOffsetInSocket = new THREE.Vector3(-0.010, -0.014, -0.052);
+  const rotatedRightGrip = new THREE.Vector3();
   const _leftCupOffsetInSocket = new THREE.Vector3(0.014, -0.004, -0.048);
   const _catSlotOffset = new THREE.Vector3(0, 0, 0);
 
@@ -2413,12 +2416,9 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
     _catSlotOffset.set(cat.posX, cat.posY, cat.posZ);
 
     if (hasSocketCalibrated) {
-      weaponSocketSlot.position.set(
-        _palmOffsetInSocket.x - attachedRightGrip.x,
-        _palmOffsetInSocket.y - attachedRightGrip.y,
-        _palmOffsetInSocket.z - attachedRightGrip.z
-      );
       weaponSocketSlot.rotation.set(cat.rotX, cat.rotY, cat.rotZ);
+      rotatedRightGrip.copy(attachedRightGrip).applyQuaternion(weaponSocketSlot.quaternion);
+      weaponSocketSlot.position.copy(_palmOffsetInSocket).sub(rotatedRightGrip);
     } else {
       weaponSocketSlot.position.set(cat.posX, cat.posY, cat.posZ);
       weaponSocketSlot.rotation.set(cat.rotX, cat.rotY, cat.rotZ);
@@ -2483,7 +2483,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
       if (isRight) {
         _eWeapon.set(pitchW, yawW, rollW, 'YXZ');
         _qOrient.setFromEuler(_eWeapon);
-        _qTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
+        socketTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
       } else {
         const isPistolMode = (attachedHandMode || handMode) === 'pistol';
         if (isPistolMode) {
@@ -2509,16 +2509,16 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
           _qDelta.setFromEuler(_eWeapon);
           _qOrient.multiply(_qDelta).normalize();
         }
-        _qTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
+        socketTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
       }
 
       if (isRight && attachedWeaponRoot) {
-        _vPalmWorld.copy(_palmOffsetInSocket).applyQuaternion(_qTargetWorld);
+        _vPalmWorld.copy(_palmOffsetInSocket).applyQuaternion(socketTargetWorld);
         _vWristTarget.set(gx, gy, gz);
         armRoot.localToWorld(_vWristTarget);
         _vWristTarget.sub(_vPalmWorld);
       } else if (!isRight) {
-        _vPalmWorld.copy(_leftCupOffsetInSocket).applyQuaternion(_qTargetWorld);
+        _vPalmWorld.copy(_leftCupOffsetInSocket).applyQuaternion(socketTargetWorld);
         _vWristTarget.set(gx, gy, gz);
         armRoot.localToWorld(_vWristTarget);
         _vWristTarget.sub(_vPalmWorld);
@@ -2533,7 +2533,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
 
       _solveTwoBoneArmIK(upperArm, foreArm, handBone, _vWristTarget, pole, armRoot, len1, len2);
 
-      _qHandTargetW.copy(socketBaseQuat).invert().premultiply(_qTargetWorld);
+      _qHandTargetW.copy(socketBaseQuat).invert().premultiply(socketTargetWorld);
       _setBoneWorldQuaternion(handBone, _qHandTargetW);
       _alignForearmTwistToHand(
         foreArm,
