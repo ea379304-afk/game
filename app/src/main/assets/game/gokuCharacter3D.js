@@ -856,10 +856,13 @@ const COMPACT_AK_POSE = Object.freeze({
   lobbyRightElbow: Object.freeze([0.30, -0.82, 0.38]),
   lobbyLeftElbow: Object.freeze([-0.36, -0.90, 0.26]),
   lobbyRightGripX: 0.008,
-  lobbySupportGripX: -0.008,
-  lobbySupportGripY: -0.008,
+  lobbySupportGripX: -0.016,
+  lobbySupportGripY: 0.002,
+  lobbySupportGripZ: 0.055,
   hipOffset: Object.freeze({ y: -0.040, z: 0.075 }),
-  sleeveVolume: 0.26,
+  sleeveVolume: 0.42,
+  fpLeftShoulder: Object.freeze([-0.20, -0.23, -0.125]),
+  fpLeftElbow: Object.freeze([-0.48, -0.86, 0.22]),
   supportGripY: 0.004,
   supportGripZ: 0.032,
 });
@@ -1262,7 +1265,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       currentRightGripLocal.x += compactAkPose.lobbyRightGripX;
       currentLeftGripLocal.x += compactAkPose.lobbySupportGripX;
       currentLeftGripLocal.y += compactAkPose.lobbySupportGripY;
-      currentLeftGripLocal.z += compactAkPose.supportGripZ;
+      currentLeftGripLocal.z += compactAkPose.lobbySupportGripZ;
     }
     currentHandMode = currentWeaponMesh.userData?.handMode || 'rifle';
     const cat = _getCategorySocketPose(currentHandMode, false, !!isLobbyPose);
@@ -2432,6 +2435,8 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
   }
 
   const shoulderOrigin = new THREE.Vector3(isRight ? 0.20 : -0.26, isRight ? -0.24 : -0.22, isRight ? 0.12 : -0.06);
+  const compactLeftPose = !isRight ? skinOpts.compactAkPose : null;
+  if (compactLeftPose?.fpLeftShoulder) shoulderOrigin.fromArray(compactLeftPose.fpLeftShoulder);
 
   let cloned = null;
   let upperArm = null;
@@ -2589,7 +2594,7 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
 
       const pole = isRight
         ? _vPole.set(0.66, -0.78, 0.22)
-        : _vPole.set(-0.66, -0.78, 0.20);
+        : compactLeftPose?.fpLeftElbow ? _vPole.fromArray(compactLeftPose.fpLeftElbow) : _vPole.set(-0.66, -0.78, 0.20);
 
       _solveTwoBoneArmIK(upperArm, foreArm, handBone, _vWristTarget, pole, armRoot, len1, len2);
 
