@@ -844,13 +844,20 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const rawKey = resolveSkinKey(rawSkinId);
   const skinKey = rawKey === 'soldier' ? (isTR ? 'tr_default_raider' : 'ct_default_patrol') : rawKey;
 
-  if (skinKey === 'goku') {
-    return buildGokuCharacterRig({
-      options,
-      createWeaponWorldMesh,
-      onModelMounted: options.onModelMounted,
-    });
-  }
+  return buildGokuCharacterRig({
+    options: {
+      ...options,
+      skinKey,
+      agentSkin: catalogAgent || options.agentSkin,
+      gloveSkin: resolvedGlove || options.gloveSkin,
+      gloveId: resolvedGloveId,
+    },
+    createWeaponWorldMesh,
+    onModelMounted: options.onModelMounted,
+  });
+}
+
+function _buildLegacyGeometricFallbackUnused(skinKey, catalogAgent, resolvedGloveId, options, createWeaponWorldMesh) {
 
   const root = new THREE.Group();
   root.name = `skin_${skinKey}`;

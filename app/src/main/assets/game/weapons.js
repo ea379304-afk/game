@@ -2,13 +2,10 @@ import * as THREE from 'three';
 import {
   createProceduralWeaponMaterial,
   createStatTrackBadgeTexture,
-  createGloveTexture,
   createC4LcdTexture,
-  getClothCreaseBumpTexture,
-  ANIMATED_RGB_MATERIALS,
 } from './skinMaterial.js';
-import { AGENT_SKINS, GLOVE_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
-import { createGloveHand, latheProfile } from './characterModel3D.js';
+import { SKINS_CATALOG_40 } from './skinsData.js';
+import { createCyberpunkFirstPersonArmPair } from './gokuCharacter3D.js';
 import { ALL_KNIVES_CATALOG, buildKnifeMesh } from './matchFlowAndArsenal3D.js';
 import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsAndBallistics.js';
 
@@ -769,10 +766,12 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     });
     knifeHolder = new THREE.Group();
     knifeHolder.name = 'knife_holder';
-    // Faca posicionada em pé na vertical (+Y) encaixada dentro da mão fechada em punho,
-    // com o gume apontado para frente (-Z). No ataque, rotaciona X de +PI/2 até 0 (reta para frente).
-    knifeHolder.position.set(0.014, -0.010, -0.092);
-    knifeHolder.rotation.set(Math.PI * 0.5, Math.PI, 0);
+    // Faca empunhada firmemente dentro da mão direita fechada:
+    // - Karambit: lâmina curva apontando para frente e levemente para baixo (sem bater no antebraço)
+    // - Bayonet/Butterfly: lâmina apontando para frente e para cima fora do punho
+    const isKarambit = weaponId === 'karambit';
+    knifeHolder.position.set(0.014, isKarambit ? -0.012 : -0.010, -0.092);
+    knifeHolder.rotation.set(isKarambit ? (Math.PI * 0.14) : (-Math.PI * 0.28), Math.PI, isKarambit ? 0.06 : -0.05);
     knifeHolder.add(builtKnife.mesh);
     weaponRoot.add(knifeHolder);
     knifeRig = builtKnife;
@@ -783,7 +782,7 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
         handleR: builtKnife.rightHandlePivot,
       };
     }
-    rightGripAnchor.set(0.014, -0.012, -0.092);
+    rightGripAnchor.set(0.014, isKarambit ? -0.012 : -0.010, -0.092);
     muzzlePos.set(0, 0.22, -0.10);
   } else if (weaponId === 'g22') {
     // =========================================================================
@@ -3300,260 +3299,6 @@ export function createWeaponSpecialEffects(weaponRoot, skinMeta, isKnife = false
   };
 }
 
-// =========================================================================
-// ARTICULATED SCULPTED LATHE ARMS + buildDetailedGloveHand (ZERO BALL JOINTS)
-// =========================================================================
-function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin = null, handMode = 'rifle') {
-  const palette = charPalette || AGENT_SKINS[0].palette;
-  const archetype = agentSkin?.archetype || '';
-  const coversHands = !!agentSkin?.coversHands;
-  const isLeft = !isRight;
-
-  // Skins completas que cobrem as mãos ocultam a luva customizada e usam a própria mão/armadura da skin
-  const effectiveGlove = (coversHands || !gloveSkin) ? {
-    id: 'skin_integrated',
-    primary: palette.gloves || palette.suit || '#1e293b',
-    accent: palette.gloveAccent || palette.visor || '#38bdf8',
-    knuckle: palette.vest || '#0f172a',
-  } : gloveSkin;
-
-  const isHulk = false;
-  const isDino = archetype === 'dinossauro';
-  const isGoku = archetype === 'goku' || agentSkin?.id === 'tr_goku';
-  const isBareMonsterSkin = coversHands && (isHulk || isDino);
-  const isIronman = archetype === 'ironman';
-  const isRgbGlove = !coversHands && !isGoku && !!effectiveGlove.hasRgbEffect;
-  const isStormGlove = !coversHands && !isGoku && !!effectiveGlove.hasDarkStormEffect;
-
-  const gloveTex = (!isGoku && !coversHands) ? createGloveTexture(effectiveGlove) : null;
-  const skinToneHex = isGoku ? '#d8a682' : (palette.skin || '#f1c29b');
-  const gokuSkinBump = isGoku ? getClothCreaseBumpTexture('cargo') : null;
-  const gokuGiBump = isGoku ? getClothCreaseBumpTexture('armor') : null;
-
-  const sleeveColor = isHulk ? (palette.skin || '#527143') : (isGoku ? '#181c24' : palette.suit);
-  const sleeveMat = new THREE.MeshStandardMaterial({
-    color: sleeveColor,
-    bumpMap: gokuGiBump,
-    bumpScale: isGoku ? 0.009 : 0,
-    roughness: isIronman ? 0.24 : archetype === 'symbiote' ? 0.22 : isGoku ? 0.44 : isHulk ? 0.62 : 0.72,
-    metalness: isIronman ? 0.85 : archetype === 'symbiote' ? 0.35 : isGoku ? 0.38 : isHulk ? 0.04 : 0.14,
-  });
-  const foreArmMat = isGoku
-    ? new THREE.MeshStandardMaterial({
-        color: skinToneHex,
-        bumpMap: gokuSkinBump,
-        bumpScale: 0.008,
-        roughness: 0.58,
-        metalness: 0.06,
-      })
-    : sleeveMat;
-  const gokuBlueBandMat = isGoku
-    ? new THREE.MeshStandardMaterial({
-        color: '#00e5ff',
-        emissive: new THREE.Color('#00b8d4'),
-        emissiveIntensity: 0.42,
-        bumpMap: gokuGiBump,
-        bumpScale: 0.008,
-        roughness: 0.28,
-        metalness: 0.62,
-      })
-    : null;
-  const gloveMat = isGoku
-    ? foreArmMat
-    : isBareMonsterSkin
-      ? new THREE.MeshStandardMaterial({ color: isDino ? (palette.suit || '#15803d') : (palette.skin || '#527143'), roughness: 0.62, metalness: 0.04 })
-      : new THREE.MeshStandardMaterial({
-          map: coversHands ? null : gloveTex,
-          color: coversHands ? (palette.gloves || palette.suit) : 0xffffff,
-          roughness: isIronman ? 0.20 : archetype === 'symbiote' ? 0.20 : 0.38,
-          metalness: isIronman ? 0.88 : coversHands ? 0.22 : 0.28,
-        });
-  const trimMat = isGoku
-    ? foreArmMat
-    : new THREE.MeshStandardMaterial({
-        color: effectiveGlove.knuckle || '#0f172a',
-        roughness: 0.48,
-        metalness: 0.35,
-      });
-  const accentMat = isGoku
-    ? gokuBlueBandMat
-    : new THREE.MeshStandardMaterial({
-        color: effectiveGlove.accent,
-        roughness: 0.28,
-        metalness: 0.60,
-        emissive: (isRgbGlove || isIronman)
-          ? new THREE.Color(effectiveGlove.accent)
-          : isStormGlove
-            ? new THREE.Color('#9333ea')
-            : new THREE.Color(0x000000),
-        emissiveIntensity: isRgbGlove ? 0.88 : isIronman ? 0.55 : isStormGlove ? 0.52 : 0,
-        userData: isRgbGlove ? { isRgbMat: true } : {},
-      });
-  if (isRgbGlove) {
-    ANIMATED_RGB_MATERIALS.add(accentMat);
-  }
-
-  const armRoot = new THREE.Group();
-  const shoulderOrigin = new THREE.Vector3(isRight ? 0.235 : -0.225, -0.275, 0.22);
-
-  const armR = isHulk ? 0.052 : isGoku ? 0.0445 : 0.041;
-  const upperArmGroup = new THREE.Group();
-  const upperGeo = latheProfile(
-    [
-      [0.008, -armR * 0.40],
-      [armR * 0.94, -armR * 0.15],
-      [armR * 1.04, 0.04],
-      [armR * 0.96, 0.16],
-      [armR * 0.90, 0.26],
-      [armR * 0.78, 0.26 + armR * 0.28],
-      [0.008, 0.26 + armR * 0.42],
-    ],
-    20
-  );
-  const upperMesh = new THREE.Mesh(upperGeo, sleeveMat);
-  upperArmGroup.add(upperMesh);
-  if (isGoku && gokuBlueBandMat) {
-    // Blue undershirt edge peeking out under Goku's orange short Gi sleeve
-    const giCuffBand = new THREE.Mesh(
-      new THREE.CylinderGeometry(armR * 0.94, armR * 0.90, 0.036, 18),
-      gokuBlueBandMat
-    );
-    giCuffBand.position.y = 0.242;
-    upperArmGroup.add(giCuffBand);
-  }
-  armRoot.add(upperArmGroup);
-
-  const foreArmGroup = new THREE.Group();
-  const foreGeo = latheProfile(
-    isGoku
-      ? [
-          [0.008, -armR * 0.45],
-          [armR * 0.86, -armR * 0.18],
-          [armR * 0.98, 0.02],
-          [armR * 0.86, 0.14],
-          [armR * 0.74, 0.246],
-          [0.008, 0.256],
-        ]
-      : [
-          [0.008, -armR * 0.45],
-          [armR * 0.82, -armR * 0.20],
-          [armR * 0.90, 0.0],
-          [armR * 0.80, 0.14],
-          [armR * 0.70, 0.246],
-          [0.008, 0.256],
-        ],
-    20
-  );
-  const foreMesh = new THREE.Mesh(foreGeo, foreArmMat);
-  foreArmGroup.add(foreMesh);
-  armRoot.add(foreArmGroup);
-
-  // Sculpted 3D Glove / Saiyan Hand (armRoot space: -Z forward to muzzle, +Z back to camera, +Y up)
-  const handMount = new THREE.Group();
-  const rightHandNode = new THREE.Group();
-  const handRoll = new THREE.Group();
-  const rollZ = isRight
-    ? (handMode === 'knife' ? Math.PI * 0.48 : Math.PI * 0.44)
-    : (handMode === 'pistol' ? -Math.PI * 0.40 : -Math.PI * 0.20);
-  handRoll.rotation.z = rollZ;
-
-  const gloveApi = createGloveHand({
-    isLeft,
-    gloveId: effectiveGlove.id || 'tactical_default',
-    scale: isHulk ? 0.92 : isGoku ? 1.02 : 0.98,
-    gloveSkin: effectiveGlove,
-    gloveMat,
-    accentMat,
-    knuckleMat: trimMat,
-    isHulk,
-    isDino,
-    isGoku,
-    coversHands: coversHands || isGoku,
-  });
-  // Rotate +PI/2 around X:
-  // local -Y (fingers) -> -Z (forward along barrel)
-  // local +Y (cuff at y=0) -> +Z (backward onto forearm)
-  // local -Z (palm face) -> +Y (upward into bottom of handguard/grip)
-  // local +Z (dorsum) -> -Y (downward)
-  const palmOffsetY = isRight ? -0.014 : -0.015;
-  const wristCuffZ = 0.076;
-  gloveApi.group.rotation.x = Math.PI / 2;
-  gloveApi.group.position.set(0, palmOffsetY, wristCuffZ);
-  handRoll.add(gloveApi.group);
-  rightHandNode.add(handRoll);
-  handMount.add(rightHandNode);
-  armRoot.add(handMount);
-
-  const setGripPose = (gripAmount = 0.78, immediate = false) => {
-    gloveApi.setFingerPose(gripAmount, immediate);
-  };
-  setGripPose(handMode === 'knife' ? 0.96 : 0.78, true);
-
-  const _up = new THREE.Vector3(0, 1, 0);
-  const _dir = new THREE.Vector3();
-  const _dirNorm = new THREE.Vector3();
-  const _palmPos = new THREE.Vector3();
-  const _cuffPos = new THREE.Vector3();
-  const _elbowPos = new THREE.Vector3();
-  const cuffLocalZ = wristCuffZ - 0.008;
-
-  const poseToWrist = (wristTarget, wristOrient = null) => {
-    const wx = clampAngle(wristTarget.x, -0.42, 0.42);
-    const wy = clampAngle(wristTarget.y, -0.42, 0.24);
-    const wz = clampAngle(wristTarget.z, -0.68, 0.14);
-    _palmPos.set(wx, wy, wz);
-
-    // Subtle natural wrist yaw/pitch angled slightly inward along weapon (NOT Group.lookAt which flips +Z!)
-    const yawWrist = (isRight ? -0.10 : 0.14) + (wristOrient?.yaw || 0);
-    const pitchWrist = 0.04 + (wristOrient?.pitch || 0);
-    const curRollZ = rollZ + (wristOrient?.roll || 0);
-    handRoll.rotation.z = curRollZ;
-
-    handMount.position.copy(_palmPos);
-    handMount.rotation.set(pitchWrist, yawWrist, 0);
-
-    // Compute exact cuff center in armRoot coordinates so forearm inserts cleanly into the wrist collar
-    const cosY = Math.cos(yawWrist);
-    const sinY = Math.sin(yawWrist);
-    const locX = -palmOffsetY * Math.sin(curRollZ);
-    const locY = palmOffsetY * Math.cos(curRollZ);
-    _cuffPos.set(
-      wx + locX * cosY + cuffLocalZ * sinY,
-      wy + locY - cuffLocalZ * Math.sin(pitchWrist),
-      wz - locX * sinY + cuffLocalZ * cosY
-    );
-
-    _elbowPos.addVectors(shoulderOrigin, _cuffPos).multiplyScalar(0.5);
-    _elbowPos.y = clampAngle(_elbowPos.y - 0.09, -0.48, -0.05);
-    _elbowPos.x += isRight ? 0.075 : -0.075;
-
-    _dir.subVectors(_elbowPos, shoulderOrigin);
-    const uLen = Math.max(0.06, _dir.length());
-    _dirNorm.copy(_dir).divideScalar(uLen);
-    upperArmGroup.position.copy(shoulderOrigin);
-    upperArmGroup.quaternion.setFromUnitVectors(_up, _dirNorm);
-    upperMesh.scale.y = uLen / 0.26;
-
-    _dir.subVectors(_cuffPos, _elbowPos);
-    const fLen = Math.max(0.06, _dir.length());
-    _dirNorm.copy(_dir).divideScalar(fLen);
-    foreArmGroup.position.copy(_elbowPos);
-    foreArmGroup.quaternion.setFromUnitVectors(_up, _dirNorm);
-    foreMesh.scale.y = fLen / 0.258;
-  };
-
-  return {
-    armRoot,
-    handGroup: handMount,
-    rightHandNode,
-    poseToWrist,
-    setGripPose,
-    setFingerPose: gloveApi.setFingerPose,
-    updateFingers: gloveApi.updateFingers,
-    shoulderOrigin,
-  };
-}
-
 function createRealisticMuzzleFlashGroup(muzzlePos, isSuppressed = false) {
   const flashGroup = new THREE.Group();
   flashGroup.position.copy(muzzlePos);
@@ -3700,11 +3445,34 @@ export function createWeaponViewModel(
     handMode = sculpted.handMode;
   }
 
-  root.add(weaponRoot);
+  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair(handMode, { agentSkin, gloveSkin });
 
-  const rightArm = buildArticulatedArm(charPalette, true, gloveSkin, agentSkin, handMode);
-  const leftArm = buildArticulatedArm(charPalette, false, gloveSkin, agentSkin, handMode);
+  const isSuppressed = weaponId === 'usp' || weaponId === 'm4a1';
+  const flash = createRealisticMuzzleFlashGroup(muzzlePos, isSuppressed);
+  weaponRoot.add(flash.group);
 
+  if (detailedRig?.onModelMounted) {
+    detailedRig.onModelMounted(() => {
+      rightGripAnchor.copy(detailedRig.rightGripAnchor);
+      leftGripAnchor.copy(detailedRig.leftGripAnchor);
+      muzzlePos.copy(detailedRig.muzzlePoint.position);
+      flash.group.position.copy(muzzlePos);
+      rightArm.attachWeaponToSocket(weaponRoot, {
+        rightGripAnchor,
+        leftGripAnchor,
+        handMode,
+        weaponId,
+      });
+    });
+  }
+
+  // Couple weaponRoot directly into rightArm.weaponSocket (parented on real r hand_011)
+  rightArm.attachWeaponToSocket(weaponRoot, {
+    rightGripAnchor,
+    leftGripAnchor,
+    handMode,
+    weaponId,
+  });
   rightArm.poseToWrist(rightGripAnchor);
   if (handMode === 'knife') {
     rightArm.setFingerPose({ thumb: 0.92, index: 0.98, middle: 1.0, ring: 1.0, pinky: 1.0 }, true);
@@ -3733,10 +3501,6 @@ export function createWeaponViewModel(
 
   root.add(rightArm.armRoot, leftArm.armRoot);
 
-  const isSuppressed = weaponId === 'usp' || weaponId === 'm4a1';
-  const flash = createRealisticMuzzleFlashGroup(muzzlePos, isSuppressed);
-  root.add(flash.group);
-
   const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(skinId));
   const isKnifeW = handMode === 'knife';
   const allowFx = !(isKnifeW && Number(skinId) <= 0 && weaponId !== 'gold_knife');
@@ -3748,6 +3512,7 @@ export function createWeaponViewModel(
   return {
     group: root,
     weaponRoot,
+    weaponSocket: rightArm.weaponSocket,
     detailedRig,
     magMesh,
     boltMesh,
@@ -3945,8 +3710,7 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
 
   root.add(c4Group);
 
-  const leftArm = buildArticulatedArm(charPalette, false, gloveSkin, agentSkin);
-  const rightArm = buildArticulatedArm(charPalette, true, gloveSkin, agentSkin);
+  const { leftArm, rightArm } = createCyberpunkFirstPersonArmPair('c4');
   leftArm.poseToWrist(new THREE.Vector3(-0.068, -0.06, -0.29));
   rightArm.poseToWrist(new THREE.Vector3(0.045, -0.02, -0.25));
   root.add(leftArm.armRoot, rightArm.armRoot);
@@ -4033,8 +3797,7 @@ export function createDefuserViewModel(charPalette = null, gloveSkin = null, age
   }
 
   root.add(unit);
-  const rightArm = buildArticulatedArm(charPalette, true, gloveSkin, agentSkin);
-  const leftArm = buildArticulatedArm(charPalette, false, gloveSkin, agentSkin);
+  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair('defuser');
   rightArm.poseToWrist(new THREE.Vector3(0.06, -0.065, -0.24));
   leftArm.poseToWrist(new THREE.Vector3(-0.07, -0.08, -0.28));
   root.add(rightArm.armRoot, leftArm.armRoot);
@@ -4075,8 +3838,20 @@ export function createWeaponWorldMesh(weaponId, skinId = 0, isStatTrack = false,
   weaponRoot.userData.rightGripAnchor = rightGripAnchor.clone();
   weaponRoot.userData.leftGripAnchor = leftGripAnchor.clone();
   weaponRoot.userData.handMode = handMode;
+  if (detailedRig?.onModelMounted) {
+    detailedRig.onModelMounted(() => {
+      weaponRoot.userData.rightGripAnchor.copy(detailedRig.rightGripAnchor);
+      weaponRoot.userData.leftGripAnchor.copy(detailedRig.leftGripAnchor);
+      weaponRoot.traverse((m) => {
+        if ((m.isMesh || m.isSkinnedMesh) && !m.userData?.isFx) m.castShadow = true;
+      });
+      if (typeof weaponRoot.userData.onWeaponModelReady === 'function') {
+        try { weaponRoot.userData.onWeaponModelReady(weaponRoot); } catch {}
+      }
+    });
+  }
   weaponRoot.traverse((m) => {
-    if (m.isMesh && !m.userData?.isFx) m.castShadow = true;
+    if ((m.isMesh || m.isSkinnedMesh) && !m.userData?.isFx) m.castShadow = true;
   });
   return weaponRoot;
 }

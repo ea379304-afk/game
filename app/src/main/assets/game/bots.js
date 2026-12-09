@@ -381,7 +381,6 @@ export class BotManager {
   }
 
   _createBotEntity({ id, name, team, slotIndex = 0, spawnX, spawnY, spawnZ, weaponId, weaponSkinId, agentSkin, gloveSkin, difficulty, kills, deaths, money, ladderIdx, hasC4, gameMode }) {
-    const isGokuAgent = agentSkin?.id === 'tr_goku' || agentSkin?.archetype === 'goku';
     let pendingBotRef = null;
     const registerGlbMeshes = (meshes) => {
       if (!pendingBotRef || !Array.isArray(meshes)) return;
@@ -390,7 +389,12 @@ export class BotManager {
         if (!m || (!m.isMesh && !m.isSkinnedMesh)) continue;
         if (!m.userData) m.userData = {};
         const nm = String(m.name || '').toLowerCase();
-        const zone = /(head|hair|helmet|visor|face|mask)/.test(nm) ? 'head' : 'auto';
+        let zone = 'auto';
+        if (/(object_72|object_74|object_76|object_78|head|hair|helmet|visor|face|mask|hood|hat|glass|eye)/.test(nm)) {
+          zone = 'head';
+        } else if (/(object_68|arm|forearm|elbow|hand|wrist)/.test(nm)) {
+          zone = 'limb';
+        }
         m.userData.bot = pendingBotRef;
         m.userData.zone = zone;
         if (!pendingBotRef.hitMeshes.includes(m)) {
@@ -399,46 +403,19 @@ export class BotManager {
       }
     };
 
-    let op;
-    if (isGokuAgent) {
-      op = buildSkinCharacter(
-        agentSkin?.id || 'tr_goku',
-        gloveSkin?.id || 'glove_tactical_black',
-        {
-          team,
-          agentSkin,
-          gloveSkin,
-          weaponId,
-          weaponSkinId,
-          isStatTrack: false,
-          onModelMounted: (_sceneObj, meshes) => registerGlbMeshes(meshes),
-        }
-      );
-    } else {
-      try {
-        op = buildSkinCharacter(
-          agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
-          gloveSkin?.id || 'glove_tactical_black',
-          {
-            team,
-            agentSkin,
-            gloveSkin,
-            weaponId,
-            weaponSkinId,
-            isStatTrack: false,
-          }
-        );
-      } catch (err) {
-        console.warn('Bot buildSkinCharacter fallback to default operator:', err);
-        const fallbackId = team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider';
-        op = buildSkinCharacter(fallbackId, 'glove_tactical_black', {
-          team,
-          weaponId,
-          weaponSkinId,
-          isStatTrack: false,
-        });
+    const op = buildSkinCharacter(
+      agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+      gloveSkin?.id || 'glove_tactical_black',
+      {
+        team,
+        agentSkin,
+        gloveSkin,
+        weaponId,
+        weaponSkinId,
+        isStatTrack: false,
+        onModelMounted: (_sceneObj, meshes) => registerGlbMeshes(meshes),
       }
-    }
+    );
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const preserveSpawnY = this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab';
@@ -1552,6 +1529,7 @@ export class BotManager {
         resolveHorizontalCollision(bot.pos, this.map.isGlbMap ? 0.30 : 0.42, this.map.colliders, bot.pos.y, 1.65, null, this.map);
         bot.stuckTimer = 0.25;
         bot._wantsMoveThisTick = true;
+        bot.targetYaw = Math.atan2(-pullDx, -pullDz);
         return true;
       }
     }
@@ -2558,9 +2536,10 @@ export class BotManager {
         const speed = weapon.moveSpeed * speedMultUrgency * tune.speedMult;
         const lookTarget = (bot.threatPos && nowSec - bot.lastThreatTime < 4.0) ? bot.threatPos : null;
         const avoidThreat = (bot.threatPos && nowSec - bot.lastThreatTime < 7.0 && bot.role === 'flank' && !bot._isPrimaryDefuser) ? bot.threatPos : null;
-        this._moveAlongNavMesh(bot, dest, speed, dt, playerState, lookTarget, avoidThreat);
+        const moved = this._moveAlongNavMesh(bot, dest, speed, dt, playerState, lookTarget, avoidThreat);
         if (!lookTarget) {
-          bot.targetYaw += Math.sin(bot.scanPhase) * 0.16;
+          const baseYaw = moved ? bot.targetYaw : Math.atan2(-(dest.x - bot.pos.x), -(dest.z - bot.pos.z));
+          bot.targetYaw = baseYaw + Math.sin(bot.scanPhase) * 0.12;
         }
         bot.walkPhase += dt * 10;
         if (shouldPoseThisFrame) this._applyBotPose(bot, bot.walkPhase, false, !!lookTarget, bot.recoilVis, dt, lookTarget);

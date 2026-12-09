@@ -12,12 +12,33 @@ import {
   buildDetailedWeaponMesh,
   DETAILED_WEAPON_IDS,
   TacticalBallisticsController,
+  preloadAk47Glb,
+  isAk47GlbReady,
+  computeAccurateObjectBox,
 } from './tacticalWeaponsAndBallistics.js';
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
-import { buildGokuCharacterRig, preloadGokuGlb, isGokuGlbReady } from './gokuCharacter3D.js';
+import { buildGokuCharacterRig, preloadGokuGlb, isGokuGlbReady, onGokuGlbReady } from './gokuCharacter3D.js';
+import {
+  preloadCoreAssets,
+  createCharacterInstance,
+  attachWeaponToRig,
+  resolveWeaponPreset,
+  auditSceneAndRigs,
+  attachWeaponWithAnimation,
+  WEAPON_SOCKET_PRESETS,
+} from './fps-rig-ak47-fix.js';
 import { disposeObject3D, updateAnimatedSkinMaterials, getClothCreaseBumpTexture } from './skinMaterial.js';
-if (typeof globalThis !== 'undefined' && typeof globalThis.getClothCreaseBumpTexture !== 'function') {
-  globalThis.getClothCreaseBumpTexture = getClothCreaseBumpTexture;
+if (typeof globalThis !== 'undefined') {
+  if (typeof globalThis.getClothCreaseBumpTexture !== 'function') {
+    globalThis.getClothCreaseBumpTexture = getClothCreaseBumpTexture;
+  }
+  globalThis.preloadCoreAssets = preloadCoreAssets;
+  globalThis.createCharacterInstance = createCharacterInstance;
+  globalThis.attachWeaponToRig = attachWeaponToRig;
+  globalThis.resolveWeaponPreset = resolveWeaponPreset;
+  globalThis.auditSceneAndRigs = auditSceneAndRigs;
+  globalThis.attachWeaponWithAnimation = attachWeaponWithAnimation;
+  globalThis.WEAPON_SOCKET_PRESETS = WEAPON_SOCKET_PRESETS;
 }
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
 import { buildMap, MAPS_META, preloadFirstMapGlb, preloadProvinceMapGlb, preloadRustMapGlb, preloadZone9MapGlb, resolveCSMapId } from './map.js';
@@ -86,10 +107,12 @@ class StandoffEngine {
     this.viewmodelScene = new THREE.Scene();
     this.viewmodelCamera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.02, 12);
     this.viewmodelScene.add(this.viewmodelCamera);
-    const vmHemi = new THREE.HemisphereLight(0xfff7ed, 0x334155, 1.35);
+    const vmHemi = new THREE.HemisphereLight(0xfff7ed, 0x334155, 1.45);
     const vmKey = new THREE.DirectionalLight(0xffffff, 1.25);
     vmKey.position.set(1.5, 3.0, 2.0);
-    this.viewmodelScene.add(vmHemi, vmKey);
+    const vmFill = new THREE.DirectionalLight(0xe2e8f0, 0.85);
+    vmFill.position.set(-1.8, 1.2, 1.5);
+    this.viewmodelScene.add(vmHemi, vmKey, vmFill);
 
     // 3. Interactive 3D Lobby Stage Scene
     this.lobbyScene = new THREE.Scene();
@@ -310,9 +333,22 @@ class StandoffEngine {
     this.applySavedSettings();
     this.hud.applyHudLayout(this.save.hudLayout);
     this.hud.setInMatchVisible(false);
+    preloadCoreAssets();
+    preloadGokuGlb();
+    preloadAk47Glb();
+    onGokuGlbReady(() => {
+      if (this.mode === 'LOBBY') {
+        if (!this.lobbyOperator) {
+          this._rebuildLobbyStageActor();
+        } else {
+          this.lobbyOperator.poseLobbyIdle?.(this.elapsedTime);
+        }
+      } else if (this.mode === 'MATCH' && !this.playerGokuRig && this.player) {
+        this._syncPlayerBodyRig();
+      }
+    });
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
-    preloadGokuGlb();
     preloadFirstMapGlb();
     const initialMapKey = resolveCSMapId(this.save?.matchPrefs?.mapId);
     if (initialMapKey === 'inferno_town') {
@@ -397,13 +433,15 @@ class StandoffEngine {
       }
     });
 
-    this.lobbyHemi = new THREE.HemisphereLight(0xe2e8f0, 0x161b24, 1.3);
-    this.lobbySun = new THREE.DirectionalLight(0xf8fafc, 2.2);
+    this.lobbyHemi = new THREE.HemisphereLight(0xe2e8f0, 0x283244, 1.4);
+    this.lobbySun = new THREE.DirectionalLight(0xf8fafc, 2.15);
     this.lobbySun.position.set(4.2, 6.8, 4.5);
     this.lobbySun.castShadow = true;
     this.lobbySun.shadow.mapSize.set(1024, 1024);
-    this.lobbyRim = new THREE.DirectionalLight(0x94a3b8, 1.15);
-    this.lobbyRim.position.set(-3.8, 2.6, -3.5);
+    this.lobbySun.shadow.bias = -0.0005;
+    this.lobbySun.shadow.normalBias = 0.03;
+    this.lobbyRim = new THREE.DirectionalLight(0xcbd5e1, 1.45);
+    this.lobbyRim.position.set(-3.8, 2.8, -3.6);
     this.lobbyLightning = new THREE.DirectionalLight(0xa5b4fc, 0);
     this.lobbyLightning.position.set(-2.5, 9.0, 2.0);
     this.lobbyScene.add(this.lobbyHemi, this.lobbySun, this.lobbyRim, this.lobbyLightning);
@@ -449,18 +487,20 @@ class StandoffEngine {
       this.lobbyScene.background = this._lobbyBgTex || this._lobbyBgColor;
       this.lobbyScene.fog = null;
       this.lobbyHemi.color.setHex(0xe2e8f0);
-      this.lobbyHemi.groundColor.setHex(0x161b24);
-      this.lobbyHemi.intensity = 1.3;
+      this.lobbyHemi.groundColor.setHex(0x283244);
+      this.lobbyHemi.intensity = 1.4;
       this.lobbySun.color.setHex(0xf8fafc);
-      this.lobbySun.intensity = 2.2;
-      this.lobbyRim.color.setHex(0x94a3b8);
-      this.lobbyRim.intensity = 1.15;
+      this.lobbySun.intensity = 2.15;
+      this.lobbyRim.color.setHex(0xcbd5e1);
+      this.lobbyRim.intensity = 1.45;
       this.lobbyLightning.intensity = 0;
     }
   }
 
   _rebuildLobbyStageActor() {
     try { this.lobbyOperator?.dispose?.(); } catch {}
+    try { this._lobbyDetailedWeaponRig?.dispose?.(); } catch {}
+    this._lobbyDetailedWeaponRig = null;
     this.lobbyOperator = null;
     this.lobbyWeaponFx = null;
     this.weaponShowcase = null;
@@ -480,12 +520,14 @@ class StandoffEngine {
         const it = cfg.weaponItem;
         let wMesh;
         let specialFx = null;
+        let detailedRig = null;
         if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
-          const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
+          detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
             isStatTrack: !!it.statTrack,
             statCount: it.statKills || 0,
             viewMode: 'inspect',
           });
+          this._lobbyDetailedWeaponRig = detailedRig;
           wMesh = detailedRig.mesh;
           const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
           specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
@@ -493,14 +535,25 @@ class StandoffEngine {
           wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills || 0);
           specialFx = wMesh.userData?.specialFx || null;
         }
-        const box = new THREE.Box3().setFromObject(wMesh);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        wMesh.position.sub(center);
-        const maxDim = Math.max(size.x, size.y, size.z, 0.25);
         const wrap = new THREE.Group();
         wrap.add(wMesh);
-        wrap.scale.setScalar(1.06 / maxDim);
+        const fitWrap = () => {
+          wMesh.position.set(0, 0, 0);
+          const box = computeAccurateObjectBox(wMesh);
+          if (!box.isEmpty()) {
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            wMesh.position.sub(center);
+            const maxDim = Math.max(size.x, size.y, size.z, 0.25);
+            wrap.scale.setScalar(1.06 / maxDim);
+          } else {
+            wrap.scale.setScalar(1.0);
+          }
+        };
+        fitWrap();
+        detailedRig?.onModelMounted?.(() => {
+          fitWrap();
+        });
         wrap.position.set(0, 0, 0);
         this.lobbyStageActor = wrap;
         this.lobbyScene.add(wrap);
@@ -583,21 +636,34 @@ class StandoffEngine {
       this._applyLobbyWeather(isStorm);
       let wMesh;
       let specialFx = null;
+      let detailedRig = null;
       if (DETAILED_WEAPON_IDS.has(it.weaponId)) {
-        const detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
+        detailedRig = buildDetailedWeaponMesh(it.weaponId, it.skinId, {
           isStatTrack: !!it.statTrack,
           statCount: it.statKills || 0,
           viewMode: 'inspect',
         });
+        this._lobbyDetailedWeaponRig = detailedRig;
         wMesh = detailedRig.mesh;
         const skinMeta = SKINS_CATALOG_40.find((s) => s.id === Number(it.skinId));
         specialFx = createWeaponSpecialEffects(wMesh, skinMeta, false);
-        const box = new THREE.Box3().setFromObject(wMesh);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        wMesh.position.sub(center);
-        const maxDim = Math.max(size.x, size.y, size.z, 0.25);
-        wMesh.scale.setScalar(1.38 / maxDim);
+        const fitLobbyInspect = () => {
+          wMesh.position.set(0, 0, 0);
+          wMesh.scale.setScalar(1.0);
+          const box = computeAccurateObjectBox(wMesh);
+          if (!box.isEmpty()) {
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z, 0.25);
+            const s = 1.38 / maxDim;
+            wMesh.scale.setScalar(s);
+            wMesh.position.copy(center).multiplyScalar(-s);
+          }
+        };
+        fitLobbyInspect();
+        detailedRig.onModelMounted?.(() => {
+          fitLobbyInspect();
+        });
       } else {
         wMesh = createWeaponWorldMesh(it.weaponId, it.skinId, it.statTrack, it.statKills);
         wMesh.scale.setScalar(2.35);
@@ -707,6 +773,12 @@ class StandoffEngine {
     this.lobbyStageActor = op.root;
     this.lobbyRotX = 0;
     this.lobbyRotY = Math.PI - 0.22;
+    if (!this._auditedLobbyOnce) {
+      this._auditedLobbyOnce = true;
+      setTimeout(() => {
+        try { auditSceneAndRigs(this.lobbyScene, 'LOBBY'); } catch {}
+      }, 650);
+    }
   }
 
   enterPureInspect(cfg) {
@@ -874,11 +946,11 @@ class StandoffEngine {
 
     const runAsyncLoad = async () => {
       try {
-        if (!isGokuGlbReady()) {
-          this.csLoadingOverlay.setProgress(0.24, 'Carregando modelo 3D do operador Cyberpunk...');
+        if (!isGokuGlbReady() || !isAk47GlbReady()) {
+          this.csLoadingOverlay.setProgress(0.24, 'Carregando modelos 3D (Cyberpunk & AK-47)...');
           try {
             await Promise.race([
-              preloadGokuGlb(),
+              Promise.all([preloadGokuGlb(), preloadAk47Glb()]),
               new Promise((resolve) => setTimeout(() => resolve(false), 6000)),
             ]);
           } catch {}
@@ -998,6 +1070,12 @@ class StandoffEngine {
     this._startNewRound(true);
     this.hud.hideBanner();
     this.hud.hideDeathScreen();
+    setTimeout(() => {
+      try {
+        auditSceneAndRigs(this.scene, 'MATCH');
+        auditSceneAndRigs(this.viewmodelScene, 'VIEWMODEL_1P');
+      } catch {}
+    }, 650);
   }
 
   _applyMatchStormWeather() {
@@ -1290,7 +1368,6 @@ class StandoffEngine {
     if (!this.player) return;
     const cosmeticTeam = this._getCosmeticTeam();
     const agent = getEquippedAgent(this.save, cosmeticTeam);
-    if (agent?.id !== 'tr_goku' && agent?.archetype !== 'goku') return;
     const wId = this.player.activeSlot === 4 ? 'nade' : (this.player.slots[this.player.activeSlot] || 'karambit');
     const sk = getEquippedSkinForWeapon(this.save, wId, cosmeticTeam);
     this.playerGokuRig = buildGokuCharacterRig({
@@ -1314,17 +1391,23 @@ class StandoffEngine {
     this._reloadAudioPlaying = false;
     this.ballistics?.equipWeapon(null);
     if (this.weaponRig) {
+      this.weaponRig.rightArm?.dispose?.();
+      this.weaponRig.leftArm?.dispose?.();
       this.viewmodelScene.remove(this.weaponRig.group);
       this.weaponRig.detailedRig?.dispose?.();
       disposeObject3D(this.weaponRig.group);
       this.weaponRig = null;
     }
     if (this.c4Rig) {
+      this.c4Rig.rightArm?.dispose?.();
+      this.c4Rig.leftArm?.dispose?.();
       this.viewmodelScene.remove(this.c4Rig.group);
       disposeObject3D(this.c4Rig.group);
       this.c4Rig = null;
     }
     if (this.defuserRig) {
+      this.defuserRig.rightArm?.dispose?.();
+      this.defuserRig.leftArm?.dispose?.();
       this.viewmodelScene.remove(this.defuserRig.group);
       disposeObject3D(this.defuserRig.group);
       this.defuserRig = null;
@@ -1349,9 +1432,16 @@ class StandoffEngine {
 
     const gloveSkin = getEquippedGlove(this.save, cosmeticTeam);
     this.weaponRig = createWeaponViewModel(wId, skinId, isSt, stCount, agent?.palette, gloveSkin, agent);
+    this.weaponRig.weaponCategory = this._getWeaponCategory(wId);
     this.weaponRig.magRestPos = this.weaponRig.magMesh ? this.weaponRig.magMesh.position.clone() : new THREE.Vector3();
     this.weaponRig.magRestRot = this.weaponRig.magMesh ? this.weaponRig.magMesh.rotation.clone() : new THREE.Euler();
     this.viewmodelScene.add(this.weaponRig.group);
+    if (this._lastAuditedWeaponId !== wId) {
+      this._lastAuditedWeaponId = wId;
+      setTimeout(() => {
+        try { auditSceneAndRigs(this.viewmodelScene, `VIEWMODEL_1P:${wId}`); } catch {}
+      }, 300);
+    }
     if (this.weaponRig.detailedRig) {
       const existingAmmo = this.player.ammo?.[wId];
       this.ballistics.equipWeapon(this.weaponRig.detailedRig, { clip: existingAmmo?.clip });
@@ -1382,6 +1472,18 @@ class StandoffEngine {
     }
   }
 
+  _getWeaponCategory(weaponId) {
+    const id = String(weaponId || '').toLowerCase();
+    const meta = WEAPONS[id];
+    if (meta?.slot === 3 || id.includes('karambit') || id.includes('butterfly') || id.includes('bayonet') || id.includes('knife')) {
+      return 'knife';
+    }
+    if (meta?.slot === 2 || id === 'deagle' || id === 'usp' || id === 'g22') {
+      return 'pistol';
+    }
+    return 'rifle';
+  }
+
   _ensureC4ViewModel(show) {
     const cosmeticTeam = this._getCosmeticTeam();
     if (show && !this.c4Rig) {
@@ -1390,6 +1492,8 @@ class StandoffEngine {
       this.c4Rig = createC4ViewModel(agent?.palette, gloveSkin, agent);
       this.viewmodelScene.add(this.c4Rig.group);
     } else if (!show && this.c4Rig) {
+      this.c4Rig.rightArm?.dispose?.();
+      this.c4Rig.leftArm?.dispose?.();
       this.viewmodelScene.remove(this.c4Rig.group);
       disposeObject3D(this.c4Rig.group);
       this.c4Rig = null;
@@ -1405,6 +1509,8 @@ class StandoffEngine {
       this.defuserRig = createDefuserViewModel(agent?.palette, gloveSkin, agent);
       this.viewmodelScene.add(this.defuserRig.group);
     } else if (!show && this.defuserRig) {
+      this.defuserRig.rightArm?.dispose?.();
+      this.defuserRig.leftArm?.dispose?.();
       this.viewmodelScene.remove(this.defuserRig.group);
       disposeObject3D(this.defuserRig.group);
       this.defuserRig = null;
@@ -2048,6 +2154,7 @@ class StandoffEngine {
     if (ammo.clip >= w.clipSize || ammo.reserve <= 0) {
       // Full mag? Showcase 3D inspect animation!
       this.weaponAnim.inspect = 1.65;
+      this.weaponRig?.detailedRig?.triggerInspect?.();
       return;
     }
     if (this.weaponRig?.detailedRig) {
@@ -2764,6 +2871,7 @@ class StandoffEngine {
           console.warn('Lobby operator pose warning:', err);
         }
       }
+      this._lobbyDetailedWeaponRig?.updateAnimation?.(dt);
       if (this.lobbyWeaponFx) {
         this.lobbyWeaponFx.update?.(dt);
         this._lobbySpecialFxTimer -= dt;
@@ -2942,6 +3050,11 @@ class StandoffEngine {
 
     this._updatePlayerPhysics(dt);
     if (this.playerGokuRig && this.player) {
+      const activeW = WEAPONS[this.player.slots[this.player.activeSlot]];
+      const totalReload = this.weaponRig?.detailedRig?.spec?.reloadTime || activeW?.reloadTime || 2.0;
+      const reloadProgress = (this.player.reloadTimer > 0 && totalReload > 0)
+        ? Math.max(0, Math.min(1, 1.0 - this.player.reloadTimer / totalReload))
+        : 0;
       this.playerGokuRig.root.position.copy(this.player.pos);
       this.playerGokuRig.root.rotation.y = this.player.yaw;
       this.playerGokuRig.setFirstPersonMode?.(!!this.player.alive);
@@ -2950,6 +3063,7 @@ class StandoffEngine {
         isGrounded: !!this.player.grounded,
         isCrouching: !!this.player.crouching,
         isReloading: (this.player.reloadTimer || 0) > 0,
+        reloadProgress,
         isDead: !this.player.alive,
         aimPitch: this.player.pitch || 0,
       });
@@ -3533,10 +3647,139 @@ class StandoffEngine {
     const gfc = this.weaponRig.gripFingerConfig;
     const cCfg = this.weaponRig.cockConfig;
 
+    // Knife & Butterfly Equip / Inspect Animator (sincroniza giro da faca e mão em tempo real)
+    const knifeAnimPlaying = this.knifeEquipAnimator.update(dt);
+    if (this.weaponRig.butterflyRig && !knifeAnimPlaying) {
+      const { bladeGroup, handleL, handleR } = this.weaponRig.butterflyRig;
+      handleL.rotation.x = -0.26;
+      handleR.rotation.x = 0.26;
+      bladeGroup.rotation.set(0, 0, 0);
+    }
+
+    // 1. Atualiza primeiro a mão direita (que carrega o weaponSocket -> weaponRoot) como uma única hierarquia
+    if (this.weaponRig.handMode === 'knife') {
+      const openR = knifeAnimPlaying ? (this.knifeEquipAnimator.fingerOpenRatio || 0) : 0;
+      const swing = this.weaponAnim.slash > 0 ? Math.min(1, knifeThrust * 1.15) : 0;
+      if (this.weaponRig.rightArm) {
+        const ra = this.weaponRig.rightGripAnchor;
+        this.weaponRig.rightArm.poseToWrist(
+          new THREE.Vector3(
+            ra.x - swing * 0.095,
+            ra.y - swing * 0.045,
+            ra.z - swing * 0.185
+          ),
+          {
+            pitch: -0.06 - swing * 0.56,
+            yaw: swing * 0.34,
+            roll: -swing * 0.44,
+          }
+        );
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: Math.max(0.24, 0.92 - openR * 0.62),
+          index: Math.max(0.20, 0.98 - openR * 0.74),
+          middle: Math.max(0.22, 1.0 - openR * 0.72),
+          ring: Math.max(0.24, 1.0 - openR * 0.70),
+          pinky: Math.max(0.28, 1.0 - openR * 0.66),
+          thumbSpread: openR * 0.60,
+          indexSpread: openR * 0.32,
+        });
+      }
+    } else if (this.weaponRig.rightArm) {
+      // Mão direita nas armas de fogo: indicador fora do gatilho no saque/recarga e puxando o gatilho no tiro
+      const ra = this.weaponRig.rightGripAnchor;
+      const ballisticsPitch = this.ballistics?.recoilPitch ? this.ballistics.recoilPitch * 0.35 : 0;
+      const ballisticsYaw = this.ballistics?.recoilYaw ? this.ballistics.recoilYaw * 0.35 : 0;
+      this.weaponRig.rightArm.poseToWrist(ra, {
+        pitch: ballisticsPitch,
+        yaw: ballisticsYaw,
+        roll: 0,
+      });
+      if (gfc?.right) {
+        const rg = gfc.right;
+        const safeOff = this.player.reloadTimer > 0 || (this._cockDrawPending && this.weaponAnim.draw > 0);
+        const targetIndex = safeOff
+          ? rg.indexIdle
+          : THREE.MathUtils.lerp(rg.indexIdle + 0.16, rg.indexFire, trigPull);
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: rg.thumb,
+          index: targetIndex,
+          middle: rg.middle,
+          ring: rg.ring,
+          pinky: rg.pinky,
+          thumbSpread: 0,
+          indexSpread: safeOff ? 0.25 : 0,
+        });
+      } else {
+        this.weaponRig.rightArm.setFingerPose({
+          thumb: 0.88,
+          index: THREE.MathUtils.lerp(0.45, 0.96, trigPull),
+          middle: 0.94,
+          ring: 0.96,
+          pinky: 0.96,
+        });
+      }
+    }
+    this.weaponRig.rightArm?.updateFingers?.(dt);
+
+    // Resolve live leftGripAnchor in weaponRig.group space from actual weaponRoot inside r hand_011 weaponSocket
+    const liveLeftAnchor = this._tmpLiveLeftAnchor || (this._tmpLiveLeftAnchor = new THREE.Vector3());
+    if (this.weaponRig.weaponRoot && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
+      this.weaponRig.group.updateMatrixWorld(true);
+      liveLeftAnchor.copy(this.weaponRig.leftGripAnchor);
+      this.weaponRig.weaponRoot.localToWorld(liveLeftAnchor);
+      this.weaponRig.group.worldToLocal(liveLeftAnchor);
+    } else {
+      liveLeftAnchor.copy(this.weaponRig.leftGripAnchor);
+    }
+
+    // 2. 3-Phase Reload & Left Hand tracking onto actual forend/mag/charging handle:
     if (this.player.reloadTimer > 0 && activeW.reloadTime > 0) {
       const totalReload = this.weaponRig.detailedRig?.spec?.reloadTime || activeW.reloadTime;
       const p = 1.0 - Math.max(0, Math.min(1, this.player.reloadTimer / totalReload));
-      const anchor = this.weaponRig.leftGripAnchor;
+      const anchor = liveLeftAnchor;
+      const syncedReloadHand = this.weaponRig.detailedRig?.getReloadLeftHandTarget?.(p);
+
+      if (syncedReloadHand && this.weaponRig.weaponRoot) {
+        reloadDip = -Math.sin(p * Math.PI) * 0.024;
+        reloadTiltZ = Math.sin(p * Math.PI) * 0.09;
+        reloadYaw = (syncedReloadHand.isBoltStage ? -0.05 : 0.04) * Math.sin(p * Math.PI);
+
+        if (!this._cockPlayedInReload && (syncedReloadHand.boltPulling || p >= 0.78)) {
+          this._cockPlayedInReload = true;
+          this.audio.playCock?.();
+        }
+        if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
+          const targetWrist = this._tmpSyncReloadWrist || (this._tmpSyncReloadWrist = new THREE.Vector3());
+          this.weaponRig.group.updateMatrixWorld(true);
+          targetWrist.copy(syncedReloadHand.pos);
+          this.weaponRig.weaponRoot.localToWorld(targetWrist);
+          this.weaponRig.group.worldToLocal(targetWrist);
+
+          const boltPoseMode = (cCfg?.type === 'right_side_hook' || cCfg?.type === 'bolt_lift_pull') ? 'boltRight' : 'boltLeft';
+          if (syncedReloadHand.isBoltStage) {
+            this.weaponRig.leftArm.poseToWrist(targetWrist, {
+              poseMode: boltPoseMode,
+              blendWeight: 0.92,
+            });
+            this.weaponRig.leftArm.setFingerPose(
+              gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.84, ring: 0.88, pinky: 0.92, thumbSpread: 0.35 }
+            );
+          } else if (syncedReloadHand.isMagStage) {
+            this.weaponRig.leftArm.poseToWrist(targetWrist, {
+              poseMode: 'mag',
+              blendWeight: 0.90,
+            });
+            this.weaponRig.leftArm.setFingerPose(
+              gfc?.pinch || { thumb: 0.80, index: 0.82, middle: 0.86, ring: 0.90, pinky: 0.92 }
+            );
+          } else {
+            this.weaponRig.leftArm.poseToWrist(targetWrist, { poseMode: 'cup', blendWeight: 0 });
+            this.weaponRig.leftArm.setFingerPose(
+              gfc?.left || { thumb: 0.72, index: 0.76, middle: 0.84, ring: 0.86, pinky: 0.88 }
+            );
+          }
+        }
+      } else {
       const isCockPhase = p >= 0.72;
       const isPistol = activeW.slot === 2;
       const isP90 = activeW.id === 'p90';
@@ -3595,12 +3838,12 @@ class StandoffEngine {
           const magTargetZ = isPistol ? -0.085 : (activeW.id === 'mp7' ? -0.12 : -0.22);
           if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife') {
             const pullDown = mp < 0.48
-              ? -Math.sin((mp / 0.48) * Math.PI * 0.5) * 0.21
-              : -Math.cos(((mp - 0.48) / 0.52) * Math.PI * 0.5) * 0.21;
+              ? -Math.sin((mp / 0.48) * Math.PI * 0.5) * 0.20
+              : -Math.cos(((mp - 0.48) / 0.52) * Math.PI * 0.5) * 0.20;
             const reachLerp = Math.sin(mp * Math.PI);
             this.weaponRig.leftArm.poseToWrist(
-              new THREE.Vector3(anchor.x + reachLerp * 0.035, anchor.y + pullDown, anchor.z + (magTargetZ - anchor.z) * reachLerp),
-              { pitch: reachLerp * 0.10, yaw: reachLerp * 0.12, roll: reachLerp * 0.14 }
+              new THREE.Vector3(anchor.x + reachLerp * 0.025, anchor.y + pullDown, anchor.z + (magTargetZ - anchor.z) * reachLerp),
+              { poseMode: 'mag', blendWeight: reachLerp * 0.90 }
             );
             this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.80, index: 0.82, middle: 0.86, ring: 0.90, pinky: 0.92 });
           }
@@ -3658,15 +3901,22 @@ class StandoffEngine {
           if (cCfg) {
             const hl = cCfg.handleLocal;
             const pv = cCfg.pullVec;
+            const cockPos = this._tmpCockPos || (this._tmpCockPos = new THREE.Vector3());
+            cockPos.set(hl.x + pv.x * rackWave, hl.y + pv.y * rackWave, hl.z + pv.z * rackWave);
+            if (this.weaponRig.weaponRoot) {
+              this.weaponRig.group.updateMatrixWorld(true);
+              this.weaponRig.weaponRoot.localToWorld(cockPos);
+              this.weaponRig.group.worldToLocal(cockPos);
+            }
             const targetWrist = new THREE.Vector3(
-              THREE.MathUtils.lerp(anchor.x, hl.x + pv.x * rackWave, reachWeight),
-              THREE.MathUtils.lerp(anchor.y, hl.y + pv.y * rackWave, reachWeight),
-              THREE.MathUtils.lerp(anchor.z, hl.z + pv.z * rackWave, reachWeight)
+              THREE.MathUtils.lerp(anchor.x, cockPos.x, reachWeight),
+              THREE.MathUtils.lerp(anchor.y, cockPos.y, reachWeight),
+              THREE.MathUtils.lerp(anchor.z, cockPos.z, reachWeight)
             );
+            const boltMode = (cCfg.type === 'right_side_hook' || cCfg.type === 'bolt_lift_pull') ? 'boltRight' : 'boltLeft';
             this.weaponRig.leftArm.poseToWrist(targetWrist, {
-              pitch: (cCfg.wristPitch || 0) * reachWeight,
-              yaw: (cCfg.wristYaw || 0) * reachWeight,
-              roll: (cCfg.wristRoll || 0) * reachWeight,
+              poseMode: boltMode,
+              blendWeight: reachWeight * 0.92,
             });
             const pPose = gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.84, ring: 0.88, pinky: 0.92, thumbSpread: 0.35 };
             const lPose = gfc?.left || { thumb: 0.72, index: 0.76, middle: 0.84, ring: 0.86, pinky: 0.88, thumbSpread: 0.35 };
@@ -3682,9 +3932,10 @@ class StandoffEngine {
             const chX = isPistol ? 0.01 : 0.025;
             const chY = isPistol ? 0.015 : 0.035;
             const chZ = -0.14 + rackWave * 0.075;
-            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(chX, chY, chZ));
+            this.weaponRig.leftArm.poseToWrist(new THREE.Vector3(chX, chY, chZ), { poseMode: 'boltLeft', blendWeight: 0.85 });
           }
         }
+      }
       }
     } else {
       if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
@@ -3741,19 +3992,26 @@ class StandoffEngine {
       }
 
       if (this.weaponRig.leftArm && this.weaponRig.handMode !== 'knife' && this.weaponRig.handMode !== 'nade') {
-        const anchor = this.weaponRig.leftGripAnchor;
+        const anchor = liveLeftAnchor;
         if (isCockingDraw && cCfg) {
           const hl = cCfg.handleLocal;
           const pv = cCfg.pullVec;
+          const cockPos = this._tmpCockPos || (this._tmpCockPos = new THREE.Vector3());
+          cockPos.set(hl.x + pv.x * drawRackWave, hl.y + pv.y * drawRackWave, hl.z + pv.z * drawRackWave);
+          if (this.weaponRig.weaponRoot) {
+            this.weaponRig.group.updateMatrixWorld(true);
+            this.weaponRig.weaponRoot.localToWorld(cockPos);
+            this.weaponRig.group.worldToLocal(cockPos);
+          }
           const targetWrist = new THREE.Vector3(
-            THREE.MathUtils.lerp(anchor.x, hl.x + pv.x * drawRackWave, drawReachWeight),
-            THREE.MathUtils.lerp(anchor.y, hl.y + pv.y * drawRackWave, drawReachWeight),
-            THREE.MathUtils.lerp(anchor.z, hl.z + pv.z * drawRackWave, drawReachWeight)
+            THREE.MathUtils.lerp(anchor.x, cockPos.x, drawReachWeight),
+            THREE.MathUtils.lerp(anchor.y, cockPos.y, drawReachWeight),
+            THREE.MathUtils.lerp(anchor.z, cockPos.z, drawReachWeight)
           );
+          const boltMode = (cCfg.type === 'right_side_hook' || cCfg.type === 'bolt_lift_pull') ? 'boltRight' : 'boltLeft';
           this.weaponRig.leftArm.poseToWrist(targetWrist, {
-            pitch: (cCfg.wristPitch || 0) * drawReachWeight,
-            yaw: (cCfg.wristYaw || 0) * drawReachWeight,
-            roll: (cCfg.wristRoll || 0) * drawReachWeight,
+            poseMode: boltMode,
+            blendWeight: drawReachWeight * 0.92,
           });
           const pPose = gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.84, ring: 0.88, pinky: 0.92, thumbSpread: 0.35 };
           const lPose = gfc?.left || { thumb: 0.72, index: 0.76, middle: 0.84, ring: 0.86, pinky: 0.88, thumbSpread: 0.35 };
@@ -3766,104 +4024,44 @@ class StandoffEngine {
             thumbSpread: THREE.MathUtils.lerp(lPose.thumbSpread || 0, pPose.thumbSpread || 0.35, drawReachWeight),
           });
         } else {
-          this.weaponRig.leftArm.poseToWrist(anchor, { pitch: 0, yaw: 0, roll: 0 });
+          this.weaponRig.leftArm.poseToWrist(anchor, { poseMode: 'cup', blendWeight: 0 });
           if (gfc?.left) {
             this.weaponRig.leftArm.setFingerPose(gfc.left);
           } else {
-            this.weaponRig.leftArm.setFingerPose(this.weaponRig.handMode === 'pistol' ? 0.82 : 0.68);
+            this.weaponRig.leftArm.setFingerPose(this.weaponRig.handMode === 'pistol' ? 0.84 : 0.76);
           }
         }
       }
     }
 
-    // Knife & Butterfly Equip / Inspect Animator (sincroniza giro da faca e mão em tempo real)
-    const knifeAnimPlaying = this.knifeEquipAnimator.update(dt);
-    if (this.weaponRig.butterflyRig && !knifeAnimPlaying) {
-      const { bladeGroup, handleL, handleR } = this.weaponRig.butterflyRig;
-      handleL.rotation.x = -0.26;
-      handleR.rotation.x = 0.26;
-      bladeGroup.rotation.set(0, 0, 0);
-    }
-
-    // Faca em pé na vertical (+Y) no punho fechado em repouso; deita para frente horizontal (-Z) no ataque
-    if (this.weaponRig.handMode === 'knife') {
-      const openR = knifeAnimPlaying ? (this.knifeEquipAnimator.fingerOpenRatio || 0) : 0;
-      const forwardPitchFactor = this.weaponAnim.slash > 0 ? Math.min(1, knifeThrust * 1.25) : 0;
-      if (this.weaponRig.knifeHolder) {
-        this.weaponRig.knifeHolder.rotation.set(
-          THREE.MathUtils.lerp(Math.PI * 0.5, 0.0, forwardPitchFactor),
-          Math.PI,
-          0
-        );
-      }
-      if (this.weaponRig.rightArm) {
-        const ra = this.weaponRig.rightGripAnchor;
-        this.weaponRig.rightArm.poseToWrist(
-          new THREE.Vector3(
-            ra.x - knifeThrust * 0.018,
-            ra.y - knifeThrust * 0.024,
-            ra.z - knifeThrust * 0.165
-          ),
-          {
-            pitch: -forwardPitchFactor * 0.48,
-            yaw: -knifeThrust * 0.08,
-            roll: 0,
-          }
-        );
-        this.weaponRig.rightArm.setFingerPose({
-          thumb: Math.max(0.24, 0.92 - openR * 0.62),
-          index: Math.max(0.20, 0.98 - openR * 0.74),
-          middle: Math.max(0.22, 1.0 - openR * 0.72),
-          ring: Math.max(0.24, 1.0 - openR * 0.70),
-          pinky: Math.max(0.28, 1.0 - openR * 0.66),
-          thumbSpread: openR * 0.60,
-          indexSpread: openR * 0.32,
-        });
-      }
-    } else if (this.weaponRig.rightArm) {
-      // Mão direita nas armas de fogo: indicador fora do gatilho no saque/recarga e puxando o gatilho no tiro
-      const ra = this.weaponRig.rightGripAnchor;
-      this.weaponRig.rightArm.poseToWrist(ra);
-      if (gfc?.right) {
-        const rg = gfc.right;
-        const safeOff = this.player.reloadTimer > 0 || (this._cockDrawPending && this.weaponAnim.draw > 0);
-        const targetIndex = safeOff
-          ? rg.indexIdle
-          : THREE.MathUtils.lerp(rg.indexIdle + 0.16, rg.indexFire, trigPull);
-        this.weaponRig.rightArm.setFingerPose({
-          thumb: rg.thumb,
-          index: targetIndex,
-          middle: rg.middle,
-          ring: rg.ring,
-          pinky: rg.pinky,
-          thumbSpread: 0,
-          indexSpread: safeOff ? 0.25 : 0,
-        });
-      } else {
-        this.weaponRig.rightArm.setFingerPose({
-          thumb: 0.88,
-          index: THREE.MathUtils.lerp(0.45, 0.96, trigPull),
-          middle: 0.94,
-          ring: 0.96,
-          pinky: 0.96,
-        });
-      }
-    }
-
-    // Atualiza interpolação suave das juntas dos dedos nas duas mãos em tempo real
-    this.weaponRig.rightArm?.updateFingers?.(dt);
+    // Atualiza interpolação suave dos dedos da mão esquerda
     this.weaponRig.leftArm?.updateFingers?.(dt);
 
-    // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols visible & centered
+    // Smooth ADS interpolation keeping rifles/SMGs/shotguns/pistols centered in crisp tactical combat stance
     const wantsAds = this.player.scoped && activeW.scopeMode !== '6x' && activeW.scopeMode !== 'none' && this.player.reloadTimer <= 0;
     this.adsLerp += ((wantsAds ? 1 : 0) - this.adsLerp) * Math.min(1, dt * 18);
     const pose = this.weaponRig.adsPose || { x: 0.0, y: -0.075, z: -0.23, rx: 0, ry: 0 };
-    const baseX = 0.22 + (pose.x - 0.22) * this.adsLerp;
-    const baseY = -0.20 + (pose.y - (-0.20)) * this.adsLerp;
-    const baseZ = -0.28 + (pose.z - (-0.28)) * this.adsLerp;
-    const adsRx = (pose.rx || 0) * this.adsLerp;
-    const adsRy = (pose.ry || 0) * this.adsLerp;
+    const wCat = this.weaponRig.weaponCategory || (this.weaponRig.handMode === 'knife' ? 'knife' : this.weaponRig.handMode === 'pistol' ? 'pistol' : 'rifle');
+    const fpPreset = resolveWeaponPreset('firstPerson', wCat);
+    const isRifleCat = wCat === 'rifle';
+    const defFpX = isRifleCat ? 0.04 : 0.03;
+    const defFpY = isRifleCat ? -0.04 : (wCat === 'pistol' ? -0.03 : -0.02);
+    const defFpZ = isRifleCat ? 0.08 : (wCat === 'pistol' ? 0.06 : 0.05);
+    const hipBaseX = (isRifleCat ? 0.21 : 0.23) + ((fpPreset?.position?.[0] ?? defFpX) - defFpX);
+    const hipBaseY = (isRifleCat ? -0.20 : -0.21) + ((fpPreset?.position?.[1] ?? defFpY) - defFpY);
+    const hipBaseZ = (isRifleCat ? -0.29 : -0.30) - ((fpPreset?.position?.[2] ?? defFpZ) - defFpZ);
+    const baseX = hipBaseX + (pose.x - hipBaseX) * this.adsLerp;
+    const baseY = hipBaseY + (pose.y - hipBaseY) * this.adsLerp;
+    const baseZ = hipBaseZ + (pose.z - hipBaseZ) * this.adsLerp;
+    const hipRx = isRifleCat ? 0.016 : 0.010;
+    const hipRy = isRifleCat ? 0.048 : 0.032;
+    const hipRz = isRifleCat ? -0.026 : -0.015;
+    const adsRx = hipRx + ((pose.rx || 0) - hipRx) * this.adsLerp;
+    const adsRy = hipRy + ((pose.ry || 0) - hipRy) * this.adsLerp;
+    const baseRz = hipRz * (1 - this.adsLerp);
     const swayScale = 1 - 0.65 * this.adsLerp;
+    const idleBreathX = Math.cos(this.elapsedTime * 1.45) * 0.0020 * swayScale;
+    const idleBreathY = Math.sin(this.elapsedTime * 2.15) * 0.0022 * swayScale;
 
     let inspectYaw = 0;
     let inspectRoll = 0;
@@ -3888,14 +4086,14 @@ class StandoffEngine {
     const leanVal = this.player.leanLerp || 0;
 
     this.weaponRig.group.position.set(
-      baseX + bobX * swayScale + inspectShiftX + leanVal * 0.018 - sp * 0.032,
-      baseY - bobY * swayScale + drawOffset + reloadDip - sp * 0.032,
+      baseX + bobX * swayScale + idleBreathX + inspectShiftX + leanVal * 0.018 - sp * 0.032,
+      baseY - bobY * swayScale + idleBreathY + drawOffset + reloadDip - sp * 0.032,
       baseZ + recoilZ * swayScale + slashZ
     );
     this.weaponRig.group.rotation.set(
       adsRx + (this.weaponAnim.recoil / 0.14) * 0.15 * swayScale - knifeThrust * 0.05 - sp * 0.12,
       adsRy + inspectYaw + reloadYaw + sp * 0.26,
-      inspectRoll + reloadTiltZ - leanVal * 0.12
+      baseRz + inspectRoll + reloadTiltZ - leanVal * 0.12
     );
     this.weaponRig.flash.material.opacity = this.weaponAnim.flash > 0 ? 0.92 : 0;
   }

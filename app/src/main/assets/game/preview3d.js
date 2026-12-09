@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import { createWeaponWorldMesh } from './weapons.js';
-import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsAndBallistics.js';
+import {
+  buildDetailedWeaponMesh,
+  DETAILED_WEAPON_IDS,
+  isAk47GlbReady,
+  preloadAk47Glb,
+  onAk47GlbReady,
+  computeAccurateObjectBox,
+} from './tacticalWeaponsAndBallistics.js';
 import { createGloveHand, mountSkinOnScene, roundedBlock } from './characterModel3D.js';
 import { disposeObject3D } from './skinMaterial.js';
 import { RARITY_CONFIG } from './skinsData.js';
@@ -10,7 +17,11 @@ const PREVIEW_W = 240;
 const PREVIEW_H = 148;
 const _cache = new Map();
 const _pendingQueue = [];
+const _waitingGlbPreviews = new Map();
+const _waitingAkPreviews = new Map();
 let _queueRafId = 0;
+let _glbListenerBound = false;
+let _akListenerBound = false;
 
 let _renderer = null;
 let _scene = null;
@@ -83,7 +94,7 @@ function frameAndRender(camDir = new THREE.Vector3(0.65, 0.25, 1.0), targetBias 
       obj.skeleton.update();
     }
   });
-  let box = new THREE.Box3().setFromObject(_holder);
+  let box = computeAccurateObjectBox(_holder);
   if (box.isEmpty()) {
     if (!fallbackBox) return '';
     box = fallbackBox;
@@ -172,6 +183,51 @@ export function bindLazyPreview(imgEl, cacheKey, renderFn, fallbackUrl, onDone =
     return cached;
   }
   imgEl.src = fallbackUrl;
+  if ((cacheKey.startsWith('agent:') && !isGokuGlbReady())) {
+    _waitingGlbPreviews.set(imgEl, { cacheKey, renderFn, onDone });
+    preloadGokuGlb();
+    if (!_glbListenerBound) {
+      _glbListenerBound = true;
+      onGokuGlbReady(() => {
+        for (const k of Array.from(_cache.keys())) {
+          if (k.startsWith('agent:')) _cache.delete(k);
+        }
+        _waitingGlbPreviews.forEach((entry, el) => {
+          if (!el?.isConnected) return;
+          _pendingQueue.push({ imgEl: el, renderFn: entry.renderFn, onDone: entry.onDone });
+        });
+        _waitingGlbPreviews.clear();
+        if (_pendingQueue.length > 0 && !_queueRafId) {
+          _queueRafId = requestAnimationFrame(_pumpPreviewQueue);
+        }
+      });
+    }
+    return fallbackUrl;
+  }
+  const needsAkGlb = (cacheKey.startsWith('wpn:ak47:') || cacheKey.startsWith('wpn:akr:') || cacheKey.startsWith('agent:')) && !isAk47GlbReady();
+  if (needsAkGlb) {
+    _waitingAkPreviews.set(imgEl, { cacheKey, renderFn, onDone });
+    preloadAk47Glb();
+    if (!_akListenerBound) {
+      _akListenerBound = true;
+      onAk47GlbReady(() => {
+        for (const k of Array.from(_cache.keys())) {
+          if (k.startsWith('wpn:ak47:') || k.startsWith('wpn:akr:') || k.startsWith('agent:')) {
+            _cache.delete(k);
+          }
+        }
+        _waitingAkPreviews.forEach((entry, el) => {
+          if (!el?.isConnected) return;
+          _pendingQueue.push({ imgEl: el, renderFn: entry.renderFn, onDone: entry.onDone });
+        });
+        _waitingAkPreviews.clear();
+        if (_pendingQueue.length > 0 && !_queueRafId) {
+          _queueRafId = requestAnimationFrame(_pumpPreviewQueue);
+        }
+      });
+    }
+    return fallbackUrl;
+  }
   _pendingQueue.push({ imgEl, renderFn, onDone });
   if (!_queueRafId) {
     _queueRafId = requestAnimationFrame(_pumpPreviewQueue);
@@ -187,6 +243,10 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
   if (_cache.has(key)) return _cache.get(key);
 
   const fallback = () => buildFallbackGradientUrl('#0f172a', '#334155', String(weaponId || 'ARMA').toUpperCase());
+  if ((weaponId === 'akr' || weaponId === 'ak47') && !isAk47GlbReady()) {
+    preloadAk47Glb();
+    return fallback();
+  }
   if (!ensureRenderer()) {
     const url = fallback();
     _cache.set(key, url);
@@ -198,7 +258,8 @@ export function getWeaponPreviewUrl(weaponId, skinId = 0, isStatTrack = false) {
     let mesh;
     let detailedRig = null;
     if (DETAILED_WEAPON_IDS.has(weaponId)) {
-      detailedRig = buildDetailedWeaponMesh(weaponId, skinId, { isStatTrack });
+      detailedRig = buildDetailedWeaponMesh(weaponId, skinId, { isStatTrack, viewMode: 'inspect' });
+      detailedRig.updateAnimation?.(0.016);
       mesh = detailedRig.mesh;
     } else {
       mesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, 0);
@@ -283,20 +344,8 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
 
   const pal = agentSkin?.palette || { suit: '#334155', visor: '#38bdf8' };
   const fallback = () => buildFallbackGradientUrl(pal.suit, pal.visor, agentSkin?.name || 'Operador');
-  const isCyberpunk = agentSkin?.archetype === 'goku' || agentSkin?.id === 'tr_goku';
-
-  if (isCyberpunk && !isGokuGlbReady()) {
+  if (!isGokuGlbReady()) {
     preloadGokuGlb();
-    onGokuGlbReady(() => {
-      try {
-        const imgs = document.querySelectorAll('img[data-preview-key^="agent:tr_goku"]');
-        imgs.forEach((imgEl) => {
-          if (!imgEl?.isConnected) return;
-          const url = getAgentPreviewUrl(agentSkin, weaponId, gloveSkin);
-          if (url && url.startsWith('data:image')) imgEl.src = url;
-        });
-      } catch {}
-    });
     return fallback();
   }
 
@@ -324,20 +373,11 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
       }
     );
     op.poseLobbyIdle?.(0);
-    const isDino = agentSkin?.archetype === 'dinossauro' || op?.skinKey === 'dino';
-    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isCyberpunk ? 0.34 : 0.36);
+    op.root.rotation.y = Math.PI + 0.34;
 
-    const camDir = isDino
-      ? new THREE.Vector3(0.42, 0.18, 1.0)
-      : isCyberpunk
-        ? new THREE.Vector3(0.20, 0.10, 1.0)
-        : new THREE.Vector3(0.22, 0.14, 1.0);
-    const targetBias = isDino
-      ? new THREE.Vector3(0, 0.05, 0)
-      : isCyberpunk
-        ? new THREE.Vector3(0, 0.0, 0)
-        : new THREE.Vector3(0, 0.24, 0);
-    const fillScale = isDino ? 1.02 : isCyberpunk ? 1.15 : 0.85;
+    const camDir = new THREE.Vector3(0.20, 0.10, 1.0);
+    const targetBias = new THREE.Vector3(0, 0.0, 0);
+    const fillScale = 1.15;
 
     const url = frameAndRender(camDir, targetBias, fillScale) || fallback();
     clearHolder();

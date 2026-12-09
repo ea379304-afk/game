@@ -1,24 +1,37 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { SKINS_CATALOG_40 } from './skinsData.js';
-import { createProceduralWeaponMaterial, createStatTrackBadgeTexture, disposeObject3D } from './skinMaterial.js';
+import { loadGlbCached } from './fps-rig-ak47-fix.js';
+import {
+  createProceduralWeaponMaterial,
+  createStatTrackBadgeTexture,
+  disposeObject3D,
+  ANIMATED_RGB_MATERIALS,
+  ANIMATED_PULSE_MATERIALS,
+  ANIMATED_PEARL_MATERIALS,
+} from './skinMaterial.js';
 
 /**
  * ============================================================================
- * CONFIGURAÇÃO DO MODELO .GLB EXCLUSIVO DA AK-47 (FÁCIL AJUSTE)
- * - Altera APENAS a AK-47 ('ak47' / 'akr'). Todas as demais armas permanecem intactas.
- * - Caso a URL falhe, seja bloqueada por CORS/WebView ou não responda, o sistema
- *   mantém automaticamente a geometria procedural da AK-47 como fallback.
+ * MODELO .GLB ANIMADO EXCLUSIVO DA AK-47 (ak_47.glb via SkeletonUtils.clone)
  * ============================================================================
  */
+export const AK47_GLB_URL =
+  'https://raw.githubusercontent.com/ea379304-afk/glbs/3103e0a1cc815ed2151548e63a2cb8959d096475/ak_47.glb';
+
+export const AK47_RELOAD_ANIM_GLB_URL =
+  'https://raw.githubusercontent.com/ea379304-afk/glbs/d67cac8c5f99cb980b0f541255b706a9812a436c/ak47_reload_animation_-_free_download.glb';
+
 export const AK47_GLB_CONFIG = {
   enabled: true,
-  url: 'https://drive.google.com/uc?export=download&id=1LzulNOIpTRT6b-VPd6nh-o_vi4WUbW5r',
-  timeoutMs: 12000,
-  targetLength: 0.90, // Comprimento padrão da AK-47 (metros no eixo Z)
+  url: AK47_GLB_URL,
+  reloadAnimUrl: AK47_RELOAD_ANIM_GLB_URL,
+  timeoutMs: 18000,
+  targetLength: 0.94,
   firstPerson: {
-    scale: 1.0,
-    position: { x: 0.0, y: 0.0, z: 0.0 },
+    scale: 0.94,
+    position: { x: 0.0, y: -0.008, z: -0.008 },
     rotation: { x: 0.0, y: 0.0, z: 0.0 },
   },
   inspect: {
@@ -33,42 +46,742 @@ export const AK47_GLB_CONFIG = {
   },
 };
 
-let _ak47GlbTemplateCache = null;
+let _ak47GlbCache = null;
 let _ak47GlbLoadPromise = null;
+let _ak47GlbError = null;
+let _ak47SummaryLogged = false;
+const _ak47ReadyCallbacks = new Set();
 
-function prepareAk47GlbTemplate(rawScene) {
-  if (!rawScene) return null;
-  const template = new THREE.Group();
-  template.name = 'ak47_glb_template';
+export function isAk47GlbReady() {
+  return Boolean(_ak47GlbCache?.scene);
+}
 
-  rawScene.updateMatrixWorld(true);
-  let box = new THREE.Box3().setFromObject(rawScene);
-  if (!box.isEmpty()) {
-    let size = box.getSize(new THREE.Vector3());
-    // Orienta automaticamente modelos exportados ao longo do eixo X para o eixo -Z do jogo
-    if (size.x > size.z * 1.35) {
-      rawScene.rotation.y += Math.PI * 0.5;
-      rawScene.updateMatrixWorld(true);
-      box = new THREE.Box3().setFromObject(rawScene);
-      size = box.getSize(new THREE.Vector3());
+export function onAk47GlbReady(cb) {
+  if (typeof cb !== 'function') return () => {};
+  if (_ak47GlbCache?.scene) {
+    try { cb(_ak47GlbCache); } catch (e) { console.warn('[AK47 GLB] ready callback error:', e); }
+    return () => {};
+  }
+  _ak47ReadyCallbacks.add(cb);
+  return () => _ak47ReadyCallbacks.delete(cb);
+}
+
+const _akProbeV = new THREE.Vector3();
+
+function _collectAk47SampledPoints(rootObj) {
+  rootObj.updateMatrixWorld(true);
+  rootObj.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      try { o.skeleton.update(); } catch {}
     }
-    const maxSpan = Math.max(size.x, size.y, size.z, 0.001);
-    const normScale = (AK47_GLB_CONFIG.targetLength || 0.90) / maxSpan;
-    rawScene.scale.multiplyScalar(normScale);
-    rawScene.updateMatrixWorld(true);
+  });
+  const pts = [];
+  const box = new THREE.Box3();
+  const namedMuzzleZ = [];
+  const namedStockZ = [];
 
-    box = new THREE.Box3().setFromObject(rawScene);
-    const center = box.getCenter(new THREE.Vector3());
-    rawScene.position.sub(center);
-    // Alinha ao eixo central da AK-47 procedural (coronha +Z, cano -Z)
-    rawScene.position.add(new THREE.Vector3(0, -0.02, -0.29));
+  rootObj.traverse((obj) => {
+    const nm = String(obj.name || '').toLowerCase();
+    if (/(muzzle|barrel|flash|suppress|silencer|front.?sight|compensat|brake)/.test(nm)) {
+      obj.getWorldPosition(_akProbeV);
+      if (Number.isFinite(_akProbeV.z)) namedMuzzleZ.push(_akProbeV.z);
+    } else if (/(stock|butt|coronha)/.test(nm)) {
+      obj.getWorldPosition(_akProbeV);
+      if (Number.isFinite(_akProbeV.z)) namedStockZ.push(_akProbeV.z);
+    }
+
+    if (!obj.isMesh && !obj.isSkinnedMesh) return;
+    const posAttr = obj.geometry?.attributes?.position;
+    if (!posAttr || posAttr.count === 0) return;
+
+    const stride = Math.max(1, Math.floor(posAttr.count / 1200));
+    for (let i = 0; i < posAttr.count; i += stride) {
+      _akProbeV.fromBufferAttribute(posAttr, i);
+      // In Three.js r160, getVertexPosition() does NOT apply bone skinning — applyBoneTransform() is required!
+      if (obj.isSkinnedMesh && typeof obj.applyBoneTransform === 'function') {
+        obj.applyBoneTransform(i, _akProbeV);
+      }
+      _akProbeV.applyMatrix4(obj.matrixWorld);
+      if (Number.isFinite(_akProbeV.x) && Number.isFinite(_akProbeV.y) && Number.isFinite(_akProbeV.z)) {
+        box.expandByPoint(_akProbeV);
+        pts.push(_akProbeV.x, _akProbeV.y, _akProbeV.z);
+      }
+    }
+  });
+  return { box, pts, namedMuzzleZ, namedStockZ };
+}
+
+export function computeAccurateObjectBox(rootObj) {
+  const box = new THREE.Box3();
+  if (!rootObj) return box;
+  rootObj.updateMatrixWorld(true);
+  let hasSkinned = false;
+  rootObj.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      hasSkinned = true;
+      try { o.skeleton.update(); } catch {}
+    }
+  });
+  if (!hasSkinned) {
+    return box.setFromObject(rootObj);
+  }
+  const v = new THREE.Vector3();
+  rootObj.traverse((obj) => {
+    if (!obj.isMesh && !obj.isSkinnedMesh) return;
+    const posAttr = obj.geometry?.attributes?.position;
+    if (!posAttr || posAttr.count === 0) return;
+    const stride = Math.max(1, Math.floor(posAttr.count / 900));
+    for (let i = 0; i < posAttr.count; i += stride) {
+      v.fromBufferAttribute(posAttr, i);
+      if (obj.isSkinnedMesh && typeof obj.applyBoneTransform === 'function') {
+        obj.applyBoneTransform(i, v);
+      }
+      v.applyMatrix4(obj.matrixWorld);
+      if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)) {
+        box.expandByPoint(v);
+      }
+    }
+  });
+  return box.isEmpty() ? box.setFromObject(rootObj) : box;
+}
+
+function _classifyAk47Clips(animations = []) {
+  const result = { idle: null, shoot: null, reload: null, draw: null, inspect: null };
+  if (!Array.isArray(animations) || animations.length === 0) return result;
+
+  for (const clip of animations) {
+    if (!clip) continue;
+    const nm = String(clip.name || '').toLowerCase();
+    if (!result.shoot && /(shoot|fire|shot|attack|bang|disparo)/.test(nm)) {
+      result.shoot = clip;
+    } else if (!result.reload && /(reload|mag|recarga|rechamber)/.test(nm)) {
+      result.reload = clip;
+    } else if (!result.inspect && /(inspect|inspecionar|showcase|look)/.test(nm)) {
+      result.inspect = clip;
+    } else if (!result.draw && /(draw|equip|ready|pull|takeout|deploy|cock)/.test(nm)) {
+      result.draw = clip;
+    } else if (!result.idle && /(idle|stand|rest|default|breath|loop|hold)/.test(nm)) {
+      result.idle = clip;
+    }
   }
 
+  if (!result.draw && result.inspect) result.draw = result.inspect;
+  if (!result.inspect && result.draw) result.inspect = result.draw;
+  if (!result.idle && animations.length === 1 && !result.shoot && !result.reload && !result.draw) {
+    result.idle = animations[0];
+  }
+  return result;
+}
+
+function _collectGlbNodeNames(rootScene, limit = 48) {
+  const names = [];
+  const seen = new Set();
+  if (!rootScene) return names;
+  rootScene.traverse((obj) => {
+    if (names.length >= limit) return;
+    if (obj.isSkinnedMesh && obj.skeleton?.bones?.length) {
+      for (const b of obj.skeleton.bones) {
+        if (names.length >= limit) break;
+        const n = String(b?.name || '').trim();
+        if (n && !seen.has(n)) {
+          seen.add(n);
+          names.push(n);
+        }
+      }
+    }
+    if (obj.isBone || /(root|ak|mag|shutter|trigger|fuse|hand|grip|forgrip|receiver|sight)/i.test(String(obj.name || ''))) {
+      const n = String(obj.name || '').trim();
+      if (n && !seen.has(n)) {
+        seen.add(n);
+        names.push(n);
+      }
+    }
+  });
+  return names;
+}
+
+function _findNodeByRegex(rootScene, regex) {
+  let matched = null;
+  if (!rootScene) return null;
+  rootScene.traverse((obj) => {
+    if (matched) return;
+    if (obj.isSkinnedMesh && obj.skeleton?.bones?.length) {
+      for (const b of obj.skeleton.bones) {
+        if (regex.test(String(b?.name || '').toLowerCase())) {
+          matched = b;
+          return;
+        }
+      }
+    }
+    if (regex.test(String(obj.name || '').toLowerCase())) {
+      matched = obj;
+    }
+  });
+  return matched;
+}
+
+function _bakeDeltaTracksForBone(boneNode, restInfo, times, dpWpnList, dqWpnList, prefix = '') {
+  if (!boneNode || !restInfo || !times.length) return [];
+  const posValues = [];
+  const quatValues = [];
+  const pTargetWorld = new THREE.Vector3();
+  const pLocal = new THREE.Vector3();
+  const qTargetWorld = new THREE.Quaternion();
+  const qLocal = new THREE.Quaternion();
+  let prevQuat = null;
+
+  for (let i = 0; i < times.length; i++) {
+    const dp = dpWpnList[i];
+    const dq = dqWpnList[i];
+    pTargetWorld.copy(restInfo.restWorldPos);
+    if (dp) pTargetWorld.add(dp);
+    pLocal.copy(pTargetWorld).applyMatrix4(restInfo.parentRestWorldMatInv);
+    posValues.push(pLocal.x, pLocal.y, pLocal.z);
+
+    if (dq) {
+      qTargetWorld.multiplyQuaternions(dq, restInfo.restWorldQuat).normalize();
+    } else {
+      qTargetWorld.copy(restInfo.restWorldQuat);
+    }
+    qLocal.multiplyQuaternions(restInfo.parentRestWorldQuatInv, qTargetWorld).normalize();
+    if (prevQuat && prevQuat.dot(qLocal) < 0) {
+      qLocal.set(-qLocal.x, -qLocal.y, -qLocal.z, -qLocal.w);
+    }
+    prevQuat = qLocal.clone();
+    quatValues.push(qLocal.x, qLocal.y, qLocal.z, qLocal.w);
+  }
+
+  const targetName = prefix ? `${prefix}${boneNode.name}` : boneNode.name;
+  return [
+    new THREE.VectorKeyframeTrack(`${targetName}.position`, times, posValues),
+    new THREE.QuaternionKeyframeTrack(`${targetName}.quaternion`, times, quatValues),
+  ];
+}
+
+function _buildAk47SyncedAnimationBundle(rawAkScene, akAnimations = [], akAlignment = null, reloadGltf = null) {
+  const outputClips = [...akAnimations];
+  const existingCls = _classifyAk47Clips(outputClips);
+  let reloadLeftHandSamples = [];
+
+  const alignWrap = new THREE.Group();
+  const akProbe = SkeletonUtils.clone(rawAkScene);
+  if (akAlignment?.quat) alignWrap.quaternion.copy(akAlignment.quat);
+  else alignWrap.rotation.set(akAlignment?.rotX || 0, akAlignment?.rotY || 0, akAlignment?.rotZ || 0);
+  alignWrap.scale.setScalar(akAlignment?.normScale || 1.0);
+  if (akAlignment?.offset) alignWrap.position.copy(akAlignment.offset);
+  alignWrap.add(akProbe);
+  alignWrap.updateMatrixWorld(true);
+  akProbe.traverse((o) => {
+    if (o.isSkinnedMesh && o.skeleton) {
+      try { o.skeleton.update(); } catch {}
+    }
+  });
+
+  const akRoot = _findNodeByRegex(akProbe, /^root_00$|^root(_\d+)?$/i);
+  const akMag = _findNodeByRegex(akProbe, /^magazine_02$|^magazine/i);
+  const akShutter = _findNodeByRegex(akProbe, /^shutter_01$|^shutter|bolt|charging/i);
+
+  const captureRestInfo = (node) => {
+    if (!node || !node.parent) return null;
+    node.updateMatrixWorld(true);
+    return {
+      restWorldPos: node.getWorldPosition(new THREE.Vector3()),
+      restWorldQuat: node.getWorldQuaternion(new THREE.Quaternion()),
+      parentRestWorldMatInv: node.parent.matrixWorld.clone().invert(),
+      parentRestWorldQuatInv: node.parent.getWorldQuaternion(new THREE.Quaternion()).invert(),
+    };
+  };
+
+  const rootRest = captureRestInfo(akRoot);
+  const magRest = captureRestInfo(akMag);
+  const shutterRest = captureRestInfo(akShutter);
+  const leftAnchor = akAlignment?.leftGripAnchor?.clone() || new THREE.Vector3(-0.008, -0.024, -0.39);
+  const rootPivotWpn = rootRest?.restWorldPos?.clone() || new THREE.Vector3(0, -0.135, -0.054);
+
+  // 1. Ensure subtle continuous Idle loop clip ('ak47_idle') targeting root_00
+  if (!existingCls.idle && akRoot && rootRest) {
+    const idleDur = 2.4;
+    const nIdle = 9;
+    const idleTimes = [];
+    const idleDp = [];
+    const idleDq = [];
+    const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
+    for (let i = 0; i < nIdle; i++) {
+      const u = i / (nIdle - 1);
+      idleTimes.push(u * idleDur);
+      const w1 = Math.sin(u * Math.PI * 2);
+      const w2 = Math.sin(u * Math.PI * 2 + 1.1);
+      idleDp.push(new THREE.Vector3(0, w1 * 0.0014, 0));
+      tmpE.set(w1 * 0.0045, w2 * 0.0028, w1 * 0.0022, 'YXZ');
+      idleDq.push(new THREE.Quaternion().setFromEuler(tmpE));
+    }
+    const idleTracks = _bakeDeltaTracksForBone(akRoot, rootRest, idleTimes, idleDp, idleDq);
+    if (idleTracks.length) {
+      outputClips.push(new THREE.AnimationClip('ak47_idle', idleDur, idleTracks));
+    }
+  }
+
+  // 2. Retarget reload & inspect/draw clips + synchronized left-hand trajectory from ak47_reload_animation_-_free_download.glb
+  const reloadClipSrc = reloadGltf?.animations?.find((c) => /take|reload|ak/i.test(c?.name || '')) || reloadGltf?.animations?.[0] || null;
+  let builtReloadFromGlb = false;
+
+  if (reloadGltf?.scene && reloadClipSrc && akRoot && rootRest) {
+    const animProbe = SkeletonUtils.clone(reloadGltf.scene);
+    const animGrip = _findNodeByRegex(animProbe, /^bn_ak_grip_05$|bn_ak_grip|be_ak_root/i);
+    const animMag = _findNodeByRegex(animProbe, /^bn_ak_magazin_055$|bn_ak_magazin/i);
+    const animBolt = _findNodeByRegex(animProbe, /^bn_ak_receiver_09$|bn_ak_receiver|bolt|shutter/i);
+    const animLeftHand = _findNodeByRegex(animProbe, /^bn_handroot_r5_correct_075$|^bn_handroot_r5_035$|bn_handroot_r2_036/i);
+    const animForegrip = _findNodeByRegex(animProbe, /be_ak_forgrip|forgrip/i);
+
+    if (animGrip) {
+      const tmpAnimMixer = new THREE.AnimationMixer(animProbe);
+      const action = tmpAnimMixer.clipAction(reloadClipSrc);
+      action.setLoop(THREE.LoopOnce, 1);
+      action.play();
+      tmpAnimMixer.setTime(0.0);
+      animProbe.updateMatrixWorld(true);
+
+      const pGrip0 = animGrip.getWorldPosition(new THREE.Vector3());
+      const pFwdRef0 = (animLeftHand || animForegrip)
+        ? (animLeftHand || animForegrip).getWorldPosition(new THREE.Vector3())
+        : pGrip0.clone().add(new THREE.Vector3(1, 0, 0));
+
+      const fwdAnim = pFwdRef0.clone().sub(pGrip0);
+      fwdAnim.y = 0;
+      if (fwdAnim.lengthSq() < 1e-4) fwdAnim.set(1, 0, 0);
+      else fwdAnim.normalize();
+      const upAnim = new THREE.Vector3(0, 1, 0);
+      const rightAnim = new THREE.Vector3().crossVectors(fwdAnim, upAnim).normalize();
+      const mBasisAnim = new THREE.Matrix4().makeBasis(rightAnim, upAnim, fwdAnim.clone().negate());
+      const qAnimToWpn = new THREE.Quaternion().setFromRotationMatrix(mBasisAnim).invert();
+      const qAnimToWpnInv = qAnimToWpn.clone().invert();
+
+      const refAnimDist = pGrip0.distanceTo(pFwdRef0);
+      const refWpnDist = (akAlignment?.rightGripAnchor || new THREE.Vector3(0.014, -0.058, -0.042)).distanceTo(leftAnchor);
+      const animToMeters = THREE.MathUtils.clamp(refWpnDist / Math.max(0.02, refAnimDist), 0.001, 5.0);
+
+      const M_grip0 = animGrip.matrixWorld.clone();
+      const qGrip0 = animGrip.getWorldQuaternion(new THREE.Quaternion());
+      const qGrip0Inv = qGrip0.clone().invert();
+
+      const pMag0 = animMag ? animMag.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
+      const qMag0 = animMag ? animMag.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+      const qRelMag0Inv = qGrip0Inv.clone().multiply(qMag0).invert();
+
+      const pBolt0 = animBolt ? animBolt.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3();
+      const pLeft0 = animLeftHand ? animLeftHand.getWorldPosition(new THREE.Vector3()) : pFwdRef0.clone();
+
+      const duration = Math.max(0.5, reloadClipSrc.duration || 4.0);
+      const N = 37;
+      const times = [];
+      const dpRootArr = [];
+      const dqRootArr = [];
+      const dpMagArr = [];
+      const dqMagArr = [];
+      const dpBoltArr = [];
+      const dqBoltArr = [];
+
+      const tmpPos = new THREE.Vector3();
+      const tmpQuat = new THREE.Quaternion();
+      const tmpGripQuat = new THREE.Quaternion();
+      const tmpGripQuatInv = new THREE.Quaternion();
+      const tmpGripMatInv = new THREE.Matrix4();
+      const qIdent = new THREE.Quaternion();
+
+      for (let i = 0; i < N; i++) {
+        const u = i / (N - 1);
+        const t = u * duration;
+        // Blend cleanly to exact rest at u=0 and u=1 so crossfade to idle never pops
+        const edgeFade = (u === 0 || u === 1) ? 0 : (u < 0.04 ? u / 0.04 : (u > 0.96 ? (1 - u) / 0.04 : 1));
+        times.push(t);
+
+        tmpAnimMixer.setTime(t);
+        animProbe.updateMatrixWorld(true);
+
+        tmpGripMatInv.copy(animGrip.matrixWorld).invert();
+        animGrip.getWorldPosition(tmpPos);
+        animGrip.getWorldQuaternion(tmpGripQuat);
+        tmpGripQuatInv.copy(tmpGripQuat).invert();
+
+        // Root weapon body tilt & controlled shift
+        const dpRoot = tmpPos.clone().sub(pGrip0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * 0.45 * edgeFade);
+        if (dpRoot.length() > 0.075) dpRoot.setLength(0.075);
+        const dqRootRaw = tmpGripQuat.clone().multiply(qGrip0Inv);
+        const dqRootWpn = qAnimToWpn.clone().multiply(dqRootRaw).multiply(qAnimToWpnInv).normalize();
+        const dqRoot = qIdent.clone().slerpQuaternions(qIdent, dqRootWpn, edgeFade);
+        dpRootArr.push(dpRoot);
+        dqRootArr.push(dqRoot);
+
+        // Magazine drop/re-insert relative to gun
+        let magTravel = 0;
+        if (animMag) {
+          animMag.getWorldPosition(tmpPos);
+          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
+          const dpMag = tmpPos.sub(pMag0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
+          magTravel = dpMag.length();
+          animMag.getWorldQuaternion(tmpQuat);
+          const qRelMag = tmpGripQuatInv.clone().multiply(tmpQuat).multiply(qRelMag0Inv);
+          const qDeltaGrip0 = qGrip0.clone().multiply(qRelMag).multiply(qGrip0Inv);
+          const dqMagWpn = qAnimToWpn.clone().multiply(qDeltaGrip0).multiply(qAnimToWpnInv).normalize();
+          dpMagArr.push(dpMag);
+          dqMagArr.push(qIdent.clone().slerpQuaternions(qIdent, dqMagWpn, edgeFade));
+        } else {
+          dpMagArr.push(new THREE.Vector3());
+          dqMagArr.push(new THREE.Quaternion());
+        }
+
+        // Bolt / charging handle pull relative to gun
+        let boltTravel = 0;
+        if (animBolt) {
+          animBolt.getWorldPosition(tmpPos);
+          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
+          const dpBolt = tmpPos.sub(pBolt0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
+          boltTravel = dpBolt.length();
+          dpBoltArr.push(dpBolt);
+          dqBoltArr.push(new THREE.Quaternion());
+        } else {
+          dpBoltArr.push(new THREE.Vector3());
+          dqBoltArr.push(new THREE.Quaternion());
+        }
+
+        // Left-hand synchronized weapon-space target (follows tilted AK body + mag/bolt trajectory)
+        let dpLeft = new THREE.Vector3();
+        if (animLeftHand) {
+          animLeftHand.getWorldPosition(tmpPos);
+          tmpPos.applyMatrix4(tmpGripMatInv).applyMatrix4(M_grip0);
+          dpLeft = tmpPos.sub(pLeft0).applyQuaternion(qAnimToWpn).multiplyScalar(animToMeters * edgeFade);
+          if (dpLeft.length() > 0.34) dpLeft.setLength(0.34);
+        }
+        const pWpnLeft = leftAnchor.clone().add(dpLeft).sub(rootPivotWpn).applyQuaternion(dqRoot).add(rootPivotWpn).add(dpRoot);
+        const isBoltStage = u >= 0.72 || boltTravel > 0.012;
+        const isMagStage = !isBoltStage && (magTravel > 0.025 || (u > 0.08 && u < 0.72));
+        reloadLeftHandSamples.push({
+          u,
+          pos: pWpnLeft,
+          isMagStage,
+          isBoltStage,
+          boltPulling: boltTravel > 0.015,
+        });
+      }
+
+      const reloadTracks = [
+        ..._bakeDeltaTracksForBone(akRoot, rootRest, times, dpRootArr, dqRootArr),
+        ...(akMag && magRest ? _bakeDeltaTracksForBone(akMag, magRest, times, dpMagArr, dqMagArr) : []),
+        ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, times, dpBoltArr, dqBoltArr) : []),
+      ];
+      if (!existingCls.reload && reloadTracks.length) {
+        outputClips.push(new THREE.AnimationClip('ak47_reload', duration, reloadTracks));
+        builtReloadFromGlb = true;
+      }
+
+      // Extract charging-handle / inspect sub-clip from the 2.65s..4.0s chamber-check portion of Take 001
+      if (!existingCls.draw && !existingCls.inspect) {
+        const startIdx = Math.floor(N * 0.66);
+        const subLen = N - startIdx;
+        if (subLen >= 4) {
+          const drawDur = 0.72;
+          const drawTimes = [];
+          const drawDpRoot = [];
+          const drawDqRoot = [];
+          const drawDpBolt = [];
+          const drawDqBolt = [];
+          for (let j = 0; j < subLen; j++) {
+            const idx = startIdx + j;
+            const su = j / (subLen - 1);
+            const fade = Math.sin(su * Math.PI);
+            const edge = j === 0 || j === subLen - 1 ? 0 : Math.min(1, fade * 1.6);
+            drawTimes.push(su * drawDur);
+            drawDpRoot.push(dpRootArr[idx].clone().multiplyScalar(edge));
+            drawDqRoot.push(new THREE.Quaternion().slerpQuaternions(qIdent, dqRootArr[idx], edge));
+            drawDpBolt.push(dpBoltArr[idx].clone().multiplyScalar(edge));
+            drawDqBolt.push(new THREE.Quaternion());
+          }
+          const drawTracks = [
+            ..._bakeDeltaTracksForBone(akRoot, rootRest, drawTimes, drawDpRoot, drawDqRoot),
+            ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, drawTimes, drawDpBolt, drawDqBolt) : []),
+          ];
+          if (drawTracks.length) {
+            outputClips.push(new THREE.AnimationClip('ak47_draw', drawDur, drawTracks));
+            outputClips.push(new THREE.AnimationClip('ak47_inspect', 1.45, _bakeDeltaTracksForBone(akRoot, rootRest, drawTimes.map((t) => t * (1.45 / drawDur)), drawDpRoot, drawDqRoot).concat(
+              akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, drawTimes.map((t) => t * (1.45 / drawDur)), drawDpBolt, drawDqBolt) : []
+            )));
+          }
+        }
+      }
+
+      try {
+        tmpAnimMixer.stopAllAction();
+        tmpAnimMixer.uncacheRoot(animProbe);
+      } catch {}
+    }
+  }
+
+  // 3. Fallback synchronized keyframe reload/draw clips if external reload GLB failed to fetch
+  if (!builtReloadFromGlb && !existingCls.reload && akRoot && rootRest) {
+    const N = 25;
+    const dur = 2.25;
+    const times = [];
+    const dpRoot = [];
+    const dqRoot = [];
+    const dpMag = [];
+    const dqMag = [];
+    const dpBolt = [];
+    const dqBolt = [];
+    const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
+    reloadLeftHandSamples = [];
+
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      times.push(u * dur);
+      const wave = Math.sin(u * Math.PI);
+      const tilt = u < 0.72 ? Math.sin((u / 0.72) * Math.PI) : -Math.sin(((u - 0.72) / 0.28) * Math.PI) * 0.65;
+      dpRoot.push(new THREE.Vector3(0, -wave * 0.025, 0));
+      tmpE.set(wave * 0.14, -tilt * 0.12, tilt * 0.24, 'YXZ');
+      dqRoot.push(new THREE.Quaternion().setFromEuler(tmpE));
+
+      let magDrop = 0;
+      if (u < 0.34) magDrop = (u / 0.34) * 0.22;
+      else if (u < 0.44) magDrop = 0.22;
+      else if (u < 0.70) magDrop = (1 - (u - 0.44) / 0.26) * 0.22;
+      dpMag.push(new THREE.Vector3(0, -magDrop, magDrop * 0.08));
+      dqMag.push(new THREE.Quaternion());
+
+      const rack = u >= 0.76 && u <= 0.94 ? Math.sin(((u - 0.76) / 0.18) * Math.PI) : 0;
+      dpBolt.push(new THREE.Vector3(0, 0, rack * 0.068));
+      dqBolt.push(new THREE.Quaternion());
+
+      const isBoltStage = u >= 0.72;
+      const pLeft = isBoltStage
+        ? leftAnchor.clone().lerp(new THREE.Vector3(0.042, 0.024, -0.175 + rack * 0.064), Math.sin(((u - 0.72) / 0.28) * Math.PI))
+        : leftAnchor.clone().lerp(new THREE.Vector3(0.015, -0.20, -0.22), Math.sin((u / 0.72) * Math.PI));
+      reloadLeftHandSamples.push({ u, pos: pLeft, isMagStage: !isBoltStage, isBoltStage, boltPulling: rack > 0.2 });
+    }
+    const fbTracks = [
+      ..._bakeDeltaTracksForBone(akRoot, rootRest, times, dpRoot, dqRoot),
+      ...(akMag && magRest ? _bakeDeltaTracksForBone(akMag, magRest, times, dpMag, dqMag) : []),
+      ...(akShutter && shutterRest ? _bakeDeltaTracksForBone(akShutter, shutterRest, times, dpBolt, dqBolt) : []),
+    ];
+    outputClips.push(new THREE.AnimationClip('ak47_reload', dur, fbTracks));
+  }
+
+  return { clips: outputClips, reloadLeftHandSamples };
+}
+
+function _computeAk47Alignment(rawScene, animations = []) {
+  const probeWrap = new THREE.Group();
+  const probe = SkeletonUtils.clone(rawScene);
+  probeWrap.add(probe);
+
+  let tmpMixer = null;
+  if (animations.length > 0) {
+    const clips = _classifyAk47Clips(animations);
+    const evalClip = clips.idle || animations[0];
+    if (evalClip) {
+      tmpMixer = new THREE.AnimationMixer(probe);
+      tmpMixer.clipAction(evalClip).play();
+      tmpMixer.update(0.0);
+    }
+  }
+
+  const _akAxisX = new THREE.Vector3(1, 0, 0);
+  const _akAxisY = new THREE.Vector3(0, 1, 0);
+  const _akAxisZ = new THREE.Vector3(0, 0, 1);
+  const _qAlign = new THREE.Quaternion();
+  const _qStep = new THREE.Quaternion();
+
+  let sample = _collectAk47SampledPoints(probeWrap);
+
+  if (!sample.box.isEmpty()) {
+    const rawSize = sample.box.getSize(new THREE.Vector3());
+    if (rawSize.y > rawSize.z * 1.25 && rawSize.y >= rawSize.x) {
+      _qAlign.premultiply(_qStep.setFromAxisAngle(_akAxisX, -Math.PI * 0.5));
+      probeWrap.quaternion.copy(_qAlign);
+      sample = _collectAk47SampledPoints(probeWrap);
+    } else if (rawSize.x > rawSize.z * 1.25) {
+      _qAlign.premultiply(_qStep.setFromAxisAngle(_akAxisY, Math.PI * 0.5));
+      probeWrap.quaternion.copy(_qAlign);
+      sample = _collectAk47SampledPoints(probeWrap);
+    }
+
+    // Orient barrel tip toward -Z and buttstock toward +Z using world-Y rotation (immune to XYZ gimbal lock)
+    const { box, pts, namedMuzzleZ, namedStockZ } = sample;
+    const lenZ = Math.max(0.001, box.max.z - box.min.z);
+    let flipForward = false;
+
+    if (namedMuzzleZ.length > 0 && namedStockZ.length > 0) {
+      const avgMuz = namedMuzzleZ.reduce((a, b) => a + b, 0) / namedMuzzleZ.length;
+      const avgStk = namedStockZ.reduce((a, b) => a + b, 0) / namedStockZ.length;
+      if (avgMuz > avgStk) flipForward = true;
+    } else {
+      const cutFront = box.min.z + lenZ * 0.12;
+      const cutBack = box.max.z - lenZ * 0.12;
+      let minZLo = Infinity, minZHi = -Infinity;
+      let maxZLo = Infinity, maxZHi = -Infinity;
+      for (let i = 0; i < pts.length; i += 3) {
+        const py = pts[i + 1];
+        const pz = pts[i + 2];
+        if (pz <= cutFront) {
+          if (py < minZLo) minZLo = py;
+          if (py > minZHi) minZHi = py;
+        }
+        if (pz >= cutBack) {
+          if (py < maxZLo) maxZLo = py;
+          if (py > maxZHi) maxZHi = py;
+        }
+      }
+      const spanMinZ = (minZHi > minZLo) ? (minZHi - minZLo) : 0;
+      const spanMaxZ = (maxZHi > maxZLo) ? (maxZHi - maxZLo) : 0;
+      // Thin barrel tip is narrower vertically than tall buttstock plate
+      if (spanMinZ > 0 && spanMaxZ > 0 && spanMinZ > spanMaxZ * 1.18) {
+        flipForward = true;
+      }
+    }
+
+    if (flipForward) {
+      _qAlign.premultiply(_qStep.setFromAxisAngle(_akAxisY, Math.PI));
+      probeWrap.quaternion.copy(_qAlign);
+      sample = _collectAk47SampledPoints(probeWrap);
+    }
+  }
+
+  let normScale = 1.0;
+  const offset = new THREE.Vector3(0, -0.135, -0.054);
+  let muzzlePos = new THREE.Vector3(0, 0.018, -0.705);
+  let rightGripAnchor = new THREE.Vector3(0.014, -0.058, -0.042);
+  let leftGripAnchor = new THREE.Vector3(-0.008, -0.024, -0.39);
+
+  if (!sample.box.isEmpty()) {
+    const size = sample.box.getSize(new THREE.Vector3());
+    const targetLen = AK47_GLB_CONFIG.targetLength || 0.94;
+    const spanZ = Math.max(size.z, 0.001);
+    normScale = targetLen / spanZ;
+
+    probeWrap.scale.setScalar(normScale);
+    sample = _collectAk47SampledPoints(probeWrap);
+
+    // Guard against upside-down export: magazine/trigger must point DOWN (-Y), sights/shutter UP (+Y)
+    const preMidZ = (sample.box.min.z + sample.box.max.z) * 0.5;
+    const preLenZ = Math.max(0.1, sample.box.max.z - sample.box.min.z);
+    let muzRefSum = 0, muzRefCnt = 0;
+    let bodyMinY = Infinity, bodyMaxY = -Infinity;
+    for (let i = 0; i < sample.pts.length; i += 3) {
+      const py = sample.pts[i + 1];
+      const pz = sample.pts[i + 2];
+      if (pz <= sample.box.min.z + preLenZ * 0.14) {
+        muzRefSum += py;
+        muzRefCnt++;
+      }
+      if (pz >= preMidZ - preLenZ * 0.20 && pz <= preMidZ + preLenZ * 0.22) {
+        if (py < bodyMinY) bodyMinY = py;
+        if (py > bodyMaxY) bodyMaxY = py;
+      }
+    }
+    let isUpsideDown = false;
+    if (muzRefCnt > 0 && bodyMaxY > bodyMinY) {
+      const barrelRefY = muzRefSum / muzRefCnt;
+      const upSpan = bodyMaxY - barrelRefY;
+      const downSpan = barrelRefY - bodyMinY;
+      if (upSpan > downSpan * 1.35) {
+        isUpsideDown = true;
+      }
+    }
+    const shutterNode = _findNodeByRegex(probeWrap, /^shutter_01$|shutter|sight/i);
+    const magNode = _findNodeByRegex(probeWrap, /^magazine_02$|magazine|trigger_03/i);
+    if (!isUpsideDown && shutterNode && magNode) {
+      probeWrap.updateMatrixWorld(true);
+      const sy = shutterNode.getWorldPosition(new THREE.Vector3()).y;
+      const my = magNode.getWorldPosition(new THREE.Vector3()).y;
+      if (Number.isFinite(sy) && Number.isFinite(my) && sy < my - 0.001) {
+        isUpsideDown = true;
+      }
+    }
+    if (isUpsideDown) {
+      _qAlign.premultiply(_qStep.setFromAxisAngle(_akAxisZ, Math.PI));
+      probeWrap.quaternion.copy(_qAlign);
+      sample = _collectAk47SampledPoints(probeWrap);
+    }
+
+    const sBox = sample.box;
+
+    // Use median X so asymmetric right-side charging handle does not skew receiver centerline
+    const xs = [];
+    for (let i = 0; i < sample.pts.length; i += 3) xs.push(sample.pts[i]);
+    xs.sort((a, b) => a - b);
+    const medX = xs.length > 0 ? xs[Math.floor(xs.length * 0.5)] : sBox.getCenter(new THREE.Vector3()).x;
+
+    // Align receiver/sight top to Y = +0.072 (barrel ~+0.018) and buttstock rear to Z = +0.245
+    offset.set(-medX, 0.072 - sBox.max.y, 0.245 - sBox.max.z);
+    probeWrap.position.copy(offset);
+    sample = _collectAk47SampledPoints(probeWrap);
+
+    const fBox = sample.box;
+    const fPts = sample.pts;
+    const fLenZ = Math.max(0.1, fBox.max.z - fBox.min.z);
+
+    let muzMinY = Infinity, muzMaxY = -Infinity;
+    let gripSumY = 0, gripSumZ = 0, gripCnt = 0;
+    let hgMinY = Infinity, hgCnt = 0;
+
+    for (let i = 0; i < fPts.length; i += 3) {
+      const py = fPts[i + 1];
+      const pz = fPts[i + 2];
+      if (pz <= fBox.min.z + fLenZ * 0.06) {
+        if (py < muzMinY) muzMinY = py;
+        if (py > muzMaxY) muzMaxY = py;
+      }
+      // Pistol grip sits around Z in [-0.085, +0.005], Y in [-0.135, -0.015]
+      if (pz >= -0.085 && pz <= 0.005 && py <= -0.025 && py >= -0.135) {
+        gripSumY += py;
+        gripSumZ += pz;
+        gripCnt++;
+      }
+      // Lower wooden handguard sits around Z in [-0.46, -0.31]
+      if (pz >= -0.46 && pz <= -0.31 && py >= -0.065) {
+        if (py < hgMinY) hgMinY = py;
+        hgCnt++;
+      }
+    }
+
+    const muzY = (muzMaxY > muzMinY) ? THREE.MathUtils.clamp((muzMinY + muzMaxY) * 0.5, -0.01, 0.045) : 0.018;
+    muzzlePos.set(0, muzY, fBox.min.z - 0.01);
+
+    const estGripY = gripCnt > 0 ? THREE.MathUtils.clamp(gripSumY / gripCnt, -0.076, -0.046) : -0.058;
+    const estGripZ = gripCnt > 0 ? THREE.MathUtils.clamp(gripSumZ / gripCnt, -0.068, -0.028) : -0.042;
+    rightGripAnchor.set(0.014, estGripY, estGripZ);
+
+    const estHgY = (hgCnt > 0 && Number.isFinite(hgMinY))
+      ? THREE.MathUtils.clamp(hgMinY + 0.008, -0.045, -0.016)
+      : -0.024;
+    leftGripAnchor.set(-0.008, estHgY, -0.39);
+  }
+
+  if (tmpMixer) {
+    try {
+      tmpMixer.stopAllAction();
+      tmpMixer.uncacheRoot(probe);
+    } catch {}
+  }
+
+  const alignedEuler = new THREE.Euler().setFromQuaternion(_qAlign, 'XYZ');
+  return {
+    rotX: alignedEuler.x,
+    rotY: alignedEuler.y,
+    rotZ: alignedEuler.z,
+    quat: _qAlign.clone(),
+    normScale,
+    offset,
+    muzzlePos,
+    rightGripAnchor,
+    leftGripAnchor,
+  };
+}
+
+function _prepareSharedAk47Textures(rawScene) {
   rawScene.traverse((node) => {
-    if (!node.isMesh) return;
+    if (!node.isMesh && !node.isSkinnedMesh) return;
     node.castShadow = true;
     node.receiveShadow = false;
-    node.frustumCulled = true;
+    node.frustumCulled = false;
     node.userData = node.userData || {};
     node.userData.sharedGeo = true;
 
@@ -96,19 +809,102 @@ function prepareAk47GlbTemplate(rawScene) {
           tex.userData.sharedTex = true;
         }
       }
+      if (mat.side === THREE.FrontSide) mat.side = THREE.DoubleSide;
       mat.needsUpdate = true;
     }
   });
-
-  template.add(rawScene);
-  return template;
 }
 
-function instantiateAk47Glb(template, viewMode = 'firstPerson') {
+function instantiateAk47Glb(gltfData, viewMode = 'firstPerson', skinMat = null, hasCustomSkin = false) {
   const preset = AK47_GLB_CONFIG[viewMode] || AK47_GLB_CONFIG.firstPerson;
   const instance = new THREE.Group();
   instance.name = 'ak47_glb_model';
-  instance.add(template.clone(true));
+
+  const alignWrap = new THREE.Group();
+  alignWrap.name = 'ak47_glb_align';
+  const align = gltfData.alignment;
+  if (align?.quat) alignWrap.quaternion.copy(align.quat);
+  else alignWrap.rotation.set(align?.rotX || 0, align?.rotY || 0, align?.rotZ || 0);
+  alignWrap.scale.setScalar(align?.normScale || 1.0);
+  if (align?.offset) alignWrap.position.copy(align.offset);
+
+  const clonedAk = SkeletonUtils.clone(gltfData.scene);
+  clonedAk.position.set(0, 0, 0);
+  clonedAk.rotation.set(0, 0, 0);
+  clonedAk.scale.setScalar(1);
+
+  const trackedAnimatedMats = [];
+  const rgbAnim = hasCustomSkin && skinMat && ANIMATED_RGB_MATERIALS.has(skinMat);
+  const pulseAnim = hasCustomSkin && skinMat && ANIMATED_PULSE_MATERIALS.has(skinMat);
+  const pearlAnim = hasCustomSkin && skinMat && ANIMATED_PEARL_MATERIALS.has(skinMat);
+
+  clonedAk.traverse((node) => {
+    node.frustumCulled = false;
+    if (!node.isMesh && !node.isSkinnedMesh) return;
+    node.castShadow = true;
+    node.receiveShadow = false;
+    node.userData = node.userData || {};
+    node.userData.sharedGeo = true;
+    node.userData.isAk47GlbMesh = true;
+
+    const cloneMat = (orig) => {
+      if (!orig) return orig;
+      const mat = orig.clone();
+      mat.userData = { ...(orig.userData || {}), sharedMat: false };
+      if (mat.side === THREE.FrontSide) mat.side = THREE.DoubleSide;
+
+      if (hasCustomSkin && skinMat) {
+        const nm = String(node.name || '').toLowerCase();
+        const isTinyDetail = /(sight|screw|pin|bolt|trigger|sight_post|front_sight)/.test(nm);
+        if (!isTinyDetail) {
+          if (skinMat.map) {
+            skinMat.map.userData = skinMat.map.userData || {};
+            skinMat.map.userData.sharedTex = true;
+            mat.map = skinMat.map;
+          }
+          if (skinMat.color) {
+            mat.color.copy(skinMat.color);
+          }
+          if (skinMat.emissive && mat.emissive) {
+            mat.emissive.copy(skinMat.emissive);
+            mat.emissiveIntensity = skinMat.emissiveIntensity ?? 0;
+            if (typeof skinMat.userData?.baseEmissiveIntensity === 'number') {
+              mat.userData.baseEmissiveIntensity = skinMat.userData.baseEmissiveIntensity;
+            }
+          }
+          if (typeof skinMat.roughness === 'number' && typeof mat.roughness === 'number') {
+            mat.roughness = THREE.MathUtils.lerp(mat.roughness, skinMat.roughness, 0.65);
+          }
+          if (typeof skinMat.metalness === 'number' && typeof mat.metalness === 'number') {
+            mat.metalness = THREE.MathUtils.lerp(mat.metalness, skinMat.metalness, 0.65);
+          }
+          if (rgbAnim) {
+            ANIMATED_RGB_MATERIALS.add(mat);
+            trackedAnimatedMats.push({ set: ANIMATED_RGB_MATERIALS, mat });
+          }
+          if (pulseAnim) {
+            ANIMATED_PULSE_MATERIALS.add(mat);
+            trackedAnimatedMats.push({ set: ANIMATED_PULSE_MATERIALS, mat });
+          }
+          if (pearlAnim) {
+            ANIMATED_PEARL_MATERIALS.add(mat);
+            trackedAnimatedMats.push({ set: ANIMATED_PEARL_MATERIALS, mat });
+          }
+        }
+      }
+      mat.needsUpdate = true;
+      return mat;
+    };
+
+    if (Array.isArray(node.material)) {
+      node.material = node.material.map(cloneMat);
+    } else if (node.material) {
+      node.material = cloneMat(node.material);
+    }
+  });
+
+  alignWrap.add(clonedAk);
+  instance.add(alignWrap);
 
   const s = typeof preset.scale === 'number' && preset.scale > 0 ? preset.scale : 1.0;
   instance.scale.setScalar(s);
@@ -118,77 +914,230 @@ function instantiateAk47Glb(template, viewMode = 'firstPerson') {
   if (preset.rotation) {
     instance.rotation.set(preset.rotation.x || 0, preset.rotation.y || 0, preset.rotation.z || 0);
   }
-  return instance;
+
+  // Isolated per-instance AnimationMixer driving ak_47.glb internal clips
+  const animList = gltfData.animations || [];
+  let mixer = null;
+  const actions = {};
+  let finishedHandler = null;
+
+  // Capture clean rest transforms of all bones inside clonedAk so finished shoot clips always settle cleanly
+  const akRestTransforms = [];
+  clonedAk.traverse((n) => {
+    if (n !== clonedAk && (n.isBone || /(root_00|shutter|magazine|trigger|fuse)/.test(String(n.name || '').toLowerCase()))) {
+      akRestTransforms.push({ node: n, pos: n.position.clone(), quat: n.quaternion.clone(), scl: n.scale.clone() });
+    }
+  });
+  const restoreAkRest = () => {
+    for (const r of akRestTransforms) {
+      r.node.position.copy(r.pos);
+      r.node.quaternion.copy(r.quat);
+      r.node.scale.copy(r.scl);
+    }
+  };
+
+  const _tmpHandOut = new THREE.Vector3();
+  const sampleReloadLeftHand = (progress = 0) => {
+    const samples = gltfData?.reloadLeftHandSamples;
+    if (!samples || samples.length === 0) return null;
+    const p = THREE.MathUtils.clamp(progress || 0, 0, 1);
+    const maxIdx = samples.length - 1;
+    const f = p * maxIdx;
+    const i0 = Math.floor(f);
+    const i1 = Math.min(maxIdx, i0 + 1);
+    const alpha = f - i0;
+    const s0 = samples[i0];
+    const s1 = samples[i1];
+    _tmpHandOut.lerpVectors(s0.pos, s1.pos, alpha);
+    return {
+      pos: _tmpHandOut,
+      isMagStage: alpha < 0.5 ? s0.isMagStage : s1.isMagStage,
+      isBoltStage: alpha < 0.5 ? s0.isBoltStage : s1.isBoltStage,
+      boltPulling: s0.boltPulling || s1.boltPulling,
+    };
+  };
+
+  if (animList.length > 0) {
+    mixer = new THREE.AnimationMixer(clonedAk);
+    const clips = _classifyAk47Clips(animList);
+
+    if (clips.idle) {
+      const act = mixer.clipAction(clips.idle);
+      act.setLoop(THREE.LoopRepeat, Infinity);
+      act.play();
+      actions.idle = act;
+    }
+    if (clips.draw) {
+      const act = mixer.clipAction(clips.draw);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = false;
+      actions.draw = act;
+    }
+    if (clips.inspect) {
+      const act = mixer.clipAction(clips.inspect);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = false;
+      actions.inspect = act;
+    }
+    if (clips.shoot) {
+      const act = mixer.clipAction(clips.shoot);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = false;
+      actions.shoot = act;
+    }
+    if (clips.reload) {
+      const act = mixer.clipAction(clips.reload);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.clampWhenFinished = false;
+      actions.reload = act;
+    }
+
+    finishedHandler = (ev) => {
+      if (actions.idle && ev?.action !== actions.idle) {
+        try {
+          actions.idle.reset().setEffectiveWeight(1).fadeIn(0.10).play();
+        } catch {}
+      } else if (!actions.idle) {
+        restoreAkRest();
+      }
+    };
+    mixer.addEventListener('finished', finishedHandler);
+    mixer.update(0.0);
+  }
+
+  const triggerClip = (name, targetDuration = null) => {
+    const act = actions[name] || (name === 'inspect' ? actions.draw : null);
+    if (!mixer || !act) return;
+    try {
+      for (const [k, other] of Object.entries(actions)) {
+        if (other && other !== act && k !== 'idle') {
+          other.stop();
+        }
+      }
+      act.reset();
+      act.enabled = true;
+      act.setEffectiveWeight(1);
+      if (targetDuration && act.getClip()?.duration > 0.15) {
+        act.setEffectiveTimeScale(act.getClip().duration / targetDuration);
+      } else {
+        act.setEffectiveTimeScale(1);
+      }
+      act.play();
+    } catch {}
+  };
+
+  return {
+    instance,
+    clonedAk,
+    mixer,
+    actions,
+    triggerShoot: () => triggerClip('shoot'),
+    triggerReload: (dur = null) => triggerClip('reload', dur),
+    triggerDraw: () => triggerClip('draw'),
+    triggerInspect: () => triggerClip('inspect'),
+    getReloadLeftHandTarget: (progress) => sampleReloadLeftHand(progress),
+    updateAnimation: (dt) => {
+      if (!mixer) return;
+      const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+      try {
+        mixer.update(safeDt);
+      } catch {}
+    },
+    dispose: () => {
+      for (const entry of trackedAnimatedMats) {
+        try { entry.set.delete(entry.mat); } catch {}
+      }
+      trackedAnimatedMats.length = 0;
+      if (mixer) {
+        try {
+          if (finishedHandler) mixer.removeEventListener('finished', finishedHandler);
+          mixer.stopAllAction();
+          mixer.uncacheRoot(clonedAk);
+        } catch {}
+      }
+      mixer = null;
+    },
+  };
 }
 
-function isLikelyGltfBuffer(buffer) {
-  if (!buffer || buffer.byteLength < 12) return false;
-  const bytes = new Uint8Array(buffer, 0, Math.min(32, buffer.byteLength));
-  // Cabeçalho binário GLB: "glTF" (0x67 0x6C 0x54 0x46)
-  if (bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
-    return true;
-  }
-  // Ou JSON .gltf começando com '{' após espaços em branco
-  for (let i = 0; i < bytes.length; i++) {
-    const ch = bytes[i];
-    if (ch === 0x20 || ch === 0x09 || ch === 0x0a || ch === 0x0d) continue;
-    return ch === 0x7b;
-  }
-  return false;
-}
-
-async function loadAk47GlbTemplate() {
-  if (_ak47GlbTemplateCache) return _ak47GlbTemplateCache;
+export async function preloadAk47Glb() {
+  if (_ak47GlbCache?.scene) return _ak47GlbCache;
   if (_ak47GlbLoadPromise) return _ak47GlbLoadPromise;
   if (!AK47_GLB_CONFIG.enabled || !AK47_GLB_CONFIG.url) return null;
 
+  _ak47GlbError = null;
   _ak47GlbLoadPromise = (async () => {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timeoutId = controller
-      ? setTimeout(() => {
-          try {
-            controller.abort();
-          } catch (_) {}
-        }, AK47_GLB_CONFIG.timeoutMs || 12000)
-      : null;
-
     try {
-      const response = await fetch(AK47_GLB_CONFIG.url, {
-        mode: 'cors',
-        credentials: 'omit',
-        signal: controller ? controller.signal : undefined,
-      });
-      if (!response || !response.ok) {
-        throw new Error(`HTTP ${response ? response.status : 'unknown'}`);
+      const reloadPromise = AK47_GLB_CONFIG.reloadAnimUrl
+        ? loadGlbCached(AK47_GLB_CONFIG.reloadAnimUrl).catch((animErr) => {
+            console.warn('[AK47 Anim GLB] Falha opcional ao carregar animações extras:', animErr?.message || animErr);
+            return null;
+          })
+        : Promise.resolve(null);
+
+      const [gltf, reloadGltf] = await Promise.all([
+        loadGlbCached(AK47_GLB_CONFIG.url),
+        reloadPromise,
+      ]);
+
+      const rawScene = gltf?.scene || gltf?.scenes?.[0];
+      if (!rawScene) {
+        throw new Error('Cena ak_47.glb vazia.');
       }
-      const buffer = await response.arrayBuffer();
-      if (!isLikelyGltfBuffer(buffer)) {
-        throw new Error('Resposta não é um arquivo .glb/.gltf válido (possível redirect HTML/CORS).');
+      const baseAnimations = Array.isArray(gltf?.animations) ? gltf.animations : [];
+      _prepareSharedAk47Textures(rawScene);
+      const alignment = _computeAk47Alignment(rawScene, baseAnimations);
+      const bundle = _buildAk47SyncedAnimationBundle(rawScene, baseAnimations, alignment, reloadGltf);
+
+      _ak47GlbCache = {
+        scene: rawScene,
+        animations: bundle.clips,
+        reloadLeftHandSamples: bundle.reloadLeftHandSamples,
+        alignment,
+      };
+      if (!_ak47SummaryLogged) {
+        _ak47SummaryLogged = true;
+        console.info('[AK47 GLB] Carregado com sucesso:', {
+          url: AK47_GLB_CONFIG.url,
+          clipsBase: baseAnimations.map((a) => a.name),
+          bonesBase: _collectGlbNodeNames(rawScene, 24),
+          reloadAnimUrl: AK47_GLB_CONFIG.reloadAnimUrl,
+          clipsAnimGlb: Array.isArray(reloadGltf?.animations) ? reloadGltf.animations.map((a) => a.name) : [],
+          bonesAnimGlb: reloadGltf?.scene ? _collectGlbNodeNames(reloadGltf.scene, 32) : [],
+          clipsMapeados: bundle.clips.map((a) => `${a.name} (${a.duration.toFixed(2)}s)`),
+          alignment: {
+            rotY: Number((alignment.rotY || 0).toFixed(2)),
+            normScale: Number((alignment.normScale || 1).toFixed(4)),
+            muzzleZ: Number((alignment.muzzlePos?.z ?? -0.7).toFixed(3)),
+          },
+        });
       }
 
-      const loader = new GLTFLoader();
-      loader.setCrossOrigin('anonymous');
-
-      const gltf = await new Promise((resolve, reject) => {
-        loader.parse(buffer, '', resolve, reject);
-      });
-
-      const prepared = prepareAk47GlbTemplate(gltf?.scene || gltf?.scenes?.[0]);
-      if (!prepared) {
-        throw new Error('Cena GLB vazia.');
+      const cbs = Array.from(_ak47ReadyCallbacks);
+      _ak47ReadyCallbacks.clear();
+      for (const cb of cbs) {
+        try { cb(_ak47GlbCache); } catch (e) { console.warn('[AK47 GLB] listener error:', e); }
       }
-      _ak47GlbTemplateCache = prepared;
-      return prepared;
+      return _ak47GlbCache;
     } catch (err) {
-      // Fallback silencioso para a geometria procedural da AK-47 sem quebrar o WebView/Android
-      console.warn('[AK47 GLB] Fallback procedural ativado:', err?.message || err);
+      _ak47GlbError = err || new Error('Erro ao carregar ak_47.glb');
+      _ak47GlbLoadPromise = null;
+      console.error('[AK47 GLB] Falha ao carregar modelo .glb:', {
+        url: AK47_GLB_CONFIG.url,
+        message: err?.message || String(err),
+      });
       return null;
-    } finally {
-      if (timeoutId !== null) clearTimeout(timeoutId);
     }
   })();
 
   return _ak47GlbLoadPromise;
+}
+
+// Pré-carrega imediatamente para Lobby, Loja, Partida e Bots
+try {
+  preloadAk47Glb();
+} catch (err) {
+  console.warn('[AK47 GLB] Erro no pré-carregamento inicial:', err);
 }
 
 /**
@@ -1025,327 +1974,20 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
   let adsPose = { x: 0.0, y: -0.075, z: -0.22, rx: 0, ry: 0 };
 
   const sideSkinnedMats = [skinMat];
-  let akFallbackGroup = null;
+  let akGlbController = null;
+  let unsubAk47Ready = null;
+  const onModelMountedCallbacks = new Set();
+  if (typeof options.onModelMounted === 'function') {
+    onModelMountedCallbacks.add(options.onModelMounted);
+  }
 
   // ===========================================================================
-  // 1. AK-47 / AKM — Madeira laminada, receptor estampado com rebites/parafusos,
-  //    tampa estriada, carregador curvo banana, vareta de limpeza, quebra-chamas
-  //    (Mantida como fallback imediato & automático para o ak47.glb)
+  // 1. AK-47 / AKM — Exclusivamente modelo animado ak_47.glb (sem fallback primitivo)
   // ===========================================================================
   if (spec.id === 'ak47') {
-    akFallbackGroup = new THREE.Group();
-    akFallbackGroup.name = 'ak47_procedural_fallback';
-    root.add(akFallbackGroup);
-    const akRoot = akFallbackGroup;
-
-    const hasSkin = skin.numericId > 1;
-    const akWoodOrSkin = hasSkin ? skinMat : woodMat;
-
-    // Receptor estampado chanfrado
-    const recGeo = createExtrudedProfile(
-      [
-        [-0.012, -0.016],
-        [-0.012, 0.032],
-        [0.320, 0.032],
-        [0.332, -0.012],
-        [0.015, -0.018],
-      ],
-      0.038,
-      0.0062
-    );
-    akRoot.add(new THREE.Mesh(recGeo, skinMat));
-
-    // Placas laterais chanfradas nos dois lados + parafusos & rebites de trunnion
-    addSculptedSidePlates(
-      akRoot,
-      [
-        [0.012, -0.009],
-        [0.012, 0.025],
-        [0.305, 0.025],
-        [0.312, -0.006],
-      ],
-      0.0225,
-      skinMat,
-      steelTrim,
-      screwSocketMat,
-      [
-        [0.034, 0.015],
-        [0.062, 0.004],
-        [0.278, 0.015],
-        [0.298, 0.004],
-      ]
-    );
-    for (const sx of [-1, 1]) {
-      // 3 rebites de cabeça abaulada do trunnion na frente do carregador + 2 pinos menores (gatilho/martelo) + rebite traseiro
-      addDomedRivet(akRoot, 0.0245, 0.018, -0.258, 0.0028, sx, steelTrim);
-      addDomedRivet(akRoot, 0.0245, 0.004, -0.274, 0.0028, sx, steelTrim);
-      addDomedRivet(akRoot, 0.0245, 0.018, -0.292, 0.0028, sx, steelTrim);
-      addDomedRivet(akRoot, 0.0245, -0.001, -0.105, 0.0022, sx, steelTrim);
-      addDomedRivet(akRoot, 0.0245, 0.007, -0.145, 0.0022, sx, steelTrim);
-      addDomedRivet(akRoot, 0.0245, 0.018, -0.036, 0.0026, sx, steelTrim);
-      // Rebaixos profundos de alívio de peso acima do carregador nos dois lados
-      const magDimpleSide = new THREE.Mesh(createChamferedBlock(0.004, 0.012, 0.030, 0.0014, 2), darkMetal);
-      magDimpleSide.position.set(sx * 0.0228, 0.002, -0.218);
-      akRoot.add(magDimpleSide);
-    }
-
-    // Tampa superior arredondada com nervuras transversais AKM + nervura longitudinal
-    const dustCover = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0205, 0.0212, 0.314, 24, 1, false, -Math.PI * 0.5, Math.PI),
-      skinMat
-    );
-    dustCover.rotation.z = Math.PI * 0.5;
-    dustCover.rotation.y = Math.PI * 0.5;
-    dustCover.position.set(0, 0.031, -0.148);
-    akRoot.add(dustCover);
-    for (let r = 0; r < 6; r++) {
-      const dcRib = new THREE.Mesh(new THREE.TorusGeometry(0.0218, 0.0020, 8, 18, Math.PI), darkMetal);
-      dcRib.position.set(0, 0.032, -(0.044 + r * 0.034));
-      akRoot.add(dcRib);
-    }
-    const dcSpine = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.275, 10), gunmetal);
-    dcSpine.rotation.x = Math.PI * 0.5;
-    dcSpine.position.set(0, 0.052, -0.155);
-    akRoot.add(dcSpine);
-    // Botão guia da mola recuperadora atrás da tampa
-    const guideBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.014, 12), gunmetal);
-    guideBtn.rotation.x = Math.PI * 0.5;
-    guideBtn.position.set(0, 0.030, 0.012);
-    akRoot.add(guideBtn);
-
-    // Janela de ejeção + cartucho 7.62mm + bloco do ferrolho + alavanca curva
-    const akEjPort = new THREE.Mesh(createChamferedBlock(0.008, 0.018, 0.088, 0.002, 2), darkMetal);
-    akEjPort.position.set(0.020, 0.031, -0.195);
-    akRoot.add(akEjPort);
-    const akBrassPeek = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.022, 12), brassMat);
-    akBrassPeek.rotation.x = Math.PI * 0.5;
-    akBrassPeek.position.set(0.017, 0.024, -0.205);
-    akRoot.add(akBrassPeek);
-
-    boltMesh = new THREE.Group();
-    boltMesh.name = 'weapon_bolt';
-    boltMesh.position.set(0.020, 0.028, -0.180);
-    const akCarrier = new THREE.Mesh(createChamferedBlock(0.007, 0.014, 0.068, 0.0016, 2), steelTrim);
-    boltMesh.add(akCarrier);
-    const bStem = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.026, 12), steelTrim);
-    bStem.rotation.z = Math.PI * 0.5;
-    bStem.position.set(0.012, -0.002, 0.004);
-    boltMesh.add(bStem);
-    const bHook = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.014, 6, 12), gunmetal);
-    bHook.position.set(0.024, 0.004, 0.004);
-    bHook.rotation.z = -0.32;
-    boltMesh.add(bHook);
-    akRoot.add(boltMesh);
-
-    // Chave seletora de tiro AK no lado direito com haste curva serrilhada e pino central do martelo
-    const selectorBar = new THREE.Mesh(createChamferedBlock(0.004, 0.011, 0.095, 0.0016, 2), darkMetal);
-    selectorBar.rotation.x = -0.10;
-    selectorBar.position.set(0.0245, 0.012, -0.115);
-    akRoot.add(selectorBar);
-    addHexScrew(akRoot, 0.026, 0.008, -0.072, 0.0032, 'x', steelTrim, screwSocketMat);
-    const selectorTab = new THREE.Mesh(new THREE.CapsuleGeometry(0.0034, 0.015, 6, 10), steelTrim);
-    selectorTab.rotation.z = Math.PI * 0.5;
-    selectorTab.position.set(0.0265, 0.016, -0.160);
-    akRoot.add(selectorTab);
-    for (let sg = 0; sg < 4; sg++) {
-      const ser = new THREE.Mesh(createChamferedBlock(0.0045, 0.0022, 0.0025, 0.0006, 1), darkMetal);
-      ser.position.set(0.0272, 0.016, -(0.155 + sg * 0.0032));
-      akRoot.add(ser);
-    }
-
-    // Bloco da alça de mira tangente traseira + cursor graduado
-    const rearSightBlock = new THREE.Mesh(createChamferedBlock(0.022, 0.014, 0.044, 0.002, 2), darkMetal);
-    rearSightBlock.position.set(0, 0.046, -0.325);
-    akRoot.add(rearSightBlock);
-    const rearSlider = new THREE.Mesh(createChamferedBlock(0.016, 0.006, 0.016, 0.0012, 2), steelTrim);
-    rearSlider.position.set(0, 0.055, -0.318);
-    akRoot.add(rearSlider);
-
-    // Coronha de madeira AK-47 esculpida + chapa de aço traseira com 2 parafusos + zarelho lateral com parafuso
-    const stockGeo = createExtrudedProfile(
-      [
-        [-0.242, -0.084],
-        [-0.238, -0.032],
-        [-0.010, 0.026],
-        [-0.010, -0.016],
-      ],
-      0.036,
-      0.0072
-    );
-    akRoot.add(new THREE.Mesh(stockGeo, akWoodOrSkin));
-    const stockPlate = new THREE.Mesh(
-      createExtrudedProfile(
-        [
-          [-0.254, -0.086],
-          [-0.242, -0.086],
-          [-0.240, -0.030],
-          [-0.252, -0.030],
-        ],
-        0.038,
-        0.0035
-      ),
-      darkMetal
-    );
-    akRoot.add(stockPlate);
-    addHexScrew(akRoot, 0, -0.040, 0.252, 0.0028, 'z', steelTrim, screwSocketMat);
-    addHexScrew(akRoot, 0, -0.076, 0.254, 0.0028, 'z', steelTrim, screwSocketMat);
-    const stockSling = new THREE.Mesh(new THREE.TorusGeometry(0.009, 0.0024, 10, 18), steelTrim);
-    stockSling.rotation.y = Math.PI * 0.5;
-    stockSling.position.set(-0.020, -0.068, 0.195);
-    akRoot.add(stockSling);
-    addHexScrew(akRoot, -0.020, -0.068, 0.184, 0.0022, '-x', steelTrim, screwSocketMat);
-
-    // Guarda-mato + gatilho curvo articulado + retém do carregador
-    const akTg = buildTriggerGuard(darkMetal, false);
-    akTg.position.set(0, -0.016, -0.105);
-    akRoot.add(akTg);
-    triggerMesh = buildAnimatedTrigger(steelTrim, darkMetal, false);
-    triggerMesh.position.set(0, -0.010, -0.102);
-    akRoot.add(triggerMesh);
-    const magPaddle = new THREE.Mesh(createChamferedBlock(0.010, 0.020, 0.012, 0.002, 2), darkMetal);
-    magPaddle.rotation.x = 0.25;
-    magPaddle.position.set(0, -0.022, -0.165);
-    akRoot.add(magPaddle);
-
-    // Empunhadura ergonômica de madeira/baquelite + virola de aço + parafuso inferior
-    const grip = buildSculptedPistolGrip(hasSkin ? polymer : woodMat, 0.102, -0.26);
-    grip.position.set(0, -0.054, -0.052);
-    akRoot.add(grip);
-    const gripCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.019, 0.012, 16), darkMetal);
-    gripCollar.rotation.x = -0.26;
-    gripCollar.position.set(0, -0.016, -0.044);
-    akRoot.add(gripCollar);
-    addHexScrew(akRoot, 0, -0.102, -0.064, 0.0032, '-y', steelTrim, screwSocketMat);
-
-    // Carregador banana curvo 30 munições estriado + colar metálico superior + pino da chapa da base
-    const magGeo = createExtrudedProfile(
-      [
-        [0.186, -0.010],
-        [0.246, -0.010],
-        [0.266, -0.105, 0.308, -0.198],
-        [0.240, -0.209],
-        [0.204, -0.112, 0.186, -0.010],
-      ],
-      0.024,
-      0.0046
-    );
-    magGroup.add(new THREE.Mesh(magGeo, darkMetal));
-    for (let mr = 0; mr < 3; mr++) {
-      const mRib = new THREE.Mesh(createChamferedBlock(0.028, 0.006, 0.048, 0.0014, 2), gunmetal);
-      mRib.rotation.x = 0.25 + mr * 0.06;
-      mRib.position.set(0, -0.065 - mr * 0.042, -(0.222 + mr * 0.014));
-      magGroup.add(mRib);
-    }
-    const akMagBase = new THREE.Mesh(createChamferedBlock(0.029, 0.007, 0.072, 0.0018, 2), gunmetal);
-    akMagBase.rotation.x = 0.28;
-    akMagBase.position.set(0, -0.204, -0.274);
-    magGroup.add(akMagBase);
-    addHexScrew(magGroup, 0, -0.208, -0.274, 0.0022, '-y', steelTrim, screwSocketMat);
-    akRoot.add(magGroup);
-
-    // Guarda-mão inferior de madeira com relevo e ranhuras de ventilação + protetor superior + anéis de retenção
-    const lowerHgGeo = createExtrudedProfile(
-      [
-        [0.330, -0.014],
-        [0.330, 0.018],
-        [0.542, 0.018],
-        [0.542, -0.006],
-        [0.440, -0.024, 0.330, -0.014],
-      ],
-      0.034,
-      0.0085
-    );
-    akRoot.add(new THREE.Mesh(lowerHgGeo, akWoodOrSkin));
-    for (let vs = 0; vs < 3; vs++) {
-      const ventSlot = new THREE.Mesh(createChamferedBlock(0.038, 0.005, 0.028, 0.0012, 2), darkMetal);
-      ventSlot.position.set(0, 0.008, -(0.388 + vs * 0.042));
-      akRoot.add(ventSlot);
-    }
-    const upperGasHg = new THREE.Mesh(new THREE.CylinderGeometry(0.0168, 0.0178, 0.198, 22), akWoodOrSkin);
-    upperGasHg.rotation.x = Math.PI * 0.5;
-    upperGasHg.position.set(0, 0.036, -0.436);
-    akRoot.add(upperGasHg);
-    for (const ringZ of [-0.338, -0.534]) {
-      const gasRing = new THREE.Mesh(new THREE.TorusGeometry(0.0182, 0.0022, 8, 20), darkMetal);
-      gasRing.position.set(0, 0.036, ringZ);
-      akRoot.add(gasRing);
-    }
-    const hgRetainer = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.016, 20), darkMetal);
-    hgRetainer.rotation.x = Math.PI * 0.5;
-    hgRetainer.position.set(0, 0.018, -0.544);
-    akRoot.add(hgRetainer);
-    addHexScrew(akRoot, 0.022, 0.018, -0.544, 0.0022, 'x', steelTrim, screwSocketMat);
-
-    // Cano em Lathe + quebra-chamas chanfrado clássico AKM + tubo de gás + 2 pinos no bloco de gás + vareta
-    const akBarrel = addLatheTube(
-      akRoot,
-      [
-        [0.0115, 0.54],
-        [0.0105, 0.56],
-        [0.0098, 0.775],
-        [0.0145, 0.790],
-        [0.0145, 0.822],
-        [0.007, 0.828],
-      ],
-      darkMetal,
-      26
-    );
-    akBarrel.position.set(0, 0.018, 0);
-    const slantBrake = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.036, 20), gunmetal);
-    slantBrake.rotation.x = Math.PI * 0.45;
-    slantBrake.position.set(0, 0.018, -0.818);
-    akRoot.add(slantBrake);
-    addMuzzleBore(akRoot, 0.018, -0.834, 0.0062);
-
-    const gasTube = addLatheTube(akRoot, [[0.009, 0.54], [0.009, 0.655]], darkMetal, 18);
-    gasTube.position.set(0, 0.036, 0);
-    const gasBlock = new THREE.Mesh(
-      createExtrudedProfile(
-        [
-          [0.630, 0.016],
-          [0.662, 0.016],
-          [0.648, 0.044],
-          [0.625, 0.044],
-        ],
-        0.018,
-        0.003
-      ),
-      darkMetal
-    );
-    akRoot.add(gasBlock);
-    addCrossPin(akRoot, 0.022, -0.638, 0.024, 0.0017, steelTrim);
-    addCrossPin(akRoot, 0.022, -0.654, 0.024, 0.0017, steelTrim);
-
-    const cleaningRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.25, 12), steelTrim);
-    cleaningRod.rotation.x = Math.PI * 0.5;
-    cleaningRod.position.set(0, 0.002, -0.660);
-    akRoot.add(cleaningRod);
-
-    // Massa de mira protegida com orelhas curvas + 2 pinos transversais + alça de mira tangente
-    const akFrontSight = new THREE.Mesh(
-      createExtrudedProfile(
-        [
-          [0.720, 0.020],
-          [0.744, 0.020],
-          [0.738, 0.062],
-          [0.724, 0.062],
-        ],
-        0.016,
-        0.0026
-      ),
-      darkMetal
-    );
-    akRoot.add(akFrontSight);
-    addCrossPin(akRoot, 0.024, -0.725, 0.022, 0.0016, steelTrim);
-    addCrossPin(akRoot, 0.024, -0.739, 0.022, 0.0016, steelTrim);
-    const sightHood = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0024, 10, 18, Math.PI), darkMetal);
-    sightHood.position.set(0, 0.056, -0.732);
-    akRoot.add(sightHood);
-    buildIronSightPair(akRoot, darkMetal, tritiumMat, -0.325, -0.732, 0.050);
-
-    muzzlePoint.position.set(0, 0.018, -0.842);
+    muzzlePoint.position.set(0, 0.018, -0.70);
     ejectPos.set(0.028, 0.034, -0.195);
-    leftGripAnchor.set(-0.008, -0.036, -0.43);
+    leftGripAnchor.set(-0.008, -0.036, -0.40);
     rightGripAnchor.set(0.015, -0.056, -0.055);
     adsPose = { x: 0.0, y: -0.055, z: -0.22, rx: 0, ry: 0 };
 
@@ -3036,30 +3678,49 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     adsPose = { x: 0.0, y: -0.064, z: -0.24, rx: 0, ry: 0 };
   }
 
-  // Normaliza UVs em todo o corpo + placas laterais nos dois lados
-  applyUnifiedWeaponSkinUVs(root, sideSkinnedMats);
+  // Normaliza UVs apenas para armas procedurais (nunca sobrescreve UVs do ak_47.glb)
+  if (spec.id !== 'ak47') {
+    applyUnifiedWeaponSkinUVs(root, sideSkinnedMats);
+  }
 
   let isDisposed = false;
 
-  // Carrega o modelo .glb exclusivamente para a AK-47 mantendo fallback procedural automático
+  // Instancia ak_47.glb via SkeletonUtils.clone com AnimationMixer isolado por cópia
   if (spec.id === 'ak47' && AK47_GLB_CONFIG.enabled) {
     const viewMode = options.viewMode || 'firstPerson';
-    const attachAk47Glb = (template) => {
-      if (!template || isDisposed || root.userData?._disposed) return false;
-      const glbInstance = instantiateAk47Glb(template, viewMode);
-      if (akFallbackGroup) akFallbackGroup.visible = false;
-      root.add(glbInstance);
+    const hasCustomSkin = skin.numericId > 0;
+    const attachAk47Glb = (gltfData) => {
+      if (!gltfData?.scene || isDisposed || root.userData?._disposed || akGlbController) return false;
+      const ctrl = instantiateAk47Glb(gltfData, viewMode, skinMat, hasCustomSkin);
+      akGlbController = ctrl;
+      root.add(ctrl.instance);
+
+      const align = gltfData.alignment;
+      if (align?.muzzlePos) muzzlePoint.position.copy(align.muzzlePos);
+      if (align?.rightGripAnchor) rightGripAnchor.copy(align.rightGripAnchor);
+      if (align?.leftGripAnchor) leftGripAnchor.copy(align.leftGripAnchor);
+
       root.userData.ak47GlbLoaded = true;
-      root.userData.ak47GlbNode = glbInstance;
+      root.userData.ak47GlbNode = ctrl.instance;
+      root.userData.rightGripAnchor = rightGripAnchor.clone();
+      root.userData.leftGripAnchor = leftGripAnchor.clone();
+
+      if (viewMode === 'firstPerson') {
+        ctrl.triggerDraw();
+      }
+      for (const cb of onModelMountedCallbacks) {
+        try { cb(root); } catch {}
+      }
       return true;
     };
 
-    if (_ak47GlbTemplateCache) {
-      attachAk47Glb(_ak47GlbTemplateCache);
+    if (_ak47GlbCache?.scene) {
+      attachAk47Glb(_ak47GlbCache);
     } else {
-      loadAk47GlbTemplate().then((template) => {
-        attachAk47Glb(template);
+      unsubAk47Ready = onAk47GlbReady((gltfData) => {
+        attachAk47Glb(gltfData);
       });
+      preloadAk47Glb();
     }
   }
 
@@ -3236,8 +3897,30 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     adsPose,
     cockConfig,
     gripFingerConfig,
+    isAk47Glb: spec.id === 'ak47',
+    hasActiveGlbMixer: () => Boolean(akGlbController?.mixer),
+    triggerShoot: () => akGlbController?.triggerShoot?.(),
+    triggerReload: (dur = null) => akGlbController?.triggerReload?.(dur ?? spec.reloadTime),
+    triggerDraw: () => akGlbController?.triggerDraw?.(),
+    triggerInspect: () => akGlbController?.triggerInspect?.(),
+    getReloadLeftHandTarget: (progress) => akGlbController?.getReloadLeftHandTarget?.(progress) || null,
+    updateAnimation: (dt) => akGlbController?.updateAnimation?.(dt),
+    onModelMounted: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      if (akGlbController) {
+        try { cb(root); } catch {}
+        return () => {};
+      }
+      onModelMountedCallbacks.add(cb);
+      return () => onModelMountedCallbacks.delete(cb);
+    },
     dispose() {
       isDisposed = true;
+      root.userData._disposed = true;
+      try { unsubAk47Ready?.(); } catch {}
+      onModelMountedCallbacks.clear();
+      try { akGlbController?.dispose?.(); } catch {}
+      akGlbController = null;
       disposeObject3D(root);
     },
   };
@@ -3285,6 +3968,8 @@ export class TacticalBallisticsController {
     this.boltKick = 0;
     this.boltCycleTimer = 0;
 
+    this.activeWeaponRig?.triggerDraw?.();
+
     if (this.onAmmoChange && weaponRig) {
       this.onAmmoChange(this.ammoInMag, magSize, false);
     }
@@ -3297,6 +3982,7 @@ export class TacticalBallisticsController {
 
     this.isReloading = true;
     this.reloadTimer = this.activeWeaponRig.spec.reloadTime;
+    this.activeWeaponRig.triggerReload?.(this.reloadTimer);
     if (this.onAmmoChange) {
       this.onAmmoChange(this.ammoInMag, magSize, true);
     }
@@ -3343,6 +4029,7 @@ export class TacticalBallisticsController {
     // Aciona mecânica real de disparo: gatilho vai para trás e ferrolho/slide cicla
     this.triggerPull = 1.0;
     this.boltKick = 1.0;
+    this.activeWeaponRig.triggerShoot?.();
     if (spec.id === 'awm') {
       this.boltCycleTimer = Math.min(0.85, spec.fireRate * 0.65);
     }
@@ -3460,12 +4147,15 @@ export class TacticalBallisticsController {
   }
 
   update(dt) {
+    const safeDt = Math.min(Math.max(dt || 0.016, 0.001), 0.05);
+    this.activeWeaponRig?.updateAnimation?.(safeDt);
+
     if (this.cooldown > 0) {
-      this.cooldown = Math.max(0, this.cooldown - dt);
+      this.cooldown = Math.max(0, this.cooldown - safeDt);
     }
 
     if (this.flashTimer > 0) {
-      this.flashTimer -= dt;
+      this.flashTimer -= safeDt;
       if (this.flashTimer <= 0 && this.activeWeaponRig?.muzzleFlash) {
         this.activeWeaponRig.muzzleFlash.visible = false;
       }
@@ -3531,9 +4221,16 @@ export class TacticalBallisticsController {
     }
 
     if (this.activeWeaponRig?.mesh) {
-      this.activeWeaponRig.mesh.rotation.x = this.recoilPitch;
-      this.activeWeaponRig.mesh.rotation.y = this.recoilYaw;
-      this.activeWeaponRig.mesh.position.z = this.recoilZ;
+      const parentName = this.activeWeaponRig.mesh.parent?.name || '';
+      const inSocket = parentName === 'FPWeaponSocketSlot' || parentName === 'WeaponSocketSlot';
+      if (inSocket) {
+        this.activeWeaponRig.mesh.rotation.set(0, 0, 0);
+        this.activeWeaponRig.mesh.position.set(0, 0, 0);
+      } else {
+        this.activeWeaponRig.mesh.rotation.x = this.recoilPitch;
+        this.activeWeaponRig.mesh.rotation.y = this.recoilYaw;
+        this.activeWeaponRig.mesh.position.z = this.recoilZ;
+      }
     }
 
     for (let i = this.tracers.length - 1; i >= 0; i--) {
