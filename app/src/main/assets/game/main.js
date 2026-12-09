@@ -4072,8 +4072,9 @@ class StandoffEngine {
     const hipBaseY = isRifleCat ? -0.105 : (isPistolCat ? -0.110 : -0.115);
     const hipBaseZ = isRifleCat ? -0.57 : (isPistolCat ? -0.45 : -0.42);
     const baseX = hipBaseX + (pose.x - hipBaseX) * this.adsLerp;
-    const baseY = hipBaseY + (pose.y - hipBaseY) * this.adsLerp;
-    const baseZ = hipBaseZ + (pose.z - hipBaseZ) * this.adsLerp;
+    const unscoped = 1 - this.adsLerp;
+    const baseY = hipBaseY + (pose.y - hipBaseY) * this.adsLerp + (this.weaponRig.hipOffset?.y || 0) * unscoped;
+    const baseZ = hipBaseZ + (pose.z - hipBaseZ) * this.adsLerp + (this.weaponRig.hipOffset?.z || 0) * unscoped;
     const hipRx = isRifleCat ? 0.018 : (isPistolCat ? 0.015 : 0.012);
     const hipRy = isRifleCat ? 0.065 : (isPistolCat ? 0.045 : 0.035);
     const hipRz = isRifleCat ? -0.022 : -0.015;

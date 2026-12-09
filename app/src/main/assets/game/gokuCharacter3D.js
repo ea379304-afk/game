@@ -756,6 +756,43 @@ function _filterSkinnedMeshByBones(skinnedMesh, allowedBoneRegex, minAllowedWeig
   return true;
 }
 
+// Shape the isolated sleeve mesh only; preserve the wrist and finger transforms.
+function _fillFirstPersonSleeve(mesh, elbow, wrist, amount) {
+  const geo = mesh.geometry;
+  const { position, skinIndex, skinWeight } = geo.attributes;
+  const skeleton = mesh.skeleton;
+  const e = skeleton.bones.indexOf(elbow);
+  const w = skeleton.bones.indexOf(wrist);
+  if (e < 0 || w < 0 || !position || !skinIndex || !skinWeight) return;
+  const invBind = mesh.bindMatrix.clone().invert();
+  const joint = (i) => new THREE.Vector3().setFromMatrixPosition(skeleton.boneInverses[i].clone().invert()).applyMatrix4(invBind);
+  const origin = joint(e);
+  const axis = joint(w).sub(origin);
+  const lengthSq = axis.lengthSq();
+  if (lengthSq < 1e-8) return;
+  const point = new THREE.Vector3(), radial = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    let weight = 0;
+    if (skinIndex.getX(i) === e) weight += skinWeight.getX(i);
+    if (skinIndex.getY(i) === e) weight += skinWeight.getY(i);
+    if (skinIndex.getZ(i) === e) weight += skinWeight.getZ(i);
+    if (skinIndex.getW(i) === e) weight += skinWeight.getW(i);
+    if (weight < 0.12) continue;
+    point.fromBufferAttribute(position, i);
+    radial.copy(point).sub(origin);
+    const along = radial.dot(axis) / lengthSq;
+    if (along < -0.12 || along >= 1) continue;
+    const taper = 1 - THREE.MathUtils.smoothstep(along, 0.65, 1);
+    radial.addScaledVector(axis, -along);
+    point.addScaledVector(radial, amount * weight * taper);
+    position.setXYZ(i, point.x, point.y, point.z);
+  }
+  position.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
+}
+
 function _isHeadOrAccessoryMeshName(nm) {
   return /(object_72|object_74|object_76|object_78|head|hair|helmet|visor|face|mask|hood|hat|glass|eye|capuz)/.test(nm);
 }
@@ -817,7 +854,12 @@ const COMPACT_AK_POSE = Object.freeze({
   lobbyPitch: 0.01,
   lobbyYaw: 0.52,
   lobbyRightElbow: Object.freeze([0.30, -0.82, 0.38]),
-  lobbyLeftElbow: Object.freeze([-0.26, -0.90, 0.40]),
+  lobbyLeftElbow: Object.freeze([-0.36, -0.90, 0.26]),
+  lobbyRightGripX: 0.008,
+  lobbySupportGripX: -0.008,
+  lobbySupportGripY: -0.008,
+  hipOffset: Object.freeze({ y: -0.040, z: 0.075 }),
+  sleeveVolume: 0.26,
   supportGripY: 0.004,
   supportGripZ: 0.032,
 });
@@ -1217,7 +1259,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       currentLeftGripLocal.set(0, -0.02, -0.24);
     }
     if (isLobbyPose && compactAkPose && currentWeaponMesh.userData?.ak47GlbLoaded) {
-      currentLeftGripLocal.y += compactAkPose.supportGripY;
+      currentRightGripLocal.x += compactAkPose.lobbyRightGripX;
+      currentLeftGripLocal.x += compactAkPose.lobbySupportGripX;
+      currentLeftGripLocal.y += compactAkPose.lobbySupportGripY;
       currentLeftGripLocal.z += compactAkPose.supportGripZ;
     }
     currentHandMode = currentWeaponMesh.userData?.handMode || 'rifle';
@@ -1891,9 +1935,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
         } : {
           thumb: 0.86,
           index: isLobby ? 0.40 : (shootKick > 0.2 ? 0.96 : 0.72),
-          middle: 0.94,
-          ring: 0.96,
-          pinky: 0.96,
+          middle: isLobby && compactAkPose ? 0.80 : 0.94,
+          ring: isLobby && compactAkPose ? 0.82 : 0.96,
+          pinky: isLobby && compactAkPose ? 0.86 : 0.96,
         });
       } else {
         // Pre-GLB fallback before calibration completes
@@ -2647,6 +2691,9 @@ function _createSingleCyberpunkFirstPersonArm(isRight, handMode = 'rifle', skinO
           if (obj.visible) {
             obj.castShadow = false;
             obj.receiveShadow = false;
+            if (skinOpts.compactAkPose?.sleeveVolume && obj.isSkinnedMesh) {
+              _fillFirstPersonSleeve(obj, foreArm, handBone, skinOpts.compactAkPose.sleeveVolume);
+            }
             const useGlove = !_isDefaultGloveSkin(fpGloveSkin);
             const useAgent = !_isDefaultAgentSkin(fpAgentSkin);
             const tintHex = useGlove

@@ -3454,7 +3454,7 @@ export function createWeaponViewModel(
   };
   applySupportGrip();
 
-  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair(handMode, { agentSkin, gloveSkin });
+  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair(handMode, { agentSkin, gloveSkin, compactAkPose });
 
   const isSuppressed = weaponId === 'usp' || weaponId === 'm4a1';
   const flash = createRealisticMuzzleFlashGroup(muzzlePos, isSuppressed);
@@ -3562,6 +3562,7 @@ export function createWeaponViewModel(
     rightArm,
     leftArm,
     adsPose,
+    hipOffset: compactAkPose?.hipOffset,
     lightningFx,
     specialFx,
     weaponAttachment,
