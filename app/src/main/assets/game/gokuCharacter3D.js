@@ -811,11 +811,13 @@ function _isDefaultAgentSkin(agentSkin) {
 
 // Compact presentation profile for the original Raven operator and AK model.
 const COMPACT_AK_POSE = Object.freeze({
-  lobbyRightX: 0.19,
+  lobbyRightX: 0.12,
   lobbyRightY: 1.17,
-  lobbyRightZ: -0.275,
+  lobbyRightZ: -0.245,
   lobbyPitch: 0.01,
-  lobbyYaw: 0.37,
+  lobbyYaw: 0.52,
+  lobbyRightElbow: Object.freeze([0.30, -0.82, 0.38]),
+  lobbyLeftElbow: Object.freeze([-0.26, -0.90, 0.40]),
   supportGripY: 0.004,
   supportGripZ: 0.032,
 });
@@ -1857,7 +1859,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
             bones.rightForeArm,
             bones.rightHand,
             _vWristTarget,
-            isLobby ? _vPole.set(0.74, -0.36, 0.42) : _vPole.set(0.58, -0.76, 0.34),
+            isLobby && compactAkPose
+              ? _vPole.fromArray(compactAkPose.lobbyRightElbow)
+              : isLobby ? _vPole.set(0.74, -0.36, 0.42) : _vPole.set(0.58, -0.76, 0.34),
             root,
             rightLen1,
             rightLen2
@@ -2056,7 +2060,9 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           bones.leftForeArm,
           bones.leftHand,
           _vLeftGripW,
-          _vPole.set(-0.55, -0.82, 0.28),
+          isLobby && compactAkPose
+            ? _vPole.fromArray(compactAkPose.lobbyLeftElbow)
+            : _vPole.set(-0.55, -0.82, 0.28),
           root,
           leftLen1,
           leftLen2
