@@ -45,7 +45,7 @@ export function preloadFirstMapGlb() {
  */
 export const PROVINCE_GLB_CONFIG = {
   enabled: true,
-  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/fdd30ee08582f3534ec5f08de22fae8d21068343/de_nuke_cs_1_6_port.glb',
+  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/7fde1fe162ee7036657af4fa000afdfc3ba06095/cs_havana_cs_1.6_port.glb',
   timeoutMs: 45000,
   autoNormalizeSize: true,
   targetFootprint: 100.0,
@@ -61,9 +61,74 @@ export const PROVINCE_GLB_CONFIG = {
 let _provinceGlbTemplateCache = null;
 let _provinceGlbLoadPromise = null;
 let _provinceGlbLastError = null;
+let _provinceGlbAttemptedFailed = false;
 
 export function preloadProvinceMapGlb() {
   return loadProvinceMapGlbTemplate();
+}
+
+/**
+ * ============================================================================
+ * CONFIGURAÇÃO DO MODELO .GLB EXCLUSIVO DO MAPA RUST ('rust' / 'nuke_yard')
+ * - Altera EXCLUSIVAMENTE o mapa Rust ('nuke_yard').
+ * - Sandstone ('dust_mirage'), Province ('inferno_town') e demais mapas intactos.
+ * - Mantém fallback automático para o mapa procedural em caso de erro/timeout.
+ * ============================================================================
+ */
+export const RUST_GLB_CONFIG = {
+  enabled: true,
+  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/35579cbc4a30f56da1e576ff2d1f6fb40cfbc2a3/de_dust2_cs_1.6_port.glb',
+  timeoutMs: 45000,
+  autoNormalizeSize: true,
+  targetFootprint: 100.0,
+  alignFloorToZero: true,
+  alignFloorMode: 'dominant',
+  replaceProceduralVisuals: true,
+  syncGlbCollisions: true,
+  scale: 1.0,
+  position: { x: 0.0, y: 0.0, z: 0.0 },
+  rotation: { x: 0.0, y: 0.0, z: 0.0 },
+};
+
+let _rustGlbTemplateCache = null;
+let _rustGlbLoadPromise = null;
+let _rustGlbLastError = null;
+let _rustGlbAttemptedFailed = false;
+
+export function preloadRustMapGlb() {
+  return loadRustMapGlbTemplate();
+}
+
+/**
+ * ============================================================================
+ * CONFIGURAÇÃO DO MODELO .GLB EXCLUSIVO DO MAPA ZONE 9 ('zone9' / 'zone9_lab')
+ * - Altera EXCLUSIVAMENTE o mapa Zone 9 ('zone9_lab').
+ * - Sandstone ('dust_mirage'), Rust ('nuke_yard'), Province ('inferno_town') e demais mapas intactos.
+ * - Mantém fallback automático para o mapa procedural em caso de erro/timeout.
+ * ============================================================================
+ */
+export const ZONE9_GLB_CONFIG = {
+  enabled: true,
+  url: 'https://raw.githubusercontent.com/ea379304-afk/glbs/b69d4258b535dd4d168b7834bd63d03a5f2d11f5/de_prodigy_cs_1.6_port%20(2).glb',
+  timeoutMs: 45000,
+  autoNormalizeSize: true,
+  targetFootprint: 100.0,
+  alignFloorToZero: true,
+  alignFloorMode: 'dominant',
+  replaceProceduralVisuals: true,
+  syncGlbCollisions: true,
+  scale: 1.0,
+  position: { x: 0.0, y: 0.0, z: 0.0 },
+  rotation: { x: 0.0, y: 0.0, z: 0.0 },
+};
+
+let _zone9GlbTemplateCache = null;
+let _zone9GlbLoadPromise = null;
+let _zone9GlbLastError = null;
+let _zone9GlbAttemptedFailed = false;
+
+export function preloadZone9MapGlb() {
+  return loadZone9MapGlbTemplate();
 }
 
 function setSandstoneDebugBanner(state, message, detail = '') {
@@ -566,6 +631,7 @@ async function loadProvinceMapGlbTemplate() {
   if (_provinceGlbLoadPromise) return _provinceGlbLoadPromise;
   if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url) return null;
 
+  _provinceGlbAttemptedFailed = false;
   _provinceGlbLoadPromise = (async () => {
     const maxAttempts = 2;
     let lastErr = null;
@@ -607,6 +673,7 @@ async function loadProvinceMapGlbTemplate() {
         }
         _provinceGlbTemplateCache = prepared;
         _provinceGlbLastError = null;
+        _provinceGlbAttemptedFailed = false;
         return prepared;
       } catch (err) {
         lastErr = err;
@@ -621,11 +688,436 @@ async function loadProvinceMapGlbTemplate() {
     const reason = classifyProvinceGlbError(lastErr);
     _provinceGlbLastError = reason;
     _provinceGlbLoadPromise = null;
+    _provinceGlbAttemptedFailed = true;
     console.warn(`[Province GLB] Fallback procedural ativado | Motivo: ${reason}`, lastErr);
     return null;
   })();
 
   return _provinceGlbLoadPromise;
+}
+
+function classifyRustGlbError(err) {
+  const msg = String(err?.message || err || '');
+  if (err?.name === 'AbortError' || msg.toLowerCase().includes('abort')) {
+    return `Timeout (> ${Math.round((RUST_GLB_CONFIG.timeoutMs || 45000) / 1000)}s)`;
+  }
+  if (
+    err?.name === 'TypeError' ||
+    /failed to fetch|networkerror|load failed|cors/i.test(msg)
+  ) {
+    return 'Bloqueio CORS/WebView ou erro de rede';
+  }
+  if (/HTTP 404/i.test(msg)) return 'Arquivo não encontrado (HTTP 404)';
+  if (/HTTP (401|403)/i.test(msg)) return `Acesso negado no link (${msg})`;
+  if (/HTTP \d+/i.test(msg)) return `Erro do servidor (${msg})`;
+  if (/não é um arquivo \.glb/i.test(msg)) {
+    return 'Resposta não é um arquivo .glb válido.';
+  }
+  if (/vazia/i.test(msg)) return 'Cena do arquivo .glb veio vazia';
+  return msg || 'Erro desconhecido ao carregar .glb';
+}
+
+function prepareRustMapGlbTemplate(rawScene) {
+  if (!rawScene) return null;
+  const template = new THREE.Group();
+  template.name = 'rust_glb_template';
+
+  rawScene.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(rawScene);
+  if (!box.isEmpty()) {
+    let size = box.getSize(new THREE.Vector3());
+    if (RUST_GLB_CONFIG.autoNormalizeSize) {
+      const footprint = Math.max(size.x, size.z, 0.001);
+      const normScale = (RUST_GLB_CONFIG.targetFootprint || 100.0) / footprint;
+      rawScene.scale.multiplyScalar(normScale);
+      rawScene.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(rawScene);
+      size = box.getSize(new THREE.Vector3());
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    rawScene.position.x -= center.x;
+    rawScene.position.z -= center.z;
+    if (RUST_GLB_CONFIG.alignFloorToZero) {
+      const domFloorY =
+        RUST_GLB_CONFIG.alignFloorMode === 'dominant'
+          ? detectDominantFloorY(rawScene)
+          : null;
+      rawScene.position.y -= domFloorY !== null ? domFloorY : box.min.y;
+    } else {
+      rawScene.position.y -= center.y;
+    }
+    rawScene.updateMatrixWorld(true);
+  }
+
+  const tmpNodeBox = new THREE.Box3();
+  const tmpNodeSize = new THREE.Vector3();
+
+  rawScene.traverse((node) => {
+    if (node.isLight) {
+      node.castShadow = false;
+      if (typeof node.intensity === 'number') {
+        node.intensity = Math.min(3.0, Math.max(0.0, node.intensity));
+      }
+      return;
+    }
+    if (!node.isMesh) return;
+
+    if (node.geometry) {
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+    }
+    tmpNodeBox.setFromObject(node);
+    tmpNodeBox.getSize(tmpNodeSize);
+    const maxDim = Math.max(tmpNodeSize.x, tmpNodeSize.y, tmpNodeSize.z);
+    const isFlatFloorMesh = tmpNodeSize.y < 0.25 && maxDim > 8.0;
+    const isTinyProp = maxDim < 1.35;
+
+    node.castShadow = !isFlatFloorMesh && !isTinyProp;
+    node.receiveShadow = true;
+    node.frustumCulled = true;
+    node.userData = node.userData || {};
+    node.userData.sharedGeo = true;
+
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.userData = mat.userData || {};
+      mat.userData.sharedMat = true;
+      if (typeof mat.envMapIntensity === 'number') {
+        mat.envMapIntensity = Math.min(1.0, mat.envMapIntensity);
+      }
+
+      const colorMaps = [mat.map, mat.emissiveMap];
+      for (const tex of colorMaps) {
+        if (tex && tex.isTexture) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+          tex.needsUpdate = true;
+        }
+      }
+      const dataMaps = [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.bumpMap];
+      for (const tex of dataMaps) {
+        if (tex && tex.isTexture) {
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+        }
+      }
+      mat.needsUpdate = true;
+    }
+  });
+
+  template.add(rawScene);
+  return template;
+}
+
+function instantiateRustMapGlb(template) {
+  const instance = new THREE.Group();
+  instance.name = 'rust_map_glb_instance';
+  instance.add(template.clone(true));
+
+  const s = typeof RUST_GLB_CONFIG.scale === 'number' && RUST_GLB_CONFIG.scale > 0
+    ? RUST_GLB_CONFIG.scale
+    : 1.0;
+  instance.scale.setScalar(s);
+
+  const pos = RUST_GLB_CONFIG.position || {};
+  instance.position.set(pos.x || 0, pos.y || 0, pos.z || 0);
+
+  const rot = RUST_GLB_CONFIG.rotation || {};
+  instance.rotation.set(rot.x || 0, rot.y || 0, rot.z || 0);
+
+  instance.updateMatrixWorld(true);
+  instance.traverse((node) => {
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+  });
+
+  return instance;
+}
+
+async function loadRustMapGlbTemplate() {
+  if (_rustGlbTemplateCache) return _rustGlbTemplateCache;
+  if (_rustGlbLoadPromise) return _rustGlbLoadPromise;
+  if (!RUST_GLB_CONFIG.enabled || !RUST_GLB_CONFIG.url) return null;
+
+  _rustGlbAttemptedFailed = false;
+  _rustGlbLoadPromise = (async () => {
+    const maxAttempts = 2;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller
+        ? setTimeout(() => {
+            try {
+              controller.abort();
+            } catch (_) {}
+          }, RUST_GLB_CONFIG.timeoutMs || 45000)
+        : null;
+
+      try {
+        const response = await fetch(RUST_GLB_CONFIG.url, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'force-cache',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!response || !response.ok) {
+          throw new Error(`HTTP ${response ? response.status : 'unknown'}`);
+        }
+        const buffer = await response.arrayBuffer();
+        if (!isLikelyMapGltfBuffer(buffer)) {
+          throw new Error('Resposta não é um arquivo .glb/.gltf válido (possível bloqueio/redirect HTML).');
+        }
+
+        const loader = new GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        const gltf = await new Promise((resolve, reject) => {
+          loader.parse(buffer, '', resolve, reject);
+        });
+
+        const prepared = prepareRustMapGlbTemplate(gltf?.scene || gltf?.scenes?.[0]);
+        if (!prepared) {
+          throw new Error('Cena GLB do mapa está vazia.');
+        }
+        _rustGlbTemplateCache = prepared;
+        _rustGlbLastError = null;
+        _rustGlbAttemptedFailed = false;
+        return prepared;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
+    }
+
+    const reason = classifyRustGlbError(lastErr);
+    _rustGlbLastError = reason;
+    _rustGlbLoadPromise = null;
+    _rustGlbAttemptedFailed = true;
+    console.warn(`[Rust GLB] Fallback procedural ativado | Motivo: ${reason}`, lastErr);
+    return null;
+  })();
+
+  return _rustGlbLoadPromise;
+}
+
+function classifyZone9GlbError(err) {
+  const msg = String(err?.message || err || '');
+  if (err?.name === 'AbortError' || msg.toLowerCase().includes('abort')) {
+    return `Timeout (> ${Math.round((ZONE9_GLB_CONFIG.timeoutMs || 45000) / 1000)}s)`;
+  }
+  if (
+    err?.name === 'TypeError' ||
+    /failed to fetch|networkerror|load failed|cors/i.test(msg)
+  ) {
+    return 'Bloqueio CORS/WebView ou erro de rede';
+  }
+  if (/HTTP 404/i.test(msg)) return 'Arquivo não encontrado (HTTP 404)';
+  if (/HTTP (401|403)/i.test(msg)) return `Acesso negado no link (${msg})`;
+  if (/HTTP \d+/i.test(msg)) return `Erro do servidor (${msg})`;
+  if (/não é um arquivo \.glb/i.test(msg)) {
+    return 'Resposta não é um arquivo .glb válido.';
+  }
+  if (/vazia/i.test(msg)) return 'Cena do arquivo .glb veio vazia';
+  return msg || 'Erro desconhecido ao carregar .glb';
+}
+
+function prepareZone9MapGlbTemplate(rawScene) {
+  if (!rawScene) return null;
+  const template = new THREE.Group();
+  template.name = 'zone9_glb_template';
+
+  rawScene.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(rawScene);
+  if (!box.isEmpty()) {
+    let size = box.getSize(new THREE.Vector3());
+    if (ZONE9_GLB_CONFIG.autoNormalizeSize) {
+      const footprint = Math.max(size.x, size.z, 0.001);
+      const normScale = (ZONE9_GLB_CONFIG.targetFootprint || 100.0) / footprint;
+      rawScene.scale.multiplyScalar(normScale);
+      rawScene.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(rawScene);
+      size = box.getSize(new THREE.Vector3());
+    }
+    const center = box.getCenter(new THREE.Vector3());
+    rawScene.position.x -= center.x;
+    rawScene.position.z -= center.z;
+    if (ZONE9_GLB_CONFIG.alignFloorToZero) {
+      const domFloorY =
+        ZONE9_GLB_CONFIG.alignFloorMode === 'dominant'
+          ? detectDominantFloorY(rawScene)
+          : null;
+      rawScene.position.y -= domFloorY !== null ? domFloorY : box.min.y;
+    } else {
+      rawScene.position.y -= center.y;
+    }
+    rawScene.updateMatrixWorld(true);
+  }
+
+  const tmpNodeBox = new THREE.Box3();
+  const tmpNodeSize = new THREE.Vector3();
+
+  rawScene.traverse((node) => {
+    if (node.isLight) {
+      node.castShadow = false;
+      if (typeof node.intensity === 'number') {
+        node.intensity = Math.min(3.0, Math.max(0.0, node.intensity));
+      }
+      return;
+    }
+    if (!node.isMesh) return;
+
+    if (node.geometry) {
+      if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+      if (!node.geometry.boundingSphere) node.geometry.computeBoundingSphere();
+    }
+    tmpNodeBox.setFromObject(node);
+    tmpNodeBox.getSize(tmpNodeSize);
+    const maxDim = Math.max(tmpNodeSize.x, tmpNodeSize.y, tmpNodeSize.z);
+    const isFlatFloorMesh = tmpNodeSize.y < 0.25 && maxDim > 8.0;
+    const isTinyProp = maxDim < 1.35;
+
+    node.castShadow = !isFlatFloorMesh && !isTinyProp;
+    node.receiveShadow = true;
+    node.frustumCulled = true;
+    node.userData = node.userData || {};
+    node.userData.sharedGeo = true;
+
+    const mats = Array.isArray(node.material) ? node.material : [node.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      mat.userData = mat.userData || {};
+      mat.userData.sharedMat = true;
+      if (typeof mat.envMapIntensity === 'number') {
+        mat.envMapIntensity = Math.min(1.0, mat.envMapIntensity);
+      }
+
+      const colorMaps = [mat.map, mat.emissiveMap];
+      for (const tex of colorMaps) {
+        if (tex && tex.isTexture) {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+          tex.needsUpdate = true;
+        }
+      }
+      const dataMaps = [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.bumpMap];
+      for (const tex of dataMaps) {
+        if (tex && tex.isTexture) {
+          tex.anisotropy = Math.min(2, tex.anisotropy || 2);
+          tex.userData = tex.userData || {};
+          tex.userData.sharedTex = true;
+        }
+      }
+      mat.needsUpdate = true;
+    }
+  });
+
+  template.add(rawScene);
+  return template;
+}
+
+function instantiateZone9MapGlb(template) {
+  const instance = new THREE.Group();
+  instance.name = 'zone9_map_glb_instance';
+  instance.add(template.clone(true));
+
+  const s = typeof ZONE9_GLB_CONFIG.scale === 'number' && ZONE9_GLB_CONFIG.scale > 0
+    ? ZONE9_GLB_CONFIG.scale
+    : 1.0;
+  instance.scale.setScalar(s);
+
+  const pos = ZONE9_GLB_CONFIG.position || {};
+  instance.position.set(pos.x || 0, pos.y || 0, pos.z || 0);
+
+  const rot = ZONE9_GLB_CONFIG.rotation || {};
+  instance.rotation.set(rot.x || 0, rot.y || 0, rot.z || 0);
+
+  instance.updateMatrixWorld(true);
+  instance.traverse((node) => {
+    node.updateMatrix();
+    node.matrixAutoUpdate = false;
+  });
+
+  return instance;
+}
+
+async function loadZone9MapGlbTemplate() {
+  if (_zone9GlbTemplateCache) return _zone9GlbTemplateCache;
+  if (_zone9GlbLoadPromise) return _zone9GlbLoadPromise;
+  if (!ZONE9_GLB_CONFIG.enabled || !ZONE9_GLB_CONFIG.url) return null;
+
+  _zone9GlbAttemptedFailed = false;
+  _zone9GlbLoadPromise = (async () => {
+    const maxAttempts = 2;
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timeoutId = controller
+        ? setTimeout(() => {
+            try {
+              controller.abort();
+            } catch (_) {}
+          }, ZONE9_GLB_CONFIG.timeoutMs || 45000)
+        : null;
+
+      try {
+        const response = await fetch(ZONE9_GLB_CONFIG.url, {
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'force-cache',
+          signal: controller ? controller.signal : undefined,
+        });
+        if (!response || !response.ok) {
+          throw new Error(`HTTP ${response ? response.status : 'unknown'}`);
+        }
+        const buffer = await response.arrayBuffer();
+        if (!isLikelyMapGltfBuffer(buffer)) {
+          throw new Error('Resposta não é um arquivo .glb/.gltf válido (possível bloqueio/redirect HTML).');
+        }
+
+        const loader = new GLTFLoader();
+        loader.setCrossOrigin('anonymous');
+
+        const gltf = await new Promise((resolve, reject) => {
+          loader.parse(buffer, '', resolve, reject);
+        });
+
+        const prepared = prepareZone9MapGlbTemplate(gltf?.scene || gltf?.scenes?.[0]);
+        if (!prepared) {
+          throw new Error('Cena GLB do mapa está vazia.');
+        }
+        _zone9GlbTemplateCache = prepared;
+        _zone9GlbLastError = null;
+        _zone9GlbAttemptedFailed = false;
+        return prepared;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+        }
+      } finally {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }
+    }
+
+    const reason = classifyZone9GlbError(lastErr);
+    _zone9GlbLastError = reason;
+    _zone9GlbLoadPromise = null;
+    _zone9GlbAttemptedFailed = true;
+    console.warn(`[Zone9 GLB] Fallback procedural ativado | Motivo: ${reason}`, lastErr);
+    return null;
+  })();
+
+  return _zone9GlbLoadPromise;
 }
 
 function sampleTriHeightXZ(px, pz, a, b, c, expandWorld = 0) {
@@ -956,6 +1448,7 @@ function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo, options = {}) {
   const triMaxWallY = options.maxWallWorldY ?? 14.0;
   const layerMinY = options.layerMinY ?? -6.0;
   const layerMaxY = options.layerMaxY ?? 14.0;
+  const floorNyThreshold = options.floorNyThreshold ?? 0.49;
   let maxEstTris = 0;
   for (let i = 0; i < glbMeshes.length; i++) {
     const geo = glbMeshes[i].geometry;
@@ -1076,12 +1569,12 @@ function buildGlbTriGrid(glbMeshes, glbBox, boundsInfo, options = {}) {
       const maxY = Math.max(vA.y, vB.y, vC.y);
 
       let tType = 2;
-      if (ny >= 0.49) {
+      if (ny >= floorNyThreshold) {
         if (maxY < triFloorMinY || minY > triMaxWorldY) continue;
         tType = 0;
         const avgY = (vA.y + vB.y + vC.y) / 3;
         if (avgY < minFloorY) minFloorY = avgY;
-      } else if (ny <= -0.49) {
+      } else if (ny <= -floorNyThreshold) {
         if (maxY < triCeilMinY || minY > triMaxWorldY) continue;
         tType = 1;
       } else {
@@ -1556,6 +2049,7 @@ function syncGlbMapCollisions({
   maxSampleY = 6.0,
   maxSpawnY = 3.0,
   maxSiteY = 4.2,
+  maxAnchorY = 2.8,
   logPrefix = 'FirstMap GLB',
 }) {
   if (!glbInstance) return;
@@ -1621,6 +2115,10 @@ function syncGlbMapCollisions({
   if (glbMeshes.length === 0) return;
 
   const triGrid = buildGlbTriGrid(glbMeshes, glbBox, boundsInfo, triGridOptions);
+  if (boundsInfo && Number.isFinite(triGrid.minFloorY)) {
+    boundsInfo.minFloorY = triGrid.minFloorY;
+    boundsInfo.oobMinY = Math.max(glbBox.min.y - 2.5, triGrid.minFloorY - 2.2);
+  }
   if (setGlbTriGrid) setGlbTriGrid(triGrid);
   attachColliderSpatialGrid(colliders, halfExtent);
 
@@ -1720,7 +2218,7 @@ function syncGlbMapCollisions({
     let bestDensity = -1e9;
     for (let i = 0; i < pool.length; i++) {
       const cand = pool[i];
-      if (cand.y > 2.8) continue;
+      if (cand.y > maxAnchorY) continue;
       let neighbors = 0;
       for (let j = 0; j < pool.length; j++) {
         const o = pool[j];
@@ -1900,33 +2398,6 @@ export const MAPS_META = [
     accent: '#aeea00',
     sky: '#4b5a6b',
     ground: '#474f5c',
-  },
-  {
-    id: 'breeze',
-    name: 'BREEZE',
-    subtitle: 'Forte Costeiro, Bastião & Cais',
-    desc: 'Fortaleza mediterrânea estilo Cobblestone/Coastal: muralhas de pedra chanfradas, bastião com canhão em A, dunas costeiras e barco no cais B.',
-    accent: '#38bdf8',
-    sky: '#9cd0f5',
-    ground: '#d4c8a8',
-  },
-  {
-    id: 'sakura',
-    name: 'SAKURA',
-    subtitle: 'Santuário, Pagode & Ponte Koi',
-    desc: 'Templo oriental estilo Ancient/Zen: portais Torii vermelhos, ponte curva sobre lago Koi, pagode de telhados curvos e pétalas de sakura caindo.',
-    accent: '#f472b6',
-    sky: '#bfe6fc',
-    ground: '#b8c7b0',
-  },
-  {
-    id: 'training',
-    name: 'TRAINING YARD',
-    subtitle: 'Killhouse CQB & Estande AWM',
-    desc: 'Centro tático de tijolos vermelhos: killhouse multi-salas com passarela elevada, pista de obstáculos, estande de alvos e carros de cobertura.',
-    accent: '#eab308',
-    sky: '#a6c8eb',
-    ground: '#3f4348',
   },
 ];
 
@@ -2123,15 +2594,6 @@ export function resolveCSMapId(rawId = 'sandstone') {
   if (k.includes('zone9') || k.includes('reactor') || k.includes('reator') || k.includes('bunker') || k.includes('overpass') || k.includes('urbano') || k.includes('obra')) {
     return 'zone9_lab';
   }
-  if (k.includes('breeze') || k.includes('coastal') || k.includes('cobble') || k.includes('praia') || k.includes('forte')) {
-    return 'breeze_coastal';
-  }
-  if (k.includes('sakura') || k.includes('templo') || k.includes('temple') || k.includes('torii')) {
-    return 'sakura_village';
-  }
-  if (k.includes('training') || k.includes('treino') || k.includes('yard') || k.includes('tiro')) {
-    return 'training_yard';
-  }
   return 'dust_mirage';
 }
 
@@ -2143,7 +2605,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   const rawClean = String(rawMapId || '').toLowerCase().trim();
   const isFirstMap = mapId === 'dust_mirage';
   const isProvinceGlbMap = mapId === 'inferno_town';
-  const usesDeferredProceduralGroup = isFirstMap || isProvinceGlbMap;
+  const isRustGlbMap = mapId === 'nuke_yard';
+  const isZone9GlbMap = mapId === 'zone9_lab';
+  const usesDeferredProceduralGroup = isFirstMap || isProvinceGlbMap || isRustGlbMap || isZone9GlbMap;
   const isKnownSandstoneAlias =
     !rawClean ||
     rawClean.includes('sandstone') ||
@@ -2168,11 +2632,27 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     PROVINCE_GLB_CONFIG.url &&
     _provinceGlbTemplateCache
   );
+  const hasCachedGlbRustMap = !!(
+    isRustGlbMap &&
+    RUST_GLB_CONFIG.enabled &&
+    RUST_GLB_CONFIG.url &&
+    _rustGlbTemplateCache
+  );
+  const hasCachedGlbZone9Map = !!(
+    isZone9GlbMap &&
+    ZONE9_GLB_CONFIG.enabled &&
+    ZONE9_GLB_CONFIG.url &&
+    _zone9GlbTemplateCache
+  );
   const proceduralWorldGroup = usesDeferredProceduralGroup ? new THREE.Group() : group;
   if (usesDeferredProceduralGroup) {
     proceduralWorldGroup.name = isFirstMap
       ? 'first_map_procedural_fallback'
-      : 'province_procedural_fallback';
+      : isProvinceGlbMap
+        ? 'province_procedural_fallback'
+        : isRustGlbMap
+          ? 'rust_procedural_fallback'
+          : 'zone9_procedural_fallback';
     proceduralWorldGroup.visible = false;
   }
   let isMapDisposed = false;
@@ -2180,6 +2660,8 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
   let mapBounds = null;
   let buildProceduralSandstoneFallback = null;
   let buildProceduralProvinceFallback = null;
+  let buildProceduralRustFallback = null;
+  let buildProceduralZone9Fallback = null;
   let isProceduralFallbackBuilt = false;
 
   const halfExtent = 64;
@@ -3606,42 +4088,6 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     targets.push({ mesh: board, group: tGroup, baseZ: z });
   }
 
-  function addToriiGate(x, z, width = 8.4, height = 5.4, rotateY = 0) {
-    const redMat = getStdMat(0xb91c1c, 0.48, 0.1);
-    const darkMat = getStdMat(0x18181b, 0.45, 0.2);
-    const g = new THREE.Group();
-    g.position.set(x, 0, z);
-    g.rotation.y = rotateY;
-    proceduralWorldGroup.add(g);
-
-    const pillarOff = width * 0.38;
-    const legH = height - 0.9;
-    const cos = Math.cos(rotateY);
-    const sin = Math.sin(rotateY);
-
-    for (const sx of [-pillarOff, pillarOff]) {
-      const col = new THREE.Mesh(track(new THREE.CylinderGeometry(0.38, 0.48, legH, 16)), redMat);
-      col.position.set(sx, legH * 0.5, 0);
-      col.castShadow = true;
-      col.receiveShadow = true;
-      g.add(col);
-      meshObstacles.push(col);
-
-      const wx = x + sx * cos;
-      const wz = z - sx * sin;
-      colliders.push({
-        minX: wx - 0.55, maxX: wx + 0.55, minY: 0, maxY: legH, minZ: wz - 0.55, maxZ: wz + 0.55,
-        cx: wx, cz: wz, halfW: 0.55, halfD: 0.55, rotY: 0, cos: 1, sin: 0, tag: 'torii_pillar',
-      });
-      registerCoverAround(wx, wz, 1.35, 1.35, wx, wz);
-    }
-    const beam1 = new THREE.Mesh(getBoxGeo(width + 1.5, 0.52, 0.75), redMat);
-    beam1.position.set(0, legH + 0.26, 0);
-    const beam2 = new THREE.Mesh(getBoxGeo(width + 2.2, 0.35, 0.96), darkMat);
-    beam2.position.set(0, legH + 0.70, 0);
-    g.add(beam1, beam2);
-  }
-
   function addNaturalPerimeter(ridgeMat, propStyle = 'hill', accentTreeStyle = 'oak', rockMat = null) {
     const bLim = halfExtent;
     for (const b of [
@@ -3861,115 +4307,141 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     };
   } else if (mapId === 'nuke_yard') {
     // =========================================================================
-    // 2. RUST — CS:GO Nuke / Train Refinaria (Silos Gêmeos, Hangar Curvo & Vagões)
+    // 2. RUST — Modelo .GLB exclusivo com fallback procedural em caso de erro
     // =========================================================================
     atmosphere = {
-      sky: 0x9ab3cc, fog: 0x9ab3cc, fogDensity: 0.0040,
-      sunColor: 0xf2f7ff, sunIntensity: 1.48, ambientColor: 0x617285, ambientIntensity: 0.9,
+      sky: 0xc8d8e8, fog: 0xc2d0de, fogDensity: 0.0036,
+      sunColor: 0xfff5e4, sunIntensity: 1.52, ambientColor: 0x767c85, ambientIntensity: 0.90,
     };
-    const concrete = track(makeMapTexture('road_asphalt', '#5b626b', '#434952'));
-    concrete.repeat.set(32, 32);
-    const factoryBrick = track(makeMapTexture('bricks', '#8c4438', '#6b3026', '#2b120e'));
-    factoryBrick.repeat.set(4, 2);
-    const steelPanel = track(makeMapTexture('corrugated', '#cfd6de', '#99a4b0'));
-    steelPanel.repeat.set(5, 2);
-    const blueContainer = track(makeMapTexture('corrugated', '#1f5b96', '#133b63'));
-    const redContainer = track(makeMapTexture('corrugated', '#a32626', '#6e1616'));
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.80 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: factoryBrick, roughness: 0.82 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.38, roughness: 0.45 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.5, roughness: 0.45 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.45 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: redContainer, metalness: 0.45, roughness: 0.42 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.72, roughness: 0.35 }));
-    const blueContMat = track(new THREE.MeshStandardMaterial({ map: blueContainer, metalness: 0.45, roughness: 0.42 }));
-    const moundMat = getStdMat(0x525861, 0.92, 0.05);
-    const rockMat = getStdMat(0x475569, 0.88, 0.08);
+    buildProceduralRustFallback = () => {
+      if (isProceduralFallbackBuilt) return;
+      isProceduralFallbackBuilt = true;
+      proceduralWorldGroup.visible = true;
+      if (proceduralWorldGroup.parent !== group) {
+        group.add(proceduralWorldGroup);
+      }
 
-    makeGround(groundMat);
-    addNaturalPerimeter(moundMat, 'rocks', 'oak', rockMat);
+      atmosphere = {
+        sky: 0x9ab3cc, fog: 0x9ab3cc, fogDensity: 0.0040,
+        sunColor: 0xf2f7ff, sunIntensity: 1.48, ambientColor: 0x617285, ambientIntensity: 0.9,
+      };
+      const concrete = track(makeMapTexture('road_asphalt', '#5b626b', '#434952'));
+      concrete.repeat.set(32, 32);
+      const factoryBrick = track(makeMapTexture('bricks', '#8c4438', '#6b3026', '#2b120e'));
+      factoryBrick.repeat.set(4, 2);
+      const steelPanel = track(makeMapTexture('corrugated', '#cfd6de', '#99a4b0'));
+      steelPanel.repeat.set(5, 2);
+      const blueContainer = track(makeMapTexture('corrugated', '#1f5b96', '#133b63'));
+      const redContainer = track(makeMapTexture('corrugated', '#a32626', '#6e1616'));
 
-    // Silos cilíndricos gêmeos posicionados ao norte da passarela (passagem 100% livre na passarela!)
-    for (const [sx, sz, h] of [[-5.5, -0.3, 8.8], [5.5, -0.3, 8.8], [-22, -26, 7.6], [22, 26, 7.6]]) {
-      const silo = new THREE.Mesh(track(new THREE.CylinderGeometry(2.5, 2.6, h, 20)), altWallMat);
-      silo.position.set(sx, h * 0.5, sz);
-      silo.castShadow = true;
-      silo.receiveShadow = true;
-      group.add(silo);
-      meshObstacles.push(silo);
-      colliders.push({
-        minX: sx - 2.6, maxX: sx + 2.6, minY: 0, maxY: h, minZ: sz - 2.6, maxZ: sz + 2.6,
-        cx: sx, cz: sz, halfW: 2.6, halfD: 2.6, rotY: 0, cos: 1, sin: 0, tag: 'silo',
-      });
-      registerCoverAround(sx, sz, 3.6, 3.6, sx, sz);
-    }
-    // Passarela metálica livre ao lado dos silos centrais + rampas simétricas nos 2 lados
-    addBox({ x: 0, y: 4.0, z: 4.4, w: 16, h: 0.35, d: 3.4, mat: metalMat, tag: 'silo_catwalk' });
-    addRamp({ x: -11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: metalMat, stepCount: 16 });
-    addRamp({ x: 11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '-x', mat: trimMat, railMat: metalMat, stepCount: 16 });
+      groundMat = track(new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.80 }));
+      wallMat = track(new THREE.MeshStandardMaterial({ map: factoryBrick, roughness: 0.82 }));
+      altWallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.38, roughness: 0.45 }));
+      roofMat = track(new THREE.MeshStandardMaterial({ color: 0x455a64, metalness: 0.5, roughness: 0.45 }));
+      trimMat = track(new THREE.MeshStandardMaterial({ color: 0xd99b26, roughness: 0.45 }));
+      crateMat = track(new THREE.MeshStandardMaterial({ map: redContainer, metalness: 0.45, roughness: 0.42 }));
+      metalMat = track(new THREE.MeshStandardMaterial({ color: 0x263238, metalness: 0.72, roughness: 0.35 }));
+      const blueContMat = track(new THREE.MeshStandardMaterial({ map: blueContainer, metalness: 0.45, roughness: 0.42 }));
+      const moundMat = getStdMat(0x525861, 0.92, 0.05);
+      const rockMat = getStdMat(0x475569, 0.88, 0.08);
 
-    // Hangar Quonset Curvo no Site A (paredes laterais contínuas + cobertura sólida + interior industrial)
-    const hangarGeo = track(new THREE.CylinderGeometry(7.2, 7.2, 16, 18, 1, true, 0, Math.PI));
-    hangarGeo.rotateZ(Math.PI / 2);
-    hangarGeo.rotateY(Math.PI / 2);
-    const hangarMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.45, roughness: 0.45, side: THREE.DoubleSide }));
-    const hangar = new THREE.Mesh(hangarGeo, hangarMat);
-    hangar.position.set(-37, 0.2, -8);
-    hangar.castShadow = true;
-    hangar.receiveShadow = true;
-    group.add(hangar);
-    for (const side of [-1, 1]) {
-      // Paredes laterais sólidas fechadas (impedem atravessar as laterais do hangar!)
-      addBox({ x: -37 + side * 6.95, y: 0, z: -8, w: 0.72, h: 3.8, d: 15.8, mat: wallMat, addCover: true, tag: 'hangar_wall' });
-    }
-    // Abóbada superior sólida + ombreiras nas entradas norte/sul do hangar
-    addBox({ x: -37, y: 4.2, z: -8, w: 13.6, h: 3.1, d: 15.8, mat: roofMat, walkable: false, solid: true, tag: 'hangar_roof_cap' });
-    for (const ez of [-15.8, -0.2]) {
+      makeGround(groundMat);
+      addNaturalPerimeter(moundMat, 'rocks', 'oak', rockMat);
+
+      // Silos cilíndricos gêmeos posicionados ao norte da passarela (passagem 100% livre na passarela!)
+      for (const [sx, sz, h] of [[-5.5, -0.3, 8.8], [5.5, -0.3, 8.8], [-22, -26, 7.6], [22, 26, 7.6]]) {
+        const silo = new THREE.Mesh(track(new THREE.CylinderGeometry(2.5, 2.6, h, 20)), altWallMat);
+        silo.position.set(sx, h * 0.5, sz);
+        silo.castShadow = true;
+        silo.receiveShadow = true;
+        proceduralWorldGroup.add(silo);
+        meshObstacles.push(silo);
+        colliders.push({
+          minX: sx - 2.6, maxX: sx + 2.6, minY: 0, maxY: h, minZ: sz - 2.6, maxZ: sz + 2.6,
+          cx: sx, cz: sz, halfW: 2.6, halfD: 2.6, rotY: 0, cos: 1, sin: 0, tag: 'silo',
+        });
+        registerCoverAround(sx, sz, 3.6, 3.6, sx, sz);
+      }
+      // Passarela metálica livre ao lado dos silos centrais + rampas simétricas nos 2 lados
+      addBox({ x: 0, y: 4.0, z: 4.4, w: 16, h: 0.35, d: 3.4, mat: metalMat, tag: 'silo_catwalk' });
+      addRamp({ x: -11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '+x', mat: trimMat, railMat: metalMat, stepCount: 16 });
+      addRamp({ x: 11.7, z: 4.4, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.35, direction: '-x', mat: trimMat, railMat: metalMat, stepCount: 16 });
+
+      // Hangar Quonset Curvo no Site A (paredes laterais contínuas + cobertura sólida + interior industrial)
+      const hangarGeo = track(new THREE.CylinderGeometry(7.2, 7.2, 16, 18, 1, true, 0, Math.PI));
+      hangarGeo.rotateZ(Math.PI / 2);
+      hangarGeo.rotateY(Math.PI / 2);
+      const hangarMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.45, roughness: 0.45, side: THREE.DoubleSide }));
+      const hangar = new THREE.Mesh(hangarGeo, hangarMat);
+      hangar.position.set(-37, 0.2, -8);
+      hangar.castShadow = true;
+      hangar.receiveShadow = true;
+      proceduralWorldGroup.add(hangar);
       for (const side of [-1, 1]) {
-        addBox({ x: -37 + side * 4.5, y: 0, z: ez, w: 4.4, h: 3.8, d: 0.56, mat: altWallMat, addCover: true, tag: 'hangar_frame' });
+        // Paredes laterais sólidas fechadas (impedem atravessar as laterais do hangar!)
+        addBox({ x: -37 + side * 6.95, y: 0, z: -8, w: 0.72, h: 3.8, d: 15.8, mat: wallMat, addCover: true, tag: 'hangar_wall' });
       }
-      addBox({ x: -37, y: 3.05, z: ez, w: 4.6, h: 1.15, d: 0.56, mat: metalMat, solid: false, walkable: false, tag: 'hangar_lintel' });
-    }
-    addBox({ x: -40.5, y: 0, z: -8, w: 1.6, h: 1.25, d: 1.8, mat: blueContMat, addCover: true, tag: 'hangar_crate' });
-    addBarrel({ x: -33.2, z: -11.5, color: 0xb91c1c, trimColor: 0x1e293b });
-
-    // Galpão Fechado Industrial ao Nordeste (entre Meio e Site B)
-    addEnclosedWarehouse({ x: 14, z: -26, w: 13.0, d: 10.0, wallH: 4.6, wallMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, metalMatRef: metalMat, accentColor: 0xd99b26, barrelColor: 0x1f5b96 });
-
-    // Caldeira de Tijolos Industriais ao Norte (CT side)
-    addComplexBuilding({ x: -12, z: -28, w: 15, d: 11, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, stairMode: 'internal_side' });
-
-    // Pátio de Trens & Vagões no Site B (leste) com rampa conectada direto ao teto do vagão
-    for (const [vx, vz, vMat] of [[37, -14, crateMat], [37, 8, blueContMat], [26, 20, crateMat]]) {
-      addBox({ x: vx, y: 0.45, z: vz, w: 3.3, h: 2.9, d: 10.8, mat: vMat, addCover: true, tag: 'train_car' });
-      for (const wz of [-3.8, -1.7, 1.7, 3.8]) {
-        const axle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.36, 3.4, 12)), metalMat);
-        axle.rotation.z = Math.PI / 2;
-        axle.position.set(vx, 0.36, vz + wz);
-        group.add(axle);
+      // Abóbada superior sólida + ombreiras nas entradas norte/sul do hangar
+      addBox({ x: -37, y: 4.2, z: -8, w: 13.6, h: 3.1, d: 15.8, mat: roofMat, walkable: false, solid: true, tag: 'hangar_roof_cap' });
+      for (const ez of [-15.8, -0.2]) {
+        for (const side of [-1, 1]) {
+          addBox({ x: -37 + side * 4.5, y: 0, z: ez, w: 4.4, h: 3.8, d: 0.56, mat: altWallMat, addCover: true, tag: 'hangar_frame' });
+        }
+        addBox({ x: -37, y: 3.05, z: ez, w: 4.6, h: 1.15, d: 0.56, mat: metalMat, solid: false, walkable: false, tag: 'hangar_lintel' });
       }
+      addBox({ x: -40.5, y: 0, z: -8, w: 1.6, h: 1.25, d: 1.8, mat: blueContMat, addCover: true, tag: 'hangar_crate' });
+      addBarrel({ x: -33.2, z: -11.5, color: 0xb91c1c, trimColor: 0x1e293b });
+
+      // Galpão Fechado Industrial ao Nordeste (entre Meio e Site B)
+      addEnclosedWarehouse({ x: 14, z: -26, w: 13.0, d: 10.0, wallH: 4.6, wallMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, metalMatRef: metalMat, accentColor: 0xd99b26, barrelColor: 0x1f5b96 });
+
+      // Caldeira de Tijolos Industriais ao Norte (CT side)
+      addComplexBuilding({ x: -12, z: -28, w: 15, d: 11, wallH: 4.0, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: blueContMat, stairMode: 'internal_side' });
+
+      // Pátio de Trens & Vagões no Site B (leste) com rampa conectada direto ao teto do vagão
+      for (const [vx, vz, vMat] of [[37, -14, crateMat], [37, 8, blueContMat], [26, 20, crateMat]]) {
+        addBox({ x: vx, y: 0.45, z: vz, w: 3.3, h: 2.9, d: 10.8, mat: vMat, addCover: true, tag: 'train_car' });
+        for (const wz of [-3.8, -1.7, 1.7, 3.8]) {
+          const axle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.36, 3.4, 12)), metalMat);
+          axle.rotation.z = Math.PI / 2;
+          axle.position.set(vx, 0.36, vz + wz);
+          proceduralWorldGroup.add(axle);
+        }
+      }
+      addRamp({ x: 37, z: -0.1, width: 2.7, length: 5.4, yStart: 0, yEnd: 3.35, direction: '+z', mat: metalMat, stepCount: 12 });
+
+      // Contêineres & Muros industriais com tijolos quebrados
+      addBrickMasonryWall({ x: -18, z: 20, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+      addBrickMasonryWall({ x: 18, z: -15, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
+      addLooseBricksCluster({ centers: [[-18, 20], [18, -15], [-30, -14]], countPerCenter: 20, color: 0x8c4438, radius: 4.8, seed: 202 });
+
+      addSculptedHill({ x: -50, z: 24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
+      addSculptedHill({ x: 50, z: -24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
+
+      addRoundedCar({ x: -16, z: -10, bodyColor: 0xd97706, variant: 'pickup', rotateY: 0.4 });
+      addRoundedCar({ x: 15, z: -2, bodyColor: 0x334155, variant: 'van', rotateY: -0.5 });
+      addRoundedCar({ x: -32, z: 28, bodyColor: 0x991b1b, variant: 'pickup', rotateY: 1.5 });
+      addDumpster({ x: -8, z: 22, rotateY: 0.2, color: 0x1e3a8a });
+      addDumpster({ x: 24, z: 32, rotateY: -1.1, color: 0x14532d });
+
+      addMapDog({ x: 9.5, z: 12.5, rotateY: 2.4, coatColor: 0x3f3f46, collarColor: 0xef4444 });
+      addDetailedTree({ x: -50, z: -30, style: 'pine', scale: 1.0 });
+      addDetailedTree({ x: 50, z: 32, style: 'pine', scale: 1.05 });
+      addAmbientParticles({ color: 0xcbd5e1, size: 0.14, count: 65, fallSpeed: 1.2, windX: 1.6, windZ: 0.4 });
+
+      if (gameMode === 'training') {
+        addShootingTarget(-10, -30, 0);
+        addShootingTarget(0, -34, 0);
+        addShootingTarget(10, -30, 0);
+        addShootingTarget(-36, -34, 0.25);
+        addShootingTarget(36, -34, -0.25);
+      }
+    };
+
+    if (!RUST_GLB_CONFIG.enabled || !RUST_GLB_CONFIG.url) {
+      buildProceduralRustFallback();
     }
-    addRamp({ x: 37, z: -0.1, width: 2.7, length: 5.4, yStart: 0, yEnd: 3.35, direction: '+z', mat: metalMat, stepCount: 12 });
-
-    // Contêineres & Muros industriais com tijolos quebrados
-    addBrickMasonryWall({ x: -18, z: 20, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addBrickMasonryWall({ x: 18, z: -15, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-18, 20], [18, -15], [-30, -14]], countPerCenter: 20, color: 0x8c4438, radius: 4.8, seed: 202 });
-
-    addSculptedHill({ x: -50, z: 24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 50, z: -24, rx: 8.5, rz: 9.5, height: 1.8, mat: moundMat, addRocks: true, rockMat });
-
-    addRoundedCar({ x: -16, z: -10, bodyColor: 0xd97706, variant: 'pickup', rotateY: 0.4 });
-    addRoundedCar({ x: 15, z: -2, bodyColor: 0x334155, variant: 'van', rotateY: -0.5 });
-    addRoundedCar({ x: -32, z: 28, bodyColor: 0x991b1b, variant: 'pickup', rotateY: 1.5 });
-    addDumpster({ x: -8, z: 22, rotateY: 0.2, color: 0x1e3a8a });
-    addDumpster({ x: 24, z: 32, rotateY: -1.1, color: 0x14532d });
-
-    addMapDog({ x: 9.5, z: 12.5, rotateY: 2.4, coatColor: 0x3f3f46, collarColor: 0xef4444 });
-    addDetailedTree({ x: -50, z: -30, style: 'pine', scale: 1.0 });
-    addDetailedTree({ x: 50, z: 32, style: 'pine', scale: 1.05 });
-    addAmbientParticles({ color: 0xcbd5e1, size: 0.14, count: 65, fallSpeed: 1.2, windX: 1.6, windZ: 0.4 });
 
     bombSites.A.set(-37, 0, -7);
     bombSites.B.set(31, 0, -4);
@@ -3979,6 +4451,13 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       b_entry: { x: 31, z: 36 }, b_lane: { x: 28, z: 10 }, site_b: { x: 31, z: -4 }, site_b_ct: { x: 34, z: -38 },
     };
     customZoneName = (x, z) => {
+      if (group.userData?.glbMapLoaded) {
+        if (Math.hypot(x - bombSites.A.x, z - bombSites.A.z) < 11) return 'BOMB SITE A';
+        if (gameMode !== 'wingman' && Math.hypot(x - bombSites.B.x, z - bombSites.B.z) < 11) return 'BOMB SITE B';
+        if (z > 28) return 'BASE TR';
+        if (z < -28) return 'BASE CT';
+        return Math.abs(x) < 14 ? 'MEIO' : (x < 0 ? 'ROTA A' : 'ROTA B');
+      }
       if (Math.hypot(x + 37, z + 7) < 12) return 'HANGAR A';
       if (Math.hypot(x - 31, z + 4) < 12) return 'PÁTIO TRENS B';
       if (Math.abs(x) < 12 && Math.abs(z - 4) < 10) return 'SILOS GÊMEOS';
@@ -4128,94 +4607,120 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
     };
   } else if (mapId === 'zone9_lab') {
     // =========================================================================
-    // 4. ZONE 9 — CS:GO Overpass / Vertigo (Viaduto 2 Níveis, Guindaste & Reator)
+    // 4. ZONE 9 — Modelo .GLB exclusivo com fallback procedural em caso de erro
     // =========================================================================
     atmosphere = {
-      sky: 0x3f4d5e, fog: 0x465466, fogDensity: 0.0040,
-      sunColor: 0xe0f2fe, sunIntensity: 1.40, ambientColor: 0x697c94, ambientIntensity: 0.9,
+      sky: 0x9ab3cc, fog: 0x9ab3cc, fogDensity: 0.0038,
+      sunColor: 0xf6f9ff, sunIntensity: 1.50, ambientColor: 0x6a7888, ambientIntensity: 0.90,
     };
-    const bunkerAsphalt = track(makeMapTexture('road_asphalt', '#474f5c', '#303742'));
-    bunkerAsphalt.repeat.set(32, 32);
-    const darkBrick = track(makeMapTexture('bricks', '#4c5769', '#323a47', '#1c2129'));
-    darkBrick.repeat.set(4, 2);
-    const steelPanel = track(makeMapTexture('corrugated', '#5f6f85', '#3e4a5c'));
-    steelPanel.repeat.set(4, 2);
-    const hazardWood = track(makeMapTexture('crate_wood', '#4a5568', '#1e293b'));
 
-    groundMat = track(new THREE.MeshStandardMaterial({ map: bunkerAsphalt, roughness: 0.82 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: darkBrick, roughness: 0.75 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.42, roughness: 0.45 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.42 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: hazardWood, roughness: 0.68 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.6, roughness: 0.35 }));
-    const yellowCraneMat = getStdMat(0xeab308, 0.45, 0.55);
-    const mossHillMat = getStdMat(0x364d3b, 0.92, 0.04);
-    const rockMat = getStdMat(0x475569, 0.85, 0.08);
+    buildProceduralZone9Fallback = () => {
+      if (isProceduralFallbackBuilt) return;
+      isProceduralFallbackBuilt = true;
+      proceduralWorldGroup.visible = true;
+      if (proceduralWorldGroup.parent !== group) {
+        group.add(proceduralWorldGroup);
+      }
 
-    makeGround(groundMat);
-    addNaturalPerimeter(mossHillMat, 'trees', 'pine', rockMat);
+      atmosphere = {
+        sky: 0x3f4d5e, fog: 0x465466, fogDensity: 0.0040,
+        sunColor: 0xe0f2fe, sunIntensity: 1.40, ambientColor: 0x697c94, ambientIntensity: 0.9,
+      };
+      const bunkerAsphalt = track(makeMapTexture('road_asphalt', '#474f5c', '#303742'));
+      bunkerAsphalt.repeat.set(32, 32);
+      const darkBrick = track(makeMapTexture('bricks', '#4c5769', '#323a47', '#1c2129'));
+      darkBrick.repeat.set(4, 2);
+      const steelPanel = track(makeMapTexture('corrugated', '#5f6f85', '#3e4a5c'));
+      steelPanel.repeat.set(4, 2);
+      const hazardWood = track(makeMapTexture('crate_wood', '#4a5568', '#1e293b'));
 
-    addSculptedHill({ x: -50, z: 20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 50, z: -20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
+      groundMat = track(new THREE.MeshStandardMaterial({ map: bunkerAsphalt, roughness: 0.82 }));
+      wallMat = track(new THREE.MeshStandardMaterial({ map: darkBrick, roughness: 0.75 }));
+      altWallMat = track(new THREE.MeshStandardMaterial({ map: steelPanel, metalness: 0.42, roughness: 0.45 }));
+      roofMat = track(new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
+      trimMat = track(new THREE.MeshStandardMaterial({ color: 0x84cc16, roughness: 0.42 }));
+      crateMat = track(new THREE.MeshStandardMaterial({ map: hazardWood, roughness: 0.68 }));
+      metalMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.6, roughness: 0.35 }));
+      const yellowCraneMat = getStdMat(0xeab308, 0.45, 0.55);
+      const mossHillMat = getStdMat(0x364d3b, 0.92, 0.04);
+      const rockMat = getStdMat(0x475569, 0.85, 0.08);
 
-    // VIADUTO ELEVADO DE CONCRETO (estilo de_overpass — passa por cima do pátio central!)
-    addBox({ x: 0, y: 3.8, z: -6, w: 36, h: 0.45, d: 7.4, mat: roofMat, tag: 'overpass_deck' });
-    addBox({ x: 0, y: 4.25, z: -2.45, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
-    addBox({ x: 0, y: 4.25, z: -9.55, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
-    // Pilares cilíndricos do viaduto (espaço aberto embaixo para cruzar!)
-    for (const px of [-13, 0, 13]) {
-      const pier = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 3.8, 16)), wallMat);
-      pier.position.set(px, 1.9, -6);
-      pier.castShadow = true;
-      group.add(pier);
-      meshObstacles.push(pier);
+      makeGround(groundMat);
+      addNaturalPerimeter(mossHillMat, 'trees', 'pine', rockMat);
+
+      addSculptedHill({ x: -50, z: 20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
+      addSculptedHill({ x: 50, z: -20, rx: 8.5, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat });
+
+      // VIADUTO ELEVADO DE CONCRETO (estilo de_overpass — passa por cima do pátio central!)
+      addBox({ x: 0, y: 3.8, z: -6, w: 36, h: 0.45, d: 7.4, mat: roofMat, tag: 'overpass_deck' });
+      addBox({ x: 0, y: 4.25, z: -2.45, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
+      addBox({ x: 0, y: 4.25, z: -9.55, w: 36, h: 0.85, d: 0.32, mat: altWallMat, walkable: false, tag: 'overpass_rail' });
+      // Pilares cilíndricos do viaduto (espaço aberto embaixo para cruzar!)
+      for (const px of [-13, 0, 13]) {
+        const pier = new THREE.Mesh(track(new THREE.CylinderGeometry(0.95, 1.15, 3.8, 16)), wallMat);
+        pier.position.set(px, 1.9, -6);
+        pier.castShadow = true;
+        proceduralWorldGroup.add(pier);
+        meshObstacles.push(pier);
+        colliders.push({
+          minX: px - 1.1, maxX: px + 1.1, minY: 0, maxY: 3.8, minZ: -7.1, maxZ: -4.9,
+          cx: px, cz: -6, halfW: 1.1, halfD: 1.1, rotY: 0, cos: 1, sin: 0, tag: 'viaduct_pier',
+        });
+        registerCoverAround(px, -6, 2.0, 2.0, px, -6);
+      }
+      addRamp({ x: -22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '+x', mat: roofMat, railMat: trimMat, stepCount: 16 });
+      addRamp({ x: 22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '-x', mat: roofMat, railMat: trimMat, stepCount: 16 });
+
+      // Núcleo Bio-Reator iluminado no setor sul/mid (x=0, z=22)
+      const reactor = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.9, 6.8, 20)), metalMat);
+      reactor.position.set(0, 3.4, 22);
+      reactor.castShadow = true;
+      proceduralWorldGroup.add(reactor);
+      meshObstacles.push(reactor);
       colliders.push({
-        minX: px - 1.1, maxX: px + 1.1, minY: 0, maxY: 3.8, minZ: -7.1, maxZ: -4.9,
-        cx: px, cz: -6, halfW: 1.1, halfD: 1.1, rotY: 0, cos: 1, sin: 0, tag: 'viaduct_pier',
+        minX: -2.9, maxX: 2.9, minY: 0, maxY: 6.8, minZ: 19.1, maxZ: 24.9,
+        cx: 0, cz: 22, halfW: 2.9, halfD: 2.9, rotY: 0, cos: 1, sin: 0, tag: 'reactor',
       });
-      registerCoverAround(px, -6, 2.0, 2.0, px, -6);
+      registerCoverAround(0, 22, 3.8, 3.8, 0, 22);
+      const glowRing = new THREE.Mesh(track(new THREE.TorusGeometry(3.0, 0.20, 10, 28)), track(new THREE.MeshBasicMaterial({ color: 0xaeea00 })));
+      glowRing.rotation.x = Math.PI / 2;
+      glowRing.position.set(0, 2.6, 22);
+      proceduralWorldGroup.add(glowRing);
+
+      // Guindaste de obra amarelo próximo ao Site B (folga limpa longe do Bunker B)
+      addBox({ x: 48, y: 0, z: 8, w: 2.2, h: 11.5, d: 2.2, mat: yellowCraneMat, addCover: true, tag: 'crane_tower' });
+      addBox({ x: 40, y: 11.5, z: 8, w: 20.0, h: 1.0, d: 1.4, mat: yellowCraneMat, solid: false, walkable: false, tag: 'crane_boom' });
+
+      // Bunkers A & B + Galpão Fechado Logístico ao Norte (Leste CT)
+      addComplexBuilding({ x: -37, z: -20, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
+      addComplexBuilding({ x: 37, z: 20, w: 14, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
+      addEnclosedWarehouse({ x: 16, z: -24, w: 13.0, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x84cc16, barrelColor: 0x0284c7 });
+
+      addBrickMasonryWall({ x: -18, z: 16, length: 9.0, height: 2.7, alongX: true, wallMat, capMat: roofMat, broken: true });
+      addLooseBricksCluster({ centers: [[-18, 16], [18, 16], [28, -24]], countPerCenter: 20, color: 0x4c5769, radius: 5.0, seed: 404 });
+
+      addRoundedCar({ x: -14, z: 6, bodyColor: 0x1e293b, variant: 'van', rotateY: 0.35 });
+      addRoundedCar({ x: 16, z: 26, bodyColor: 0x365314, variant: 'pickup', rotateY: -0.5 });
+      addDumpster({ x: -27, z: 22, rotateY: 0.4, color: 0x365314 });
+      addDumpster({ x: 32, z: -26, rotateY: 1.4, color: 0x1e293b });
+
+      addDetailedTree({ x: -46, z: -36, style: 'pine', scale: 1.1 });
+      addDetailedTree({ x: 46, z: 36, style: 'pine', scale: 1.1 });
+      addMapDog({ x: 9.0, z: -26, rotateY: 0.4, coatColor: 0x1c1917, collarColor: 0xaeea00 });
+      addAmbientParticles({ color: 0xbef264, size: 0.16, count: 75, fallSpeed: 0.75, windX: 0.7, windZ: 0.4 });
+
+      if (gameMode === 'training') {
+        addShootingTarget(-10, -30, 0);
+        addShootingTarget(0, -34, 0);
+        addShootingTarget(10, -30, 0);
+        addShootingTarget(-36, -34, 0.25);
+        addShootingTarget(36, -34, -0.25);
+      }
+    };
+
+    if (!ZONE9_GLB_CONFIG.enabled || !ZONE9_GLB_CONFIG.url) {
+      buildProceduralZone9Fallback();
     }
-    addRamp({ x: -22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '+x', mat: roofMat, railMat: trimMat, stepCount: 16 });
-    addRamp({ x: 22.5, z: -6, width: 4.2, length: 9.0, yStart: 0, yEnd: 4.25, direction: '-x', mat: roofMat, railMat: trimMat, stepCount: 16 });
-
-    // Núcleo Bio-Reator iluminado no setor sul/mid (x=0, z=22)
-    const reactor = new THREE.Mesh(track(new THREE.CylinderGeometry(2.6, 2.9, 6.8, 20)), metalMat);
-    reactor.position.set(0, 3.4, 22);
-    reactor.castShadow = true;
-    group.add(reactor);
-    meshObstacles.push(reactor);
-    colliders.push({
-      minX: -2.9, maxX: 2.9, minY: 0, maxY: 6.8, minZ: 19.1, maxZ: 24.9,
-      cx: 0, cz: 22, halfW: 2.9, halfD: 2.9, rotY: 0, cos: 1, sin: 0, tag: 'reactor',
-    });
-    registerCoverAround(0, 22, 3.8, 3.8, 0, 22);
-    const glowRing = new THREE.Mesh(track(new THREE.TorusGeometry(3.0, 0.20, 10, 28)), track(new THREE.MeshBasicMaterial({ color: 0xaeea00 })));
-    glowRing.rotation.x = Math.PI / 2;
-    glowRing.position.set(0, 2.6, 22);
-    group.add(glowRing);
-
-    // Guindaste de obra amarelo próximo ao Site B (folga limpa longe do Bunker B)
-    addBox({ x: 48, y: 0, z: 8, w: 2.2, h: 11.5, d: 2.2, mat: yellowCraneMat, addCover: true, tag: 'crane_tower' });
-    addBox({ x: 40, y: 11.5, z: 8, w: 20.0, h: 1.0, d: 1.4, mat: yellowCraneMat, solid: false, walkable: false, tag: 'crane_boom' });
-
-    // Bunkers A & B + Galpão Fechado Logístico ao Norte (Leste CT)
-    addComplexBuilding({ x: -37, z: -20, w: 14, d: 11, wallH: 3.9, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
-    addComplexBuilding({ x: 37, z: 20, w: 14, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    addEnclosedWarehouse({ x: 16, z: -24, w: 13.0, d: 9.5, wallH: 4.5, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x84cc16, barrelColor: 0x0284c7 });
-
-    addBrickMasonryWall({ x: -18, z: 16, length: 9.0, height: 2.7, alongX: true, wallMat, capMat: roofMat, broken: true });
-    addLooseBricksCluster({ centers: [[-18, 16], [18, 16], [28, -24]], countPerCenter: 20, color: 0x4c5769, radius: 5.0, seed: 404 });
-
-    addRoundedCar({ x: -14, z: 6, bodyColor: 0x1e293b, variant: 'van', rotateY: 0.35 });
-    addRoundedCar({ x: 16, z: 26, bodyColor: 0x365314, variant: 'pickup', rotateY: -0.5 });
-    addDumpster({ x: -27, z: 22, rotateY: 0.4, color: 0x365314 });
-    addDumpster({ x: 32, z: -26, rotateY: 1.4, color: 0x1e293b });
-
-    addDetailedTree({ x: -46, z: -36, style: 'pine', scale: 1.1 });
-    addDetailedTree({ x: 46, z: 36, style: 'pine', scale: 1.1 });
-    addMapDog({ x: 9.0, z: -26, rotateY: 0.4, coatColor: 0x1c1917, collarColor: 0xaeea00 });
-    addAmbientParticles({ color: 0xbef264, size: 0.16, count: 75, fallSpeed: 0.75, windX: 0.7, windZ: 0.4 });
 
     bombSites.A.set(-37, 0, -2);
     bombSites.B.set(36, 0, 2);
@@ -4225,6 +4730,13 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       b_entry: { x: 36, z: 36 }, b_lane: { x: 36, z: 12 }, site_b: { x: 36, z: 2 }, site_b_ct: { x: 36, z: -36 },
     };
     customZoneName = (x, z) => {
+      if (group.userData?.glbMapLoaded) {
+        if (Math.hypot(x - bombSites.A.x, z - bombSites.A.z) < 11) return 'BOMB SITE A';
+        if (gameMode !== 'wingman' && Math.hypot(x - bombSites.B.x, z - bombSites.B.z) < 11) return 'BOMB SITE B';
+        if (z > 28) return 'BASE TR';
+        if (z < -28) return 'BASE CT';
+        return Math.abs(x) < 14 ? 'NÚCLEO ZONE 9' : (x < 0 ? 'ROTA A' : 'ROTA B');
+      }
       if (Math.hypot(x + 37, z + 2) < 11) return 'BUNKER A';
       if (Math.hypot(x - 36, z - 2) < 11) return 'GUINDASTE B';
       if (Math.abs(x) < 22 && Math.abs(z + 6) < 6) return 'VIADUTO OVERPASS';
@@ -4232,315 +4744,9 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
       if (z < -38) return 'BASE CT';
       return 'NÚCLEO ZONE 9';
     };
-  } else if (mapId === 'breeze_coastal') {
-    // =========================================================================
-    // 5. BREEZE — CS:GO Cobblestone / Coastal Forte Mediterrâneo & Cais de B
-    // =========================================================================
-    atmosphere = {
-      sky: 0x9cd0f5, fog: 0xbbe0fa, fogDensity: 0.0038,
-      sunColor: 0xfff8eb, sunIntensity: 1.56, ambientColor: 0x8eaac4, ambientIntensity: 0.9,
-    };
-    const coastalStone = track(makeMapTexture('stone_wall', '#c7bca3', '#9e9278', '#5e5543'));
-    coastalStone.repeat.set(4, 2);
-    const beachGround = track(makeMapTexture('desert_ground', '#d6caa9', '#bdb08c'));
-    beachGround.repeat.set(32, 32);
-    const plasterBlue = track(makeMapTexture('bricks', '#e2e8f0', '#cbd5e1', '#64748b'));
-    plasterBlue.repeat.set(4, 2);
-    const wood = track(makeMapTexture('wood_planks', '#7c5334', '#4d311c'));
-
-    groundMat = track(new THREE.MeshStandardMaterial({ map: beachGround, roughness: 0.88 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: coastalStone, roughness: 0.80 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: plasterBlue, roughness: 0.74 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.58 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x8c7b60, roughness: 0.75 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: wood, roughness: 0.72 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.72, roughness: 0.35 }));
-    const duneMat = getStdMat(0xdcd0ae, 0.92, 0.02);
-    const cliffRockMat = getStdMat(0x78716c, 0.86, 0.06);
-    const seaMat = track(new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.18, metalness: 0.25 }));
-
-    makeGround(groundMat);
-    addNaturalPerimeter(duneMat, 'trees', 'palm', cliffRockMat);
-
-    // Lagoa / Mar costeiro no lado leste com colisão de água e barco sólidos (cais permanece transitável!)
-    const sea = new THREE.Mesh(track(new THREE.PlaneGeometry(24, 52)), seaMat);
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.set(52, 0.03, 0);
-    group.add(sea);
-    // Bordas sólidas de água rasa/funda ao redor do cais (nunca deixa andar dentro do mar!)
-    colliders.push(
-      { minX: 40.5, maxX: 64.0, minY: 0, maxY: 3.5, minZ: -26.0, maxZ: -3.55, cx: 52.25, cz: -14.77, halfW: 11.75, halfD: 11.22, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
-      { minX: 40.5, maxX: 64.0, minY: 0, maxY: 3.5, minZ: 3.55, maxZ: 26.0, cx: 52.25, cz: 14.77, halfW: 11.75, halfD: 11.22, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
-      { minX: 48.2, maxX: 64.0, minY: 0, maxY: 3.5, minZ: -3.55, maxZ: 3.55, cx: 56.1, cz: 0, halfW: 7.9, halfD: 3.55, rotY: 0, cos: 1, sin: 0, tag: 'sea_boundary' },
-    );
-    // Trapiche/Cais de madeira adentrando a enseada em B + postes de amarração
-    addBox({ x: 42, y: 0, z: 0, w: 12, h: 0.45, d: 6.5, mat: crateMat, tag: 'wooden_pier' });
-    for (const px of [38.5, 43.0, 47.2]) {
-      for (const pz of [-3.0, 3.0]) {
-        addBox({ x: px, y: 0.45, z: pz, w: 0.28, h: 0.85, d: 0.28, mat: trimMat, addCover: false, tag: 'pier_bollard' });
-      }
-    }
-    // Casco curvo de barco de pesca atracado no cais com colisor próprio
-    const boatGeo = track(new THREE.CapsuleGeometry(1.55, 5.2, 8, 14));
-    boatGeo.rotateX(Math.PI / 2);
-    const boat = new THREE.Mesh(boatGeo, getStdMat(0xe2e8f0, 0.55, 0.1));
-    boat.scale.set(1.0, 0.62, 1.0);
-    boat.position.set(51, 0.48, 2);
-    group.add(boat);
-    const cabin = new THREE.Mesh(getBoxGeo(1.7, 1.3, 2.0), getStdMat(0x0369a1, 0.45, 0.15));
-    cabin.position.set(51, 1.35, 1.2);
-    group.add(cabin);
-    colliders.push({
-      minX: 49.4, maxX: 52.6, minY: 0, maxY: 2.2, minZ: -2.0, maxZ: 6.0,
-      cx: 51, cz: 2, halfW: 1.6, halfD: 4.0, rotY: 0, cos: 1, sin: 0, tag: 'docked_boat',
-    });
-
-    // Forte Medieval no Bomb Site A (oeste) com muralhas, torreão cilíndrico & canhão!
-    const bastionTower = new THREE.Mesh(track(new THREE.CylinderGeometry(4.4, 4.7, 6.2, 20)), wallMat);
-    bastionTower.position.set(-42, 3.1, -18);
-    bastionTower.castShadow = true;
-    group.add(bastionTower);
-    meshObstacles.push(bastionTower);
-    colliders.push({
-      minX: -46.7, maxX: -37.3, minY: 0, maxY: 6.2, minZ: -22.7, maxZ: -13.3,
-      cx: -42, cz: -18, halfW: 4.7, halfD: 4.7, rotY: 0, cos: 1, sin: 0, tag: 'castle_tower',
-    });
-    registerCoverAround(-42, -18, 5.8, 5.8, -42, -18);
-    // Canhão histórico apontado para o pátio A
-    const cannonBarrel = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.34, 2.5, 14)), metalMat);
-    cannonBarrel.rotation.x = Math.PI / 2 - 0.14;
-    cannonBarrel.position.set(-34, 1.15, -14);
-    group.add(cannonBarrel);
-    addBox({ x: -34, y: 0, z: -14, w: 1.5, h: 0.9, d: 1.8, mat: crateMat, addCover: true, tag: 'cannon_carriage' });
-
-    // Mansão Branca & Azul Mediterrânea no Meio + Fortaleza CT + Galpão Fechado do Porto
-    addComplexBuilding({ x: -4, z: -14, w: 14, d: 11, wallH: 4.0, wallMat: altWallMat, interiorMat: wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
-    addComplexBuilding({ x: 26, z: 16, w: 13, d: 10.5, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    addEnclosedWarehouse({ x: -35, z: 22, w: 12.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0x38bdf8, barrelColor: 0x0369a1 });
-    addBrickArchway({ x: -24, z: 8, spanW: 6.0, height: 4.7, thickness: 1.2, alongX: false, wallMat, trimMat });
-    addBrickArchway({ x: 0, z: 20, spanW: 6.2, height: 4.8, thickness: 1.2, alongX: true, wallMat, trimMat });
-
-    addSculptedHill({ x: -53, z: 24, rx: 8.0, rz: 9.5, height: 1.9, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
-    addSculptedHill({ x: 16, z: -30, rx: 8.0, rz: 7.5, height: 1.6, mat: duneMat, addRocks: true, rockMat: cliffRockMat });
-    addLooseBricksCluster({ centers: [[-26, -6], [12, 22], [-18, 22]], countPerCenter: 20, color: 0xb5a88e, radius: 5.0, seed: 505 });
-
-    addRoundedCar({ x: -16, z: -2, bodyColor: 0xe2e8f0, variant: 'suv', rotateY: 0.25 });
-    addRoundedCar({ x: 16, z: 28, bodyColor: 0x0284c7, variant: 'pickup', rotateY: -0.45 });
-    addDumpster({ x: -22, z: 30, rotateY: 0.3, color: 0x334155 });
-
-    for (const [tx, tz] of [[-46, -38], [34, -38], [-46, 38], [34, 38], [10, 8]]) {
-      addDetailedTree({ x: tx, z: tz, style: 'palm', scale: 1.05 });
-    }
-    addMapDog({ x: -9.5, z: 6.5, rotateY: 0.7, coatColor: 0xe2e8f0, collarColor: 0x38bdf8 });
-    addMapDog({ x: 26, z: -2, rotateY: -1.6, coatColor: 0x94a3b8, collarColor: 0xef4444 });
-    addAmbientParticles({ color: 0xfef3c7, size: 0.16, count: 70, fallSpeed: 0.8, windX: 1.5, windZ: 0.6 });
-
-    bombSites.A.set(-36, 0, -4);
-    bombSites.B.set(34, 0, -2);
-    waypoints = {
-      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -38 },
-      a_entry: { x: -36, z: 36 }, a_lane: { x: -36, z: 14 }, site_a: { x: -36, z: -4 }, site_a_ct: { x: -36, z: -38 },
-      b_entry: { x: 34, z: 36 }, b_lane: { x: 34, z: 10 }, site_b: { x: 34, z: -2 }, site_b_ct: { x: 34, z: -38 },
-    };
-    customZoneName = (x, z) => {
-      if (Math.hypot(x + 36, z + 4) < 12) return 'BASTIÃO A';
-      if (Math.hypot(x - 34, z + 2) < 12) return 'CAIS SITE B';
-      if (x > 36) return 'DOCAS MARINHAS';
-      if (z > 38) return 'BASE TR';
-      if (z < -38) return 'BASE CT';
-      return 'VILA COSTEIRA';
-    };
-  } else if (mapId === 'sakura_village') {
-    // =========================================================================
-    // 6. SAKURA — CS:GO Santuário Oriental (Lago Koi, Ponte Curva, Pagode & Torii)
-    // =========================================================================
-    atmosphere = {
-      sky: 0xbfe6fc, fog: 0xf5dbe9, fogDensity: 0.0038,
-      sunColor: 0xfff5f7, sunIntensity: 1.52, ambientColor: 0xa39bb0, ambientIntensity: 0.88,
-    };
-    const gardenStone = track(makeMapTexture('bricks', '#b8c7b0', '#8fa186', '#56634e'));
-    gardenStone.repeat.set(32, 32);
-    const templePlaster = track(makeMapTexture('stone_wall', '#e8e2dc', '#c7bfb5', '#786e65'));
-    templePlaster.repeat.set(4, 2);
-    const cedarWood = track(makeMapTexture('wood_planks', '#8a4c32', '#4f2717'));
-    cedarWood.repeat.set(4, 2);
-    const tiles = track(makeMapTexture('roof_tiles', '#991b1b', '#7f1d1d', '#3b0707'));
-    tiles.repeat.set(4, 4);
-
-    groundMat = track(new THREE.MeshStandardMaterial({ map: gardenStone, roughness: 0.86 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: templePlaster, roughness: 0.8 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: cedarWood, roughness: 0.78 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.7 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0x6b281e, roughness: 0.65 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#8a5630', '#4d2c15')), roughness: 0.72 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x27272a, metalness: 0.55, roughness: 0.45 }));
-    const mossHillMat = getStdMat(0x7ca16b, 0.90, 0.02);
-    const zenRockMat = getStdMat(0x78716c, 0.86, 0.04);
-    const koiWaterMat = track(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.16, metalness: 0.25 }));
-
-    makeGround(groundMat);
-    addNaturalPerimeter(mossHillMat, 'trees', 'sakura', zenRockMat);
-
-    // Lago Koi ornamental com borda de pedra + ponte vermelha alinhada sem degrau
-    const pond = new THREE.Mesh(track(new THREE.CylinderGeometry(8.4, 8.4, 0.06, 28)), koiWaterMat);
-    pond.position.set(0, 0.03, 6);
-    group.add(pond);
-    const pondCurb = new THREE.Mesh(track(new THREE.TorusGeometry(8.5, 0.22, 8, 36)), zenRockMat);
-    pondCurb.rotation.x = Math.PI / 2;
-    pondCurb.position.set(0, 0.14, 6);
-    group.add(pondCurb);
-    // Ponte vermelha elevada cruzando o lago no Meio
-    addBox({ x: 0, y: 1.0, z: 6, w: 4.4, h: 0.30, d: 10.0, mat: altWallMat, tag: 'koi_bridge' });
-    addRamp({ x: 0, z: 13.2, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '-z', mat: altWallMat, railMat: trimMat, stepCount: 9 });
-    addRamp({ x: 0, z: -1.2, width: 4.2, length: 4.4, yStart: 0, yEnd: 1.30, direction: '+z', mat: altWallMat, railMat: trimMat, stepCount: 9 });
-
-    // Pagode Japonês de 2 andares no Site A com 4 colunas estruturais apoiando o telhado curvo!
-    addComplexBuilding({ x: -35, z: -18, w: 13.5, d: 11, wallH: 3.9, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
-    for (const pxOff of [-5.1, 5.1]) {
-      for (const pzOff of [-4.0, 4.0]) {
-        addBox({ x: -35 + pxOff, y: 4.25, z: -18 + pzOff, w: 0.42, h: 2.35, d: 0.42, mat: trimMat, walkable: false, tag: 'pagoda_pillar' });
-      }
-    }
-    addBox({ x: -35, y: 6.45, z: -18, w: 11.4, h: 0.28, d: 9.0, mat: trimMat, solid: false, walkable: false, tag: 'pagoda_eave' });
-    const pagodaCap = new THREE.Mesh(track(new THREE.ConeGeometry(9.2, 2.6, 4)), roofMat);
-    pagodaCap.rotation.y = Math.PI / 4;
-    pagodaCap.position.set(-35, 7.9, -18);
-    group.add(pagodaCap);
-    const pagodaSpire = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.18, 1.3, 10)), trimMat);
-    pagodaSpire.position.set(-35, 9.65, -18);
-    group.add(pagodaSpire);
-
-    // Casa de Chá & Dojo no Site B (leste) + Pavilhão Norte + Galpão do Santuário (Leste CT)
-    addComplexBuilding({ x: 35, z: 16, w: 13.5, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side' });
-    addComplexBuilding({ x: 0, z: -26, w: 14, d: 10, wallH: 3.8, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_back' });
-    addEnclosedWarehouse({ x: 34, z: -25, w: 12.5, d: 9.5, wallH: 4.4, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xf472b6, barrelColor: 0x991b1b });
-
-    // 3 Portais Torii em ângulos marcantes
-    addToriiGate(0, 26, 9.0, 5.6, 0);
-    addToriiGate(-35, 10, 7.8, 5.2, 0);
-    addToriiGate(35, -12, 7.8, 5.2, 0);
-
-    addSculptedHill({ x: -49, z: 22, rx: 9.0, rz: 10.0, height: 2.0, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
-    addSculptedHill({ x: 53, z: -22, rx: 8.0, rz: 9.5, height: 1.9, mat: mossHillMat, addRocks: true, rockMat: zenRockMat });
-    addBrickMasonryWall({ x: -18, z: 16, length: 8.5, height: 2.4, alongX: true, wallMat, capMat: trimMat, broken: true });
-    addLooseBricksCluster({ centers: [[-18, 16], [18, -22], [24, 18]], countPerCenter: 18, color: 0xa19991, radius: 4.5, seed: 606 });
-
-    for (const [tx, tz, sc] of [
-      [-18, -22, 1.1], [18, 24, 1.05], [-46, -34, 1.18], [46, -36, 1.18], [-46, 36, 1.12], [46, 36, 1.12], [-24, 34, 1.0],
-    ]) {
-      addDetailedTree({ x: tx, z: tz, style: 'sakura', scale: sc });
-    }
-
-    addRoundedCar({ x: -18, z: -2, bodyColor: 0xf8fafc, variant: 'sedan', rotateY: 0.3 });
-    addRoundedCar({ x: 18, z: 34, bodyColor: 0xbe123c, variant: 'sedan', rotateY: -0.4 });
-    addDumpster({ x: -25, z: -32, rotateY: 0.2, color: 0x27272a });
-
-    addMapDog({ x: 10.5, z: 18, rotateY: -0.5, coatColor: 0xd97706, collarColor: 0xdc2626 });
-    addMapDog({ x: -24, z: 4, rotateY: 1.1, coatColor: 0xfef3c7, collarColor: 0xf43f5e });
-    addScatteredStones({ x: -12, z: 24, count: 8, radius: 5.5, mat: zenRockMat, seed: 601 });
-    addAmbientParticles({ color: 0xf9a8d4, size: 0.24, count: 115, fallSpeed: 1.25, windX: 0.95, windZ: 0.55 });
-
-    bombSites.A.set(-35, 0, -2);
-    bombSites.B.set(35, 0, 2);
-    waypoints = {
-      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 6 }, ct_mid: { x: 0, z: -38 },
-      a_entry: { x: -35, z: 34 }, a_lane: { x: -35, z: 14 }, site_a: { x: -35, z: -2 }, site_a_ct: { x: -35, z: -38 },
-      b_entry: { x: 35, z: 36 }, b_lane: { x: 35, z: 4 }, site_b: { x: 35, z: 2 }, site_b_ct: { x: 35, z: -38 },
-    };
-    customZoneName = (x, z) => {
-      if (Math.hypot(x + 35, z + 2) < 11) return 'PAGODE SITE A';
-      if (Math.hypot(x - 35, z - 2) < 11) return 'DOJO SITE B';
-      if (Math.hypot(x, z - 6) < 10) return 'PONTE LAGO KOI';
-      if (z > 38) return 'BASE TR';
-      if (z < -38) return 'BASE CT';
-      return 'JARDIM SAKURA';
-    };
-  } else {
-    // =========================================================================
-    // 7. TRAINING YARD — Killhouse CQB de Tijolos & Estande de Tiro AWM
-    // =========================================================================
-    atmosphere = {
-      sky: 0xa6c8eb, fog: 0xb8d4f0, fogDensity: 0.0040,
-      sunColor: 0xffffff, sunIntensity: 1.55, ambientColor: 0x6b7c8c, ambientIntensity: 0.86,
-    };
-    const asphalt = track(makeMapTexture('road_asphalt', '#3f4348', '#2b2e33'));
-    asphalt.repeat.set(32, 32);
-    const urbanBrick = track(makeMapTexture('bricks', '#9c5243', '#7a3c30', '#3d1c16'));
-    urbanBrick.repeat.set(4, 2);
-    const concreteWall = track(makeMapTexture('stone_wall', '#9fa5ab', '#7d838a', '#494d52'));
-    concreteWall.repeat.set(4, 2);
-
-    groundMat = track(new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.85 }));
-    wallMat = track(new THREE.MeshStandardMaterial({ map: urbanBrick, roughness: 0.8 }));
-    altWallMat = track(new THREE.MeshStandardMaterial({ map: concreteWall, roughness: 0.78 }));
-    roofMat = track(new THREE.MeshStandardMaterial({ color: 0x5c636a, roughness: 0.8 }));
-    trimMat = track(new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.5 }));
-    crateMat = track(new THREE.MeshStandardMaterial({ map: track(makeMapTexture('crate_wood', '#a37644', '#634422')), roughness: 0.75 }));
-    metalMat = track(new THREE.MeshStandardMaterial({ color: 0x37474f, metalness: 0.65, roughness: 0.4 }));
-    const parkGrassMat = getStdMat(0x4b773c, 0.90, 0.02);
-    const rockMat = getStdMat(0x64748b, 0.86, 0.06);
-
-    makeGround(groundMat);
-    addNaturalPerimeter(parkGrassMat, 'trees', 'oak', rockMat);
-
-    addSculptedHill({ x: -50, z: 22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
-    addSculptedHill({ x: 50, z: -22, rx: 8.5, rz: 10.5, height: 1.9, mat: parkGrassMat, addRocks: true, rockMat });
-
-    // Killhouse CQB Principal + Passarela contínua sem frestas + rampa alinhada
-    addComplexBuilding({ x: 0, z: -6, w: 15, d: 11, wallH: 3.9, wallMat, interiorMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'internal_side', catwalkSide: 'right' });
-    addBox({ x: 15.6, y: 3.9, z: -6, w: 16.0, h: 0.35, d: 3.2, mat: roofMat, tag: 'range_catwalk' });
-    addRamp({ x: 22.3, z: -0.7, width: 2.6, length: 7.4, yStart: 0, yEnd: 4.25, direction: '-z', mat: trimMat, railMat: trimMat, stepCount: 16 });
-
-    // Garagem Tática A, Shoothouse B & Galpão Fechado de Treino CQB no Sul-Central
-    addComplexBuilding({ x: -36, z: -18, w: 14, d: 11, wallH: 3.8, wallMat: altWallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_left' });
-    addComplexBuilding({ x: 36, z: 16, w: 14, d: 11, wallH: 3.8, wallMat, roofMat, trimMat, crateMatRef: crateMat, stairMode: 'external_right' });
-    addEnclosedWarehouse({ x: 0, z: 25, w: 13.5, d: 9.5, wallH: 4.5, wallMat, roofMat, trimMat, crateMatRef: crateMat, metalMatRef: metalMat, accentColor: 0xeab308, barrelColor: 0x37474f });
-
-    addBrickMasonryWall({ x: -18, z: 18, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat, broken: true });
-    addBrickMasonryWall({ x: 18, z: -24, length: 9.0, height: 2.6, alongX: true, wallMat, capMat: altWallMat });
-    addLooseBricksCluster({ centers: [[-18, 18], [18, -24], [0, 14]], countPerCenter: 20, color: 0x9c5243, radius: 5.0, seed: 707 });
-
-    addRoundedCar({ x: -16, z: -4, bodyColor: 0x2563eb, variant: 'suv', rotateY: 0.25 });
-    addRoundedCar({ x: 16, z: 26, bodyColor: 0xdc2626, variant: 'sedan', rotateY: -0.45 });
-    addRoundedCar({ x: -32, z: 30, bodyColor: 0xf59e0b, variant: 'pickup', rotateY: 1.3 });
-    addDumpster({ x: -10, z: 24, rotateY: 0.1, color: 0x166534 });
-    addDumpster({ x: 26, z: -26, rotateY: 1.5, color: 0x1e3a8a });
-
-    for (const [tx, tz] of [[-44, -36], [44, -36], [-44, 36], [44, 36]]) {
-      addDetailedTree({ x: tx, z: tz, style: 'oak', scale: 1.05 });
-    }
-    addBox({ x: -38, y: 0, z: 4, w: 2.1, h: 1.5, d: 2.1, mat: crateMat, addCover: true });
-    addBox({ x: 38, y: 0, z: -8, w: 2.1, h: 1.5, d: 2.1, mat: crateMat, addCover: true });
-
-    // Estande de alvos de precisão (curto, médio e longo alcance!)
-    addShootingTarget(-10, -30, 0);
-    addShootingTarget(0, -34, 0);
-    addShootingTarget(10, -30, 0);
-    addShootingTarget(-36, -34, 0.25);
-    addShootingTarget(36, -34, -0.25);
-    addShootingTarget(-46, 14, 0);
-
-    addMapDog({ x: 8.5, z: 16.0, rotateY: -0.6, coatColor: 0x78350f, collarColor: 0xeab308 });
-    addAmbientParticles({ color: 0x86efac, size: 0.20, count: 80, fallSpeed: 1.3, windX: 0.85, windZ: 0.45 });
-
-    bombSites.A.set(-36, 0, -4);
-    bombSites.B.set(36, 0, -4);
-    waypoints = {
-      t_mid: { x: 0, z: 36 }, mid_center: { x: 0, z: 8 }, ct_mid: { x: 0, z: -38 },
-      a_entry: { x: -36, z: 36 }, a_lane: { x: -36, z: 14 }, site_a: { x: -36, z: -4 }, site_a_ct: { x: -36, z: -38 },
-      b_entry: { x: 36, z: 36 }, b_lane: { x: 36, z: 10 }, site_b: { x: 36, z: -4 }, site_b_ct: { x: 36, z: -38 },
-    };
-    customZoneName = (x, z) => {
-      if (Math.hypot(x + 36, z + 4) < 11) return 'GARAGEM A';
-      if (Math.hypot(x - 36, z + 4) < 11) return 'SHOOTHOUSE B';
-      if (Math.abs(x) < 10 && Math.abs(z + 6) < 8) return 'KILLHOUSE';
-      if (z < -26) return 'ESTANDE AWM';
-      if (z > 38) return 'BASE TR';
-      return 'PARQUE TÁTICO';
-    };
   }
 
-  if (gameMode === 'training' && mapId !== 'training_yard' && !isFirstMap && !isProvinceGlbMap) {
+  if (gameMode === 'training' && !isFirstMap && !isProvinceGlbMap && !isRustGlbMap && !isZone9GlbMap) {
     addShootingTarget(-10, -30, 0);
     addShootingTarget(0, -34, 0);
     addShootingTarget(10, -30, 0);
@@ -4629,7 +4835,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   const addSiteMarker = (id, x, z, radius, colorHex) => {
     const badgeTex = track(makeSiteBadgeTex(id, id === 'A' ? '#f59e0b' : '#38bdf8'));
-    const y = (isProvinceGlbMap && group.userData?.glbMapLoaded && bombSites[id]
+    const y = ((isProvinceGlbMap || isRustGlbMap || isZone9GlbMap) && group.userData?.glbMapLoaded && bombSites[id]
       ? bombSites[id].y
       : getGroundHeightAt(x, z, 2)) + 0.04;
     const decal = new THREE.Mesh(
@@ -4812,11 +5018,13 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
             maxWallWorldY: 20.0,
             layerMinY: -14.0,
             layerMaxY: 20.0,
+            floorNyThreshold: 0.62,
           },
           minSampleY: -14.0,
-          maxSampleY: 9.0,
-          maxSpawnY: 4.5,
-          maxSiteY: 8.5,
+          maxSampleY: 11.0,
+          maxSpawnY: 7.5,
+          maxSiteY: 9.5,
+          maxAnchorY: 6.5,
           logPrefix: 'Province GLB',
         });
       }
@@ -4843,11 +5051,195 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
     if (hasCachedGlbProvinceMap) {
       attachProvinceMapGlb(_provinceGlbTemplateCache);
-    } else if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url) {
-      buildProceduralProvinceFallback?.();
+    } else if (!PROVINCE_GLB_CONFIG.enabled || !PROVINCE_GLB_CONFIG.url || _provinceGlbAttemptedFailed) {
+      attachProvinceMapGlb(null);
     } else {
       loadProvinceMapGlbTemplate().then((template) => {
         attachProvinceMapGlb(template);
+      });
+    }
+  }
+
+  // Carrega o modelo .glb exclusivo do mapa Rust mantendo fallback procedural
+  if (isRustGlbMap) {
+    const attachRustMapGlb = (template) => {
+      if (isMapDisposed) return false;
+      if (!template) {
+        const reason = _rustGlbLastError || 'Falha ao carregar .glb';
+        buildProceduralRustFallback?.();
+        attachColliderSpatialGrid(colliders, halfExtent);
+        postBuildBindings?.syncRuntimeMap?.();
+        console.warn(`[Rust GLB] Mapa ativo="${rawMapId}" (${mapId}) | Fallback ativo: ${reason}`);
+        return false;
+      }
+
+      const glbInstance = instantiateRustMapGlb(template);
+      if (RUST_GLB_CONFIG.replaceProceduralVisuals) {
+        proceduralWorldGroup.visible = false;
+        if (proceduralWorldGroup.parent === group) {
+          group.remove(proceduralWorldGroup);
+        }
+      }
+      group.add(glbInstance);
+      group.userData.glbMapLoaded = true;
+      group.userData.glbMapNode = glbInstance;
+
+      if (RUST_GLB_CONFIG.syncGlbCollisions) {
+        syncGlbMapCollisions({
+          glbInstance,
+          colliders,
+          meshObstacles,
+          walkableSurfaces,
+          ramps,
+          spawnPoints,
+          bombSites,
+          waypoints,
+          siteMarkers,
+          halfExtent,
+          setGlbTriGrid: (grid) => {
+            glbTriGrid = grid;
+          },
+          setMapBounds: (bounds) => {
+            mapBounds = bounds;
+          },
+          triGridOptions: {
+            minFloorY: -16.0,
+            minCeilMaxY: -12.0,
+            minWallMaxY: -16.0,
+            maxWorldY: 22.0,
+            maxWallWorldY: 20.0,
+            layerMinY: -14.0,
+            layerMaxY: 20.0,
+            floorNyThreshold: 0.62,
+          },
+          minSampleY: -14.0,
+          maxSampleY: 11.0,
+          maxSpawnY: 7.5,
+          maxSiteY: 9.5,
+          maxAnchorY: 6.5,
+          logPrefix: 'Rust GLB',
+        });
+      }
+
+      if (gameMode === 'training') {
+        const tMid = spawnPoints.tr[0] || waypoints?.t_mid;
+        const aSite = bombSites.A;
+        if (aSite) addShootingTarget(aSite.x, aSite.z, 0);
+        if (bombSites.B) addShootingTarget(bombSites.B.x, bombSites.B.z, 0.35);
+        if (tMid) addShootingTarget((tMid.x + (aSite?.x || 0)) * 0.5, (tMid.z + (aSite?.z || 0)) * 0.5, -0.25);
+      }
+
+      postBuildBindings?.syncRuntimeMap?.();
+      group.userData.glbReadyVersion = (group.userData.glbReadyVersion || 0) + 1;
+
+      glbInstance.updateMatrixWorld(true);
+      const glbBox = new THREE.Box3().setFromObject(glbInstance);
+      const glbSize = glbBox.getSize(new THREE.Vector3());
+      console.log(
+        `[Rust GLB] .glb carregado! Mapa ativo="${rawMapId}" (${mapId}) | Box3 size=(${glbSize.x.toFixed(2)}, ${glbSize.y.toFixed(2)}, ${glbSize.z.toFixed(2)})`
+      );
+      return true;
+    };
+
+    if (hasCachedGlbRustMap) {
+      attachRustMapGlb(_rustGlbTemplateCache);
+    } else if (!RUST_GLB_CONFIG.enabled || !RUST_GLB_CONFIG.url || _rustGlbAttemptedFailed) {
+      attachRustMapGlb(null);
+    } else {
+      loadRustMapGlbTemplate().then((template) => {
+        attachRustMapGlb(template);
+      });
+    }
+  }
+
+  // Carrega o modelo .glb exclusivo do mapa Zone 9 mantendo fallback procedural
+  if (isZone9GlbMap) {
+    const attachZone9MapGlb = (template) => {
+      if (isMapDisposed) return false;
+      if (!template) {
+        const reason = _zone9GlbLastError || 'Falha ao carregar .glb';
+        buildProceduralZone9Fallback?.();
+        attachColliderSpatialGrid(colliders, halfExtent);
+        postBuildBindings?.syncRuntimeMap?.();
+        console.warn(`[Zone9 GLB] Mapa ativo="${rawMapId}" (${mapId}) | Fallback ativo: ${reason}`);
+        return false;
+      }
+
+      const glbInstance = instantiateZone9MapGlb(template);
+      if (ZONE9_GLB_CONFIG.replaceProceduralVisuals) {
+        proceduralWorldGroup.visible = false;
+        if (proceduralWorldGroup.parent === group) {
+          group.remove(proceduralWorldGroup);
+        }
+      }
+      group.add(glbInstance);
+      group.userData.glbMapLoaded = true;
+      group.userData.glbMapNode = glbInstance;
+
+      if (ZONE9_GLB_CONFIG.syncGlbCollisions) {
+        syncGlbMapCollisions({
+          glbInstance,
+          colliders,
+          meshObstacles,
+          walkableSurfaces,
+          ramps,
+          spawnPoints,
+          bombSites,
+          waypoints,
+          siteMarkers,
+          halfExtent,
+          setGlbTriGrid: (grid) => {
+            glbTriGrid = grid;
+          },
+          setMapBounds: (bounds) => {
+            mapBounds = bounds;
+          },
+          triGridOptions: {
+            minFloorY: -16.0,
+            minCeilMaxY: -12.0,
+            minWallMaxY: -16.0,
+            maxWorldY: 22.0,
+            maxWallWorldY: 20.0,
+            layerMinY: -14.0,
+            layerMaxY: 20.0,
+            floorNyThreshold: 0.62,
+          },
+          minSampleY: -14.0,
+          maxSampleY: 11.0,
+          maxSpawnY: 7.5,
+          maxSiteY: 9.5,
+          maxAnchorY: 6.5,
+          logPrefix: 'Zone9 GLB',
+        });
+      }
+
+      if (gameMode === 'training') {
+        const tMid = spawnPoints.tr[0] || waypoints?.t_mid;
+        const aSite = bombSites.A;
+        if (aSite) addShootingTarget(aSite.x, aSite.z, 0);
+        if (bombSites.B) addShootingTarget(bombSites.B.x, bombSites.B.z, 0.35);
+        if (tMid) addShootingTarget((tMid.x + (aSite?.x || 0)) * 0.5, (tMid.z + (aSite?.z || 0)) * 0.5, -0.25);
+      }
+
+      postBuildBindings?.syncRuntimeMap?.();
+      group.userData.glbReadyVersion = (group.userData.glbReadyVersion || 0) + 1;
+
+      glbInstance.updateMatrixWorld(true);
+      const glbBox = new THREE.Box3().setFromObject(glbInstance);
+      const glbSize = glbBox.getSize(new THREE.Vector3());
+      console.log(
+        `[Zone9 GLB] .glb carregado! Mapa ativo="${rawMapId}" (${mapId}) | Box3 size=(${glbSize.x.toFixed(2)}, ${glbSize.y.toFixed(2)}, ${glbSize.z.toFixed(2)})`
+      );
+      return true;
+    };
+
+    if (hasCachedGlbZone9Map) {
+      attachZone9MapGlb(_zone9GlbTemplateCache);
+    } else if (!ZONE9_GLB_CONFIG.enabled || !ZONE9_GLB_CONFIG.url || _zone9GlbAttemptedFailed) {
+      attachZone9MapGlb(null);
+    } else {
+      loadZone9MapGlbTemplate().then((template) => {
+        attachZone9MapGlb(template);
       });
     }
   }
@@ -4861,7 +5253,7 @@ export function buildCSStyleMap(rawMapId = 'sandstone', gameMode = 'defuse') {
 
   function updateAmbient(dt) {
     if (!dt || dt <= 0) return;
-    if ((isFirstMap || isProvinceGlbMap) && !proceduralWorldGroup.visible) return;
+    if ((isFirstMap || isProvinceGlbMap || isRustGlbMap || isZone9GlbMap) && !proceduralWorldGroup.visible) return;
     const step = Math.min(dt, 0.05);
     for (let i = 0; i < animatedDogs.length; i++) {
       const d = animatedDogs[i];
@@ -5157,134 +5549,352 @@ export function renderMapPreviewCanvas(mapId, canvas) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
-
-  const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.68);
-  skyGrad.addColorStop(0, '#0f172a');
-  skyGrad.addColorStop(0.45, meta.sky);
-  skyGrad.addColorStop(1, meta.ground);
-  ctx.fillStyle = skyGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.beginPath();
-  ctx.moveTo(0, h * 0.66);
-  ctx.quadraticCurveTo(w * 0.28, h * 0.44, w * 0.56, h * 0.64);
-  ctx.quadraticCurveTo(w * 0.82, h * 0.48, w, h * 0.66);
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.closePath();
-  ctx.fill();
-
-  const gGrad = ctx.createLinearGradient(0, h * 0.62, 0, h);
-  gGrad.addColorStop(0, meta.ground);
-  gGrad.addColorStop(1, '#11161f');
-  ctx.fillStyle = gGrad;
-  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+  ctx.clearRect(0, 0, w, h);
 
   if (mapKey === 'nuke_yard') {
-    // Silos gêmeos + vagão de trem
-    ctx.fillStyle = '#cfd6de';
-    ctx.fillRect(w * 0.14, h * 0.22, w * 0.14, h * 0.48);
-    ctx.fillRect(w * 0.34, h * 0.22, w * 0.14, h * 0.48);
-    ctx.fillStyle = '#455a64';
-    ctx.fillRect(w * 0.12, h * 0.36, w * 0.42, 6);
-    ctx.fillStyle = '#a32626';
+    // RUST: Moody industrial refinery, twin silos, catwalk & freight train car
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    sky.addColorStop(0, '#0c131d');
+    sky.addColorStop(0.5, '#3b4e63');
+    sky.addColorStop(0.84, '#7d8a96');
+    sky.addColorStop(1, '#c47b50');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Warm industrial horizon glow
+    const glow = ctx.createRadialGradient(w * 0.72, h * 0.62, 6, w * 0.72, h * 0.62, w * 0.55);
+    glow.addColorStop(0, 'rgba(239, 108, 47, 0.35)');
+    glow.addColorStop(1, 'rgba(239, 108, 47, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant crane & smokestacks silhouette
+    ctx.fillStyle = 'rgba(18, 25, 36, 0.65)';
+    ctx.fillRect(w * 0.74, h * 0.14, w * 0.022, h * 0.48);
+    ctx.fillRect(w * 0.52, h * 0.17, w * 0.34, h * 0.025);
+    ctx.fillRect(w * 0.86, h * 0.22, w * 0.032, h * 0.40);
+    ctx.fillRect(w * 0.04, h * 0.34, w * 0.22, h * 0.30);
+
+    // Concrete yard ground with perspective horizon
+    const gnd = ctx.createLinearGradient(0, h * 0.60, 0, h);
+    gnd.addColorStop(0, '#4f5864');
+    gnd.addColorStop(0.45, '#2b323b');
+    gnd.addColorStop(1, '#10141b');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(0, h * 0.60, w, h * 0.40);
+
+    // Twin cylindrical silos (3D gradient shading)
+    [w * 0.14, w * 0.35].forEach((sx) => {
+      const sw = w * 0.145;
+      const sy = h * 0.18;
+      const sh = h * 0.46;
+      const cyl = ctx.createLinearGradient(sx, 0, sx + sw, 0);
+      cyl.addColorStop(0, '#5a6674');
+      cyl.addColorStop(0.32, '#d5dde6');
+      cyl.addColorStop(0.7, '#8995a3');
+      cyl.addColorStop(1, '#333d48');
+      ctx.fillStyle = cyl;
+      ctx.fillRect(sx, sy, sw, sh);
+
+      // Silo dome cap
+      ctx.fillStyle = '#9aa6b4';
+      ctx.beginPath();
+      ctx.ellipse(sx + sw / 2, sy, sw / 2, h * 0.032, 0, Math.PI, 0);
+      ctx.fill();
+
+      // Metal ring seams
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.38)';
+      ctx.fillRect(sx, sy + sh * 0.32, sw, 2);
+      ctx.fillRect(sx, sy + sh * 0.68, sw, 2);
+    });
+
+    // Steel catwalk connecting silos
+    ctx.fillStyle = '#26313d';
+    ctx.fillRect(w * 0.11, h * 0.33, w * 0.44, h * 0.045);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.38)';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(w * 0.62, h * 0.46, w * 0.30, h * 0.24, 4);
-    ctx.fill();
-  } else if (mapKey === 'inferno_town') {
-    // Vila terracota + fonte toscana + ciprestes
-    ctx.fillStyle = '#c96f49';
-    ctx.fillRect(w * 0.10, h * 0.26, w * 0.30, h * 0.46);
-    ctx.fillStyle = '#9e3626';
-    ctx.fillRect(w * 0.08, h * 0.23, w * 0.34, 7);
-    ctx.fillStyle = '#e3cfa8';
+    ctx.moveTo(w * 0.11, h * 0.305);
+    ctx.lineTo(w * 0.55, h * 0.305);
+    ctx.stroke();
+
+    // Red freight train wagon on right
+    const tx = w * 0.57;
+    const ty = h * 0.42;
+    const tw = w * 0.37;
+    const th = h * 0.24;
+    const trainGrad = ctx.createLinearGradient(tx, ty, tx, ty + th);
+    trainGrad.addColorStop(0, '#b91c1c');
+    trainGrad.addColorStop(0.55, '#8c1616');
+    trainGrad.addColorStop(1, '#450a0a');
+    ctx.fillStyle = trainGrad;
     ctx.beginPath();
-    ctx.ellipse(w * 0.66, h * 0.68, 28, 10, 0, 0, Math.PI * 2);
+    ctx.roundRect(tx, ty, tw, th, 4);
     ctx.fill();
-    ctx.fillStyle = '#2980b9';
-    ctx.beginPath();
-    ctx.ellipse(w * 0.66, h * 0.65, 22, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#285430';
-    ctx.beginPath();
-    ctx.ellipse(w * 0.88, h * 0.46, 10, 26, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (mapKey === 'zone9_lab') {
-    // Viaduto elevado + núcleo verde + guindaste amarelo
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(w * 0.04, h * 0.42, w * 0.92, 10);
-    ctx.fillRect(w * 0.20, h * 0.48, 12, h * 0.24);
-    ctx.fillRect(w * 0.72, h * 0.48, 12, h * 0.24);
-    ctx.fillStyle = '#0284c7';
-    ctx.fillRect(w * 0.42, h * 0.24, 24, h * 0.42);
-    ctx.fillStyle = '#aeea00';
-    ctx.fillRect(w * 0.40, h * 0.36, 28, 4);
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(w * 0.84, h * 0.14, 6, h * 0.54);
-    ctx.fillRect(w * 0.56, h * 0.14, w * 0.34, 5);
-  } else if (mapKey === 'breeze_coastal') {
-    // Fortaleza costeira + canhão + mar azul & barco
-    ctx.fillStyle = '#c7bca3';
-    ctx.fillRect(w * 0.10, h * 0.26, w * 0.30, h * 0.46);
-    for (let cx = 0; cx < 4; cx++) {
-      ctx.fillRect(w * (0.10 + cx * 0.08), h * 0.21, 10, 9);
+    // Corrugated ribs + white stripe
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.fillRect(tx + 4, ty + th * 0.52, tw - 8, 2.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let i = 1; i <= 5; i++) {
+      ctx.fillRect(tx + (tw / 6) * i, ty + 4, 2, th - 10);
     }
-    ctx.fillStyle = '#0ea5e9';
-    ctx.fillRect(w * 0.58, h * 0.64, w * 0.42, h * 0.14);
-    ctx.fillStyle = '#f8fafc';
+    // Cast shadows on concrete
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(tx - 4, ty + th - 2, tw + 10, 8);
+  } else if (mapKey === 'inferno_town') {
+    // PROVINCE: Golden-hour Tuscan village, terracotta eaves, stone fountain & cypresses
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    sky.addColorStop(0, '#182438');
+    sky.addColorStop(0.45, '#8c6966');
+    sky.addColorStop(0.82, '#e3a579');
+    sky.addColorStop(1, '#f4cf9d');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant rolling hills + cypress silhouettes
+    ctx.fillStyle = 'rgba(58, 49, 44, 0.55)';
     ctx.beginPath();
-    ctx.roundRect(w * 0.66, h * 0.58, 42, 12, 6);
-    ctx.fill();
-  } else if (mapKey === 'sakura_village') {
-    // Pagode + Torii vermelho + cerejeira rosa
-    ctx.fillStyle = '#991b1b';
-    ctx.fillRect(w * 0.12, h * 0.34, w * 0.26, h * 0.36);
-    ctx.beginPath();
-    ctx.moveTo(w * 0.06, h * 0.34);
-    ctx.lineTo(w * 0.25, h * 0.16);
-    ctx.lineTo(w * 0.44, h * 0.34);
+    ctx.moveTo(0, h * 0.62);
+    ctx.quadraticCurveTo(w * 0.35, h * 0.44, w * 0.7, h * 0.58);
+    ctx.quadraticCurveTo(w * 0.88, h * 0.49, w, h * 0.56);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#b91c1c';
-    ctx.fillRect(w * 0.64, h * 0.28, 8, h * 0.42);
-    ctx.fillRect(w * 0.82, h * 0.28, 8, h * 0.42);
-    ctx.fillRect(w * 0.60, h * 0.26, w * 0.28, 7);
-    ctx.fillStyle = '#f9a8d4';
+
+    // Cobblestone plaza ground
+    const gnd = ctx.createLinearGradient(0, h * 0.59, 0, h);
+    gnd.addColorStop(0, '#85776b');
+    gnd.addColorStop(0.55, '#4b433d');
+    gnd.addColorStop(1, '#191615');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(0, h * 0.59, w, h * 0.41);
+
+    // Left Tuscan villa facade
+    const vGrad = ctx.createLinearGradient(w * 0.05, 0, w * 0.38, 0);
+    vGrad.addColorStop(0, '#96472c');
+    vGrad.addColorStop(0.75, '#c9714b');
+    vGrad.addColorStop(1, '#7a341e');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(w * 0.05, h * 0.21, w * 0.31, h * 0.45);
+    // Clay tile roof overhang
+    ctx.fillStyle = '#6f2218';
     ctx.beginPath();
-    ctx.arc(w * 0.52, h * 0.34, 18, 0, Math.PI * 2);
+    ctx.moveTo(w * 0.02, h * 0.22);
+    ctx.lineTo(w * 0.39, h * 0.22);
+    ctx.lineTo(w * 0.36, h * 0.14);
+    ctx.lineTo(w * 0.05, h * 0.14);
+    ctx.closePath();
     ctx.fill();
-  } else if (mapKey === 'training_yard') {
-    // Killhouse de tijolos + alvos de precisão
-    ctx.fillStyle = '#9c5243';
-    ctx.fillRect(w * 0.10, h * 0.28, w * 0.34, h * 0.44);
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(w * 0.08, h * 0.26, w * 0.38, 6);
-    for (const tx of [0.64, 0.78, 0.90]) {
-      ctx.fillStyle = '#f8fafc';
+    // Villa shuttered windows & arch doorway
+    ctx.fillStyle = '#241a15';
+    ctx.fillRect(w * 0.11, h * 0.29, w * 0.06, h * 0.11);
+    ctx.fillRect(w * 0.23, h * 0.29, w * 0.06, h * 0.11);
+    ctx.fillStyle = '#1f2920';
+    ctx.fillRect(w * 0.09, h * 0.29, w * 0.015, h * 0.11);
+    ctx.fillRect(w * 0.295, h * 0.29, w * 0.015, h * 0.11);
+    ctx.fillStyle = '#1c1411';
+    ctx.beginPath();
+    ctx.arc(w * 0.20, h * 0.55, w * 0.05, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(w * 0.15, h * 0.55, w * 0.10, h * 0.11);
+
+    // Right warm stucco building
+    ctx.fillStyle = '#bfa686';
+    ctx.fillRect(w * 0.72, h * 0.26, w * 0.25, h * 0.38);
+    ctx.fillStyle = '#7a2c1e';
+    ctx.fillRect(w * 0.70, h * 0.23, w * 0.28, h * 0.045);
+
+    // Tuscan Cypress trees
+    [
+      { x: w * 0.46, y: h * 0.44, rx: 10, ry: 34 },
+      { x: w * 0.89, y: h * 0.43, rx: 13, ry: 42 },
+    ].forEach((t) => {
+      const tg = ctx.createLinearGradient(t.x - t.rx, 0, t.x + t.rx, 0);
+      tg.addColorStop(0, '#16301b');
+      tg.addColorStop(0.5, '#2b5933');
+      tg.addColorStop(1, '#0f2213');
+      ctx.fillStyle = tg;
       ctx.beginPath();
-      ctx.arc(w * tx, h * 0.50, 11, 0, Math.PI * 2);
+      ctx.ellipse(t.x, t.y, t.rx, t.ry, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.arc(w * tx, h * 0.50, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    });
+
+    // Limestone fountain in plaza
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.62, h * 0.71, w * 0.145, h * 0.052, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#cdbca0';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.62, h * 0.67, w * 0.135, h * 0.052, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0ea5e9';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.62, h * 0.655, w * 0.108, h * 0.036, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ded0b6';
+    ctx.fillRect(w * 0.608, h * 0.55, w * 0.024, h * 0.11);
+    ctx.beginPath();
+    ctx.ellipse(w * 0.62, h * 0.55, w * 0.045, h * 0.015, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (mapKey === 'zone9_lab') {
+    // ZONE 9: Tactical cliffside bunker, elevated overpass, gantry crane & bio-reactor
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    sky.addColorStop(0, '#070b12');
+    sky.addColorStop(0.55, '#1e2c3d');
+    sky.addColorStop(1, '#3f5469');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle atmospheric cyan/lime reactor glow
+    const glow = ctx.createRadialGradient(w * 0.56, h * 0.45, 4, w * 0.56, h * 0.45, w * 0.42);
+    glow.addColorStop(0, 'rgba(34, 211, 238, 0.28)');
+    glow.addColorStop(0.45, 'rgba(174, 234, 0, 0.12)');
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant cliff & pine ridge
+    ctx.fillStyle = '#111a26';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.62);
+    ctx.lineTo(w * 0.18, h * 0.38);
+    ctx.lineTo(w * 0.42, h * 0.54);
+    ctx.lineTo(w * 0.78, h * 0.44);
+    ctx.lineTo(w, h * 0.55);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Wet asphalt tarmac foreground
+    const gnd = ctx.createLinearGradient(0, h * 0.61, 0, h);
+    gnd.addColorStop(0, '#2a3442');
+    gnd.addColorStop(0.55, '#171d26');
+    gnd.addColorStop(1, '#090d12');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(0, h * 0.61, w, h * 0.39);
+
+    // Yellow gantry crane on upper right
+    ctx.fillStyle = '#ca8a04';
+    ctx.fillRect(w * 0.80, h * 0.12, w * 0.025, h * 0.52);
+    ctx.fillRect(w * 0.48, h * 0.12, w * 0.42, h * 0.032);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.45)';
+    ctx.fillRect(w * 0.56, h * 0.15, 2, h * 0.14);
+
+    // Reinforced concrete overpass bridge + piers
+    ctx.fillStyle = '#384657';
+    ctx.fillRect(w * 0.02, h * 0.42, w * 0.96, h * 0.08);
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(w * 0.02, h * 0.48, w * 0.96, h * 0.025);
+    ctx.fillStyle = '#2d3947';
+    ctx.fillRect(w * 0.15, h * 0.50, w * 0.07, h * 0.18);
+    ctx.fillRect(w * 0.72, h * 0.50, w * 0.07, h * 0.18);
+
+    // Bio-Reactor Containment Tower
+    const rx = w * 0.44;
+    const rw = w * 0.15;
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(rx, h * 0.22, rw, h * 0.44);
+    const tubeGrad = ctx.createLinearGradient(rx, 0, rx + rw, 0);
+    tubeGrad.addColorStop(0, '#0369a1');
+    tubeGrad.addColorStop(0.5, '#38bdf8');
+    tubeGrad.addColorStop(1, '#0284c7');
+    ctx.fillStyle = tubeGrad;
+    ctx.fillRect(rx + rw * 0.24, h * 0.25, rw * 0.52, h * 0.38);
+
+    // Bio-lime hazard rings & wet tarmac reflection
+    ctx.fillStyle = '#aeea00';
+    ctx.fillRect(rx - 3, h * 0.33, rw + 6, 4);
+    ctx.fillRect(rx - 3, h * 0.52, rw + 6, 4);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
+    ctx.fillRect(rx + rw * 0.18, h * 0.66, rw * 0.64, h * 0.22);
   } else {
-    // Sandstone: Palácio A + Arco do deserto + Palmeira
-    ctx.fillStyle = '#cfa870';
-    ctx.fillRect(w * 0.10, h * 0.28, w * 0.34, h * 0.44);
-    ctx.fillStyle = '#7a5630';
-    ctx.fillRect(w * 0.08, h * 0.25, w * 0.38, 6);
-    ctx.fillStyle = '#b8764b';
-    ctx.fillRect(w * 0.52, h * 0.32, w * 0.24, h * 0.40);
-    ctx.fillStyle = meta.sky;
+    // SANDSTONE: Sunlit Arab Kasbah, Palace A, Moorish arch & desert sunlight
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+    sky.addColorStop(0, '#131d2d');
+    sky.addColorStop(0.45, '#7c7675');
+    sky.addColorStop(0.84, '#d9b584');
+    sky.addColorStop(1, '#f3d8a8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // Desert sun bloom
+    const sunGlow = ctx.createRadialGradient(w * 0.78, h * 0.24, 4, w * 0.78, h * 0.24, w * 0.48);
+    sunGlow.addColorStop(0, 'rgba(255, 244, 214, 0.55)');
+    sunGlow.addColorStop(0.4, 'rgba(245, 158, 11, 0.18)');
+    sunGlow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, w, h);
+
+    // Distant Arab domes & minarets
+    ctx.fillStyle = 'rgba(92, 69, 46, 0.45)';
     ctx.beginPath();
-    ctx.arc(w * 0.64, h * 0.54, 14, Math.PI, 0);
+    ctx.arc(w * 0.48, h * 0.46, w * 0.06, Math.PI, 0);
     ctx.fill();
-    ctx.fillRect(w * 0.64 - 14, h * 0.54, 28, h * 0.18);
+    ctx.fillRect(w * 0.42, h * 0.46, w * 0.12, h * 0.18);
+    ctx.fillRect(w * 0.84, h * 0.26, w * 0.032, h * 0.38);
+
+    // Sandy stone courtyard foreground
+    const gnd = ctx.createLinearGradient(0, h * 0.59, 0, h);
+    gnd.addColorStop(0, '#cfa974');
+    gnd.addColorStop(0.55, '#8c6943');
+    gnd.addColorStop(1, '#221912');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(0, h * 0.59, w, h * 0.41);
+
+    // Left Palace A wall + battlements + wooden balcony beam
+    const pGrad = ctx.createLinearGradient(w * 0.05, 0, w * 0.40, 0);
+    pGrad.addColorStop(0, '#9c7143');
+    pGrad.addColorStop(0.7, '#d9b179');
+    pGrad.addColorStop(1, '#855c34');
+    ctx.fillStyle = pGrad;
+    ctx.fillRect(w * 0.05, h * 0.22, w * 0.34, h * 0.44);
+    ctx.fillStyle = '#5c3c20';
+    ctx.fillRect(w * 0.03, h * 0.20, w * 0.38, h * 0.04);
+    ctx.fillRect(w * 0.12, h * 0.33, w * 0.10, h * 0.12);
+    // Market awning
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.05, h * 0.49);
+    ctx.lineTo(w * 0.36, h * 0.49);
+    ctx.lineTo(w * 0.39, h * 0.55);
+    ctx.lineTo(w * 0.05, h * 0.55);
+    ctx.closePath();
+    ctx.fill();
+
+    // Right Moorish Archway Gate
+    const aGrad = ctx.createLinearGradient(w * 0.54, 0, w * 0.84, 0);
+    aGrad.addColorStop(0, '#c88d59');
+    aGrad.addColorStop(0.65, '#a66d41');
+    aGrad.addColorStop(1, '#6f4425');
+    ctx.fillStyle = aGrad;
+    ctx.fillRect(w * 0.54, h * 0.26, w * 0.30, h * 0.40);
+    // Cool deep arch shadow
+    ctx.fillStyle = '#251a14';
+    ctx.beginPath();
+    ctx.arc(w * 0.69, h * 0.49, w * 0.075, Math.PI, 0);
+    ctx.fill();
+    ctx.fillRect(w * 0.615, h * 0.49, w * 0.15, h * 0.17);
+
+    // Volumetric warm light shaft + crate silhouette
+    ctx.fillStyle = '#8b5e34';
+    ctx.fillRect(w * 0.44, h * 0.56, w * 0.07, h * 0.10);
+    ctx.fillStyle = 'rgba(255, 224, 160, 0.14)';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.52, 0);
+    ctx.lineTo(w * 0.78, 0);
+    ctx.lineTo(w * 0.50, h * 0.72);
+    ctx.lineTo(w * 0.28, h * 0.72);
+    ctx.closePath();
+    ctx.fill();
   }
 
-  ctx.fillStyle = meta.accent;
-  ctx.fillRect(0, h - 4, w, 4);
+  // Cinematic edge vignette so centered emblem & bottom typography pop cleanly
+  const vig = ctx.createRadialGradient(w * 0.5, h * 0.44, w * 0.16, w * 0.5, h * 0.5, w * 0.75);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(4,7,12,0.58)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, w, h);
 }

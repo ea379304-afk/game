@@ -17,37 +17,47 @@
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- ==================== 3D LOBBY SHELL (STANDOFF 2 STYLE) ==================== -->
+  <!-- ==================== 3D LOBBY SHELL (CS:GO / CS2 PANORAMA STYLE) ==================== -->
   <div id="lobby-root" class="lobby-root">
-    <!-- Top Header -->
+    <!-- Top Panorama Bar -->
     <header class="lobby-topbar">
       <div class="lt-left-group">
         <div class="lt-brand-pill" title="Raven">
           <img class="lt-brand-logo" src="./logo_raven.png" alt="Raven" />
           <span class="lt-brand-title">RAVEN</span>
         </div>
-        <div class="lt-profile">
-          <div id="lobby-avatar" class="lt-avatar">⚡</div>
-          <button id="lobby-rank-badge" type="button" class="lt-rank-badge" title="Patentes e Recompensas" aria-label="Ver Patentes e Recompensas"></button>
-          <div class="lt-identity">
-            <div id="lobby-player-name" class="lt-name">Operador</div>
-            <div id="lobby-level" class="lt-level">Nv.1 • Bronze 1</div>
-            <div class="lt-xp-track"><div id="lobby-xp-fill" class="lt-xp-fill"></div></div>
-          </div>
-        </div>
+        <button id="btn-lobby-mute" class="lt-icon-btn" title="Áudio">♪</button>
+        <button id="btn-lobby-settings" class="lt-icon-btn" title="Ajustes">⚙</button>
       </div>
+
+      <!-- Center CS:GO / CS2 Navigation Tabs -->
+      <nav class="lobby-panorama-nav" aria-label="Menu principal">
+        <button class="sb-nav-btn" data-tab="inventory">
+          <span class="sbn-txt">INVENTÁRIO</span>
+        </button>
+        <button class="sb-nav-btn active" data-tab="home">
+          <span class="sbn-txt">JOGAR</span>
+        </button>
+        <button class="sb-nav-btn" data-tab="shop">
+          <span class="sbn-txt">LOJA</span>
+        </button>
+        <button id="btn-open-elite-pass" class="sb-nav-btn sb-pass-btn" type="button">
+          <span class="sbn-txt">PASSE</span>
+          <span id="sb-pass-dot" class="pass-notify-dot hidden"></span>
+        </button>
+      </nav>
 
       <div class="lt-currencies">
         <div class="currency-pill silver" title="Coins">
-          <svg class="cur-svg-coin" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          <svg class="cur-svg-coin" viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
             <defs>
               <linearGradient id="coinGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#f8fafc"/>
-                <stop offset="55%" stop-color="#cbd5e1"/>
-                <stop offset="100%" stop-color="#64748b"/>
+                <stop offset="0%" stop-color="#e2e8f0"/>
+                <stop offset="55%" stop-color="#94a3b8"/>
+                <stop offset="100%" stop-color="#475569"/>
               </linearGradient>
             </defs>
-            <circle cx="10" cy="10" r="8.5" fill="url(#coinGrad)" stroke="#94a3b8" stroke-width="1.2"/>
+            <circle cx="10" cy="10" r="8.5" fill="url(#coinGrad)" stroke="#64748b" stroke-width="1.2"/>
             <circle cx="10" cy="10" r="5.5" fill="none" stroke="rgba(15,23,42,0.45)" stroke-width="1"/>
           </svg>
           <span id="lobby-silver-val">3.000</span>
@@ -55,51 +65,40 @@
         </div>
         <div class="gold-currency-group">
           <div class="currency-pill gold" title="Golds">
-            <svg class="cur-svg-ingot" viewBox="0 0 26 16" width="21" height="13" aria-hidden="true">
+            <svg class="cur-svg-ingot" viewBox="0 0 26 16" width="19" height="12" aria-hidden="true">
               <defs>
                 <linearGradient id="ingotTop" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#fef08a"/>
-                  <stop offset="45%" stop-color="#facc15"/>
-                  <stop offset="100%" stop-color="#d97706"/>
+                  <stop offset="0%" stop-color="#e5d39b"/>
+                  <stop offset="55%" stop-color="#c2a35b"/>
+                  <stop offset="100%" stop-color="#8c6d32"/>
                 </linearGradient>
                 <linearGradient id="ingotSide" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stop-color="#b45309"/>
-                  <stop offset="100%" stop-color="#78350f"/>
+                  <stop offset="0%" stop-color="#6b5222"/>
+                  <stop offset="100%" stop-color="#4a3714"/>
                 </linearGradient>
               </defs>
-              <polygon points="5,2 21,2 24,8 2,8" fill="url(#ingotTop)" stroke="#fef9c3" stroke-width="0.8"/>
-              <polygon points="2,8 24,8 22.5,13.5 3.5,13.5" fill="url(#ingotSide)" stroke="#f59e0b" stroke-width="0.7"/>
-              <line x1="7" y1="4.5" x2="19" y2="4.5" stroke="rgba(255,255,255,0.6)" stroke-width="1" stroke-linecap="round"/>
+              <polygon points="5,2 21,2 24,8 2,8" fill="url(#ingotTop)" stroke="#d6c082" stroke-width="0.7"/>
+              <polygon points="2,8 24,8 22.5,13.5 3.5,13.5" fill="url(#ingotSide)" stroke="#a38443" stroke-width="0.6"/>
             </svg>
             <span id="lobby-gold-val">250</span>
             <span class="cur-tag gold">GOLDS</span>
           </div>
           <button id="btn-gold-plus" type="button" class="gold-plus-btn" title="Obter Golds" aria-label="Obter Golds">+</button>
         </div>
-        <button id="btn-lobby-mute" class="lt-icon-btn" title="Áudio">♪</button>
-        <button id="btn-lobby-settings" class="lt-icon-btn" title="Ajustes">⚙</button>
       </div>
     </header>
 
-    <!-- Left Translucent Sidebar -->
-    <aside class="lobby-sidebar">
-      <button class="sb-nav-btn active" data-tab="home">
-        <span class="sbn-ico">▶</span>
-        <span class="sbn-txt">JOGAR</span>
-      </button>
-      <button class="sb-nav-btn" data-tab="inventory">
-        <span class="sbn-ico">🎒</span>
-        <span class="sbn-txt">INVENTÁRIO</span>
-      </button>
-      <button class="sb-nav-btn" data-tab="shop">
-        <span class="sbn-ico">🛒</span>
-        <span class="sbn-txt">LOJA</span>
-      </button>
-      <button id="btn-open-elite-pass" class="sb-nav-btn sb-pass-btn" type="button">
-        <span class="sbn-ico">★</span>
-        <span class="sbn-txt">PASSE DE ELITE</span>
-        <span id="sb-pass-dot" class="pass-notify-dot hidden"></span>
-      </button>
+    <!-- Left Compact CS2 Feature & Operator Rail -->
+    <aside id="lobby-left-rail" class="lobby-left-rail">
+      <div id="lobby-profile-card" class="lt-profile" title="Perfil e Estatísticas">
+        <div id="lobby-avatar" class="lt-avatar">⚡</div>
+        <div class="lt-identity">
+          <div id="lobby-player-name" class="lt-name">Operador</div>
+          <div id="lobby-level" class="lt-level">Nv.1 • Bronze 1</div>
+          <div class="lt-xp-track"><div id="lobby-xp-fill" class="lt-xp-fill"></div></div>
+        </div>
+        <button id="lobby-rank-badge" type="button" class="lt-rank-badge" title="Patentes e Recompensas" aria-label="Ver Patentes e Recompensas"></button>
+      </div>
     </aside>
 
     <!-- Home Footer (Left: Mode & Map, Right: Play Button) -->
@@ -110,7 +109,7 @@
         <div class="msp-change">ALTERAR ▾</div>
       </button>
 
-      <div class="lobby-drag-hint">Arraste para girar o operador</div>
+      <div class="lobby-drag-hint">ARRASTE PARA GIRAR O OPERADOR</div>
 
       <button id="btn-lobby-play" class="play-cta-btn">JOGAR</button>
     </div>
@@ -161,7 +160,7 @@
       <div class="buy-header">
         <div>
           <div class="buy-title">ESCOLHER MODO & MAPA</div>
-          <div class="buy-subtitle">7 modos táticos • 7 mapas 3D gigantes (5v5 até 15v15)</div>
+          <div id="mode-map-subtitle" class="buy-subtitle">7 modos táticos • Selecione 1 ou mais mapas (ordem aleatória)</div>
         </div>
         <button id="btn-close-mode-modal" class="close-btn">PRONTO</button>
       </div>

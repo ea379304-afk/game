@@ -3316,7 +3316,7 @@ function buildArticulatedArm(charPalette, isRight, gloveSkin = null, agentSkin =
     knuckle: palette.vest || '#0f172a',
   } : gloveSkin;
 
-  const isHulk = archetype === 'hulk';
+  const isHulk = false;
   const isDino = archetype === 'dinossauro';
   const isBareMonsterSkin = coversHands && (isHulk || isDino);
   const isIronman = archetype === 'ironman';

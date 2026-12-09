@@ -7,41 +7,56 @@ import * as THREE from 'three';
  */
 export const LOADING_PRESETS = [
   {
-    tag: 'OPERAÇÃO ARENA TÁTICA // SETOR A-01',
-    bgGradient: 'linear-gradient(135deg, #0d1117 0%, #1b2432 52%, #2c1d14 100%)',
-    sceneBgHex: 0x161d28,
-    accentColor: '#f0a500',
+    tag: 'RAVEN // PARANOIA HALLOWEEN 2026',
+    bgImage: './loading_paranoia_arsenal.jpg',
+    bgGradient: 'linear-gradient(135deg, #0b0c10 0%, #1d090b 52%, #0c1017 100%)',
+    sceneBgHex: 0x0b0c10,
+    accentColor: '#ef4444',
     stance: 'shoulder_guard',
     cameraPose: { x: 0.15, y: 1.48, z: 3.35 },
-    tip: 'Use varandas, telhados e carros para ângulos elevados; compre antes da barreira de 10s cair.',
+    tip: 'Use os 10s iniciais da barreira para equipar rifle, colete e granadas antes do confronto começar.',
   },
   {
-    tag: 'ASSALTO NOTURNO // ROTA PRINCIPAL',
-    bgGradient: 'linear-gradient(125deg, #090d16 0%, #132238 55%, #1d142b 100%)',
-    sceneBgHex: 0x0f1a2c,
-    accentColor: '#38bdf8',
+    tag: 'RAVEN // PARANOIA HALLOWEEN 2026',
+    bgImage: './loading_paranoia_operators.jpg',
+    bgGradient: 'linear-gradient(125deg, #070b12 0%, #1c0b10 55%, #091826 100%)',
+    sceneBgHex: 0x080c14,
+    accentColor: '#ef4444',
     stance: 'shoulder_ready',
     cameraPose: { x: 0.55, y: 1.50, z: 3.25 },
-    tip: 'Troque para a faca ao flanquear para ganhar mobilidade e use o giro da Butterfly com ritmo.',
+    tip: 'Troque para a faca ao rotacionar entre bombsites para correr mais rápido e flanquear o time inimigo.',
   },
   {
-    tag: 'CONFRONTO URBANO // BOMBSITES A & B',
-    bgGradient: 'linear-gradient(140deg, #14110f 0%, #2b1e16 50%, #18222c 100%)',
-    sceneBgHex: 0x201816,
-    accentColor: '#fb7185',
+    tag: 'RAVEN // PARANOIA HALLOWEEN 2026',
+    bgImage: './loading_paranoia_arsenal.jpg',
+    bgGradient: 'linear-gradient(140deg, #100809 0%, #240c0f 50%, #0d131a 100%)',
+    sceneBgHex: 0x10090b,
+    accentColor: '#dc2626',
     stance: 'shoulder_canted',
     cameraPose: { x: -0.52, y: 1.44, z: 3.30 },
-    tip: 'Controle o Meio e as portas duplas; proteja os ângulos durante os 10s iniciais de compra.',
+    tip: 'Controle o Meio e use caixas ou paredes como cobertura durante a recarga para não ficar exposto.',
   },
   {
-    tag: 'COMPLEXO INDUSTRIAL // ALERTA MÁXIMO',
-    bgGradient: 'linear-gradient(130deg, #0e1418 0%, #1c2b33 55%, #2b2312 100%)',
-    sceneBgHex: 0x152229,
-    accentColor: '#facc15',
+    tag: 'RAVEN // PARANOIA HALLOWEEN 2026',
+    bgImage: './loading_paranoia_operators.jpg',
+    bgGradient: 'linear-gradient(130deg, #080b10 0%, #19090d 55%, #0b1622 100%)',
+    sceneBgHex: 0x090d14,
+    accentColor: '#ef4444',
     stance: 'shoulder_guard',
     cameraPose: { x: -0.18, y: 1.54, z: 3.45 },
-    tip: 'Suba nas rampas e contêineres para ter visão ampla, mas não fique parado no aberto.',
+    tip: 'Ajuste a sensibilidade geral, sem mira, 2x e 6x nos Ajustes para travar headshots com precisão.',
   },
+];
+
+const PARANOIA_MATCH_TIPS = [
+  'Use os 10 segundos iniciais antes da barreira cair para comprar armamento, colete e utilitários.',
+  'No modo Desarme, proteja a C4 plantada usando ângulos cruzados e preste atenção aos passos pelo áudio.',
+  'Segure a faca ao atravessar corredores seguros para ganhar velocidade extra na rotação de mapa.',
+  'Em rifles e pistolas, a mira ADS aproxima o retículo da arma; na AWM, ative a luneta 6x à distância.',
+  'Dispare em rajadas curtas de 2 a 4 tiros à longa distância para manter o recuo controlado na cabeça.',
+  'Fique de olho no radar tático: inimigos avistados ou disparando próximos revelam a posição no minimapa.',
+  'No modo Corrida Armada, cada 2 abates evoluem sua arma automaticamente até a Faca Dourada final.',
+  'Use caixas, pilares e desníveis para quebrar a linha de tiro enquanto recarrega sua arma principal.',
 ];
 
 let lastLoadingPresetIndex = -1;
@@ -62,6 +77,10 @@ export function pickNextLoadingPreset() {
  */
 export function applyShoulderStancePose(rig, weaponObj, stance = 'shoulder_guard', time = 0) {
   if (!rig) return;
+  if (rig.isGlbCharacter) {
+    rig.poseLobbyIdle?.(time);
+    return;
+  }
   const breath = Math.sin(time * 2.2) * 0.025;
 
   if (rig.pelvis) {
@@ -117,27 +136,9 @@ export function applyShoulderStancePose(rig, weaponObj, stance = 'shoulder_guard
   }
 }
 
-function _describeSkinLoadingFx(s) {
-  if (!s) return 'Acabamento Tático';
-  if (s.hasMusicEffect && s.hasRgbEffect) return '🎵 Sinfonia RGB 3D';
-  if (s.hasMusicEffect) return '🎵 Notas Musicais 3D';
-  if (s.hasDragonAuraEffect && s.hasFireEffect) return '🐉 Aura Fênix 3D';
-  if (s.hasDragonAuraEffect) return '🐉 Aura Dragão 3D';
-  if (s.hasLightningEffect) return '⚡ Raios Elétricos 3D';
-  if (s.hasSakuraEffect) return '🌸 Pétalas Sakura 3D';
-  if (s.hasCyberMatrixEffect) return '💠 Matriz Cyber 3D';
-  if (s.hasFireEffect) return '🔥 Chamas Vivas 3D';
-  if (s.hasIceEffect) return '❄️ Cristal Cryo 3D';
-  if (s.hasGalaxyEffect) return '🌌 Nebulosa 3D';
-  if (s.hasVoidEffect) return '🌀 Vácuo Cósmico 3D';
-  if (s.hasRgbEffect) return '🌈 Pulso RGB 3D';
-  return s.desc || 'Pintura de Precisão';
-}
-
 /**
- * Cria/atualiza o overlay HTML/CSS da tela de carregamento estilo CS:GO
- * com barra de carregamento na parte de baixo, painéis laterais organizados
- * (Skins, Personagens e Como Jogar) e centro aberto para exibir o operador 3D.
+ * Cria/atualiza o overlay HTML/CSS da tela de carregamento pré-partida
+ * na temática Raven Paranoia (arte em tela cheia, barra de progresso carmesim e dicas da partida).
  */
 export function createCSLoadingScreenOverlay() {
   let el = document.getElementById('cs-match-loading-overlay');
@@ -147,19 +148,13 @@ export function createCSLoadingScreenOverlay() {
     const st = document.createElement('style');
     st.id = 'cs-match-loading-keyframes';
     st.textContent = `
-      @keyframes csLoadSweep {
-        0% { transform: translateY(-100%); opacity: 0.0; }
-        25% { opacity: 0.55; }
-        75% { opacity: 0.55; }
-        100% { transform: translateY(100vh); opacity: 0.0; }
-      }
       @keyframes csLoadSpin {
         0% { transform: rotate(0deg); }
         100% { transform: rotate(360deg); }
       }
       @keyframes csLoadPulse {
-        0%, 100% { opacity: 0.45; transform: scale(0.97); }
-        50% { opacity: 1; transform: scale(1.03); }
+        0%, 100% { opacity: 0.45; transform: scale(0.95); }
+        50% { opacity: 1; transform: scale(1.06); }
       }
       @keyframes csBarShimmer {
         0% { background-position: 0% 50%; }
@@ -182,233 +177,170 @@ export function createCSLoadingScreenOverlay() {
     overflow: hidden;
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
     color: #f8fafc;
-    background: radial-gradient(circle at 50% 45%, rgba(8,12,20,0.03) 0%, rgba(8,13,22,0.52) 56%, rgba(4,7,12,0.95) 100%);
+    background: #07080b;
   `;
 
   el.innerHTML = `
+    <img id="cs-load-bg-img" src="./loading_paranoia_arsenal.jpg" alt="Raven Paranoia" style="
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+      pointer-events: none;
+      z-index: 0;
+    " />
+
     <div id="cs-load-tint" style="
       position: absolute;
       inset: 0;
-      opacity: 0.36;
       pointer-events: none;
-      z-index: 0;
+      z-index: 1;
+      background: linear-gradient(180deg, rgba(6,7,10,0.42) 0%, rgba(6,7,10,0.06) 36%, rgba(6,7,10,0.18) 64%, rgba(5,6,9,0.95) 100%);
     "></div>
 
+    <!-- Thin tactical perimeter reticle frame matching the artwork style -->
     <div style="
       position: absolute;
-      inset: 0;
+      inset: 10px;
+      border: 1px solid rgba(255,255,255,0.18);
       pointer-events: none;
-      z-index: 0;
-      background-image:
-        linear-gradient(rgba(56,189,248,0.05) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(56,189,248,0.05) 1px, transparent 1px);
-      background-size: 40px 40px;
-      mask-image: radial-gradient(circle at 50% 48%, rgba(0,0,0,0.92), transparent 82%);
+      z-index: 2;
     "></div>
 
-    <div style="
-      position: absolute;
-      left: 0;
-      right: 0;
-      height: 110px;
-      pointer-events: none;
-      z-index: 0;
-      background: linear-gradient(180deg, transparent 0%, rgba(240,165,0,0.12) 50%, transparent 100%);
-      animation: csLoadSweep 4.2s linear infinite;
-    "></div>
-
+    <!-- Top bar: keeps upper-left & center artwork completely clear -->
     <div style="
       position: relative;
-      z-index: 1;
-      padding: 16px 26px 12px;
+      z-index: 3;
+      padding: 16px 24px 8px;
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: linear-gradient(180deg, rgba(4,7,12,0.92) 0%, rgba(4,7,12,0) 100%);
-      border-bottom: 1px solid rgba(255,255,255,0.06);
-    ">
-      <div style="display:flex;align-items:center;gap:14px;">
-        <div style="position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;">
-          <div style="position:absolute;inset:-3px;border-radius:14px;border:1.5px dashed rgba(240,165,0,0.65);animation:csLoadSpin 10s linear infinite;"></div>
-          <img src="./logo_raven.png" alt="Raven" style="width:46px;height:46px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.28);object-fit:cover;box-shadow:0 4px 16px rgba(0,0,0,0.75);" />
-        </div>
-        <div>
-          <div id="cs-load-tag" style="font-size: 11px; letter-spacing: 2.4px; font-weight: 900; color: #f0a500; text-transform: uppercase;">
-            RAVEN // OPERAÇÃO TÁTICA
-          </div>
-          <div id="cs-load-map" style="font-size: 25px; font-weight: 900; letter-spacing: 1.2px; margin-top: 1px; text-shadow: 0 3px 16px rgba(0,0,0,0.85);">
-            CARREGANDO MAPA
-          </div>
-        </div>
-      </div>
-      <div style="display:flex;align-items:center;gap:10px;">
-        <div style="
-          display:flex;align-items:center;gap:6px;
-          padding: 6px 11px;
-          border-radius: 6px;
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1px;
-          background: rgba(16,185,129,0.14);
-          border: 1px solid rgba(16,185,129,0.42);
-          color: #6ee7b7;
-        ">
-          <span style="width:7px;height:7px;border-radius:99px;background:#34d399;animation:csLoadPulse 1.4s ease-in-out infinite;"></span>
-          SERVIDOR TÁTICO ONLINE
-        </div>
-        <div id="cs-load-mode" style="
-          padding: 7px 14px;
-          border-radius: 6px;
-          font-size: 11px;
-          font-weight: 900;
-          letter-spacing: 1.5px;
-          background: rgba(15,23,42,0.84);
-          border: 1px solid rgba(255,255,255,0.24);
-          text-transform: uppercase;
-        ">COMPETITIVO</div>
-      </div>
-    </div>
-
-    <div style="
-      position: relative;
-      z-index: 1;
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 6px 22px;
-      gap: 16px;
+      justify-content: flex-end;
+      align-items: flex-start;
       pointer-events: none;
     ">
-      <!-- Left Panel: Featured Skins -->
       <div style="
-        width: clamp(200px, 26vw, 280px);
-        max-height: 100%;
-        overflow: hidden;
-        background: rgba(8, 13, 23, 0.82);
-        border: 1px solid rgba(255, 255, 255, 0.14);
-        border-left: 3px solid #f0a500;
-        border-radius: 10px;
-        padding: 11px 12px;
-        backdrop-filter: blur(10px);
-        box-shadow: 0 14px 34px rgba(0,0,0,0.52);
-      ">
-        <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #f0a500; margin-bottom: 8px; display:flex; justify-content:space-between;">
-          <span>ARSENAL EM DESTAQUE</span>
-          <span style="color:#94a3b8;">3D</span>
-        </div>
-        <div id="cs-load-skins-list" style="display:flex;flex-direction:column;gap:6px;"></div>
-      </div>
-
-      <!-- Center intentionally open for 3D shoulder-pose operator -->
-      <div style="flex:1;min-width:120px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;padding-bottom:10px;">
-        <div style="
-          padding: 4px 12px;
-          border-radius: 999px;
-          background: rgba(8, 13, 23, 0.72);
-          border: 1px solid rgba(255,255,255,0.14);
-          font-size: 10px;
-          font-weight: 800;
-          letter-spacing: 1.6px;
-          color: #e2e8f0;
-        ">OPERADOR PRONTO PARA IMPLANTAÇÃO</div>
-      </div>
-
-      <!-- Right Panel: Featured Characters & How To Play -->
-      <div style="
-        width: clamp(210px, 27vw, 290px);
-        max-height: 100%;
-        overflow: hidden;
         display: flex;
         flex-direction: column;
-        gap: 8px;
+        align-items: flex-end;
+        gap: 6px;
+        background: rgba(8, 10, 14, 0.78);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        border-right: 3px solid #ef4444;
+        border-radius: 8px;
+        padding: 9px 14px;
+        backdrop-filter: blur(8px);
+        box-shadow: 0 10px 26px rgba(0,0,0,0.65);
       ">
-        <div style="
-          background: rgba(8, 13, 23, 0.82);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          border-right: 3px solid #38bdf8;
-          border-radius: 10px;
-          padding: 10px 12px;
-          backdrop-filter: blur(10px);
-          box-shadow: 0 14px 34px rgba(0,0,0,0.52);
-        ">
-          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #38bdf8; margin-bottom: 6px;">
-            ESQUADRÃO NA ARENA
-          </div>
-          <div id="cs-load-agents-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+        <div style="display:flex;align-items:center;gap:7px;">
+          <span style="width:7px;height:7px;border-radius:99px;background:#ef4444;box-shadow:0 0 8px #ef4444;animation:csLoadPulse 1.3s ease-in-out infinite;"></span>
+          <span id="cs-load-tag" style="font-size:10px;letter-spacing:1.6px;font-weight:900;color:#fca5a5;text-transform:uppercase;">RAVEN // PARANOIA</span>
         </div>
-
-        <div style="
-          background: rgba(8, 13, 23, 0.84);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          border-right: 3px solid #10b981;
-          border-radius: 10px;
-          padding: 10px 12px;
-          backdrop-filter: blur(10px);
-          box-shadow: 0 14px 34px rgba(0,0,0,0.52);
-        ">
-          <div style="font-size: 10px; font-weight: 900; letter-spacing: 1.4px; color: #10b981; margin-bottom: 5px;">
-            BRIEFING RÁPIDO
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px;font-size:10.5px;line-height:1.35;color:#cbd5e1;">
-            <div><strong style="color:#f8fafc;">• Radar Tático:</strong> Detecta inimigos próximos ou em campo de visão direto.</div>
-            <div><strong style="color:#f8fafc;">• Sensibilidade Dual:</strong> Ajuste mira 2x, 6x, geral e sem mira nos Ajustes.</div>
-            <div><strong style="color:#f8fafc;">• Compra 10s:</strong> Equipe armamento, colete e utilitários antes do portão abrir.</div>
-          </div>
+        <div style="display:flex;align-items:baseline;gap:10px;">
+          <span id="cs-load-map" style="font-size:19px;font-weight:900;letter-spacing:1.2px;color:#ffffff;text-shadow:0 2px 10px rgba(0,0,0,0.85);">CARREGANDO MAPA</span>
+          <span id="cs-load-mode" style="
+            padding: 3px 8px;
+            border-radius: 5px;
+            font-size: 10px;
+            font-weight: 900;
+            letter-spacing: 1px;
+            background: rgba(220, 38, 38, 0.22);
+            border: 1px solid rgba(239, 68, 68, 0.55);
+            color: #fecaca;
+            text-transform: uppercase;
+          ">PARTIDA</span>
         </div>
       </div>
     </div>
 
+    <!-- Bottom bar: themed crimson loading bar + rotating match tips -->
     <div style="
       position: relative;
-      z-index: 1;
-      padding: 14px 26px 20px;
-      background: linear-gradient(0deg, rgba(4,7,12,0.97) 0%, rgba(4,7,12,0.78) 72%, rgba(4,7,12,0) 100%);
+      z-index: 3;
+      padding: 18px 26px 20px;
+      background: linear-gradient(0deg, rgba(5,6,9,0.97) 0%, rgba(7,8,12,0.84) 68%, rgba(7,8,12,0) 100%);
     ">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px;">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <span style="width:14px;height:14px;border-radius:50%;border:2px solid rgba(240,165,0,0.3);border-top-color:#f0a500;display:inline-block;animation:csLoadSpin 0.85s linear infinite;"></span>
-          <span id="cs-load-status" style="font-size: 12px; font-weight: 700; color: #e2e8f0; letter-spacing: 0.4px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 12px;">
+        <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+          <span style="width:14px;height:14px;flex-shrink:0;border-radius:50%;border:2px solid rgba(239,68,68,0.28);border-top-color:#ef4444;display:inline-block;animation:csLoadSpin 0.85s linear infinite;"></span>
+          <span id="cs-load-status" style="font-size: 12.5px; font-weight: 700; color: #f1f5f9; letter-spacing: 0.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
             Preparando operadores e texturas...
           </span>
         </div>
-        <span id="cs-load-percent" style="font-size: 18px; font-weight: 900; color: #f0a500; font-variant-numeric: tabular-nums;">0%</span>
+        <span id="cs-load-percent" style="font-size: 19px; font-weight: 900; color: #ef4444; font-variant-numeric: tabular-nums; text-shadow: 0 0 12px rgba(239,68,68,0.45);">0%</span>
       </div>
 
       <div style="
         width: 100%;
         height: 10px;
-        background: rgba(255,255,255,0.12);
-        border: 1px solid rgba(255,255,255,0.12);
+        background: rgba(12, 14, 20, 0.92);
+        border: 1px solid rgba(239, 68, 68, 0.42);
         border-radius: 999px;
         overflow: hidden;
-        box-shadow: inset 0 1px 4px rgba(0,0,0,0.75);
+        box-shadow: inset 0 1px 4px rgba(0,0,0,0.85), 0 0 12px rgba(127, 29, 29, 0.32);
       ">
         <div id="cs-load-bar-fill" style="
           width: 0%;
           height: 100%;
-          background: linear-gradient(90deg, #f59e0b, #fde047, #f59e0b);
+          background: linear-gradient(90deg, #7f1d1d 0%, #dc2626 42%, #ef4444 74%, #fca5a5 100%);
           background-size: 200% 100%;
-          animation: csBarShimmer 1.6s linear infinite;
-          box-shadow: 0 0 14px rgba(240,165,0,0.75);
-          transition: width 0.14s ease-out;
+          animation: csBarShimmer 1.5s linear infinite;
+          box-shadow: 0 0 16px rgba(239, 68, 68, 0.85);
+          transition: width 0.16s ease-out;
         "></div>
       </div>
 
-      <div id="cs-load-tip" style="margin-top: 8px; font-size: 11px; color: #cbd5e1; letter-spacing: 0.2px;"></div>
+      <div style="
+        margin-top: 10px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 12px;
+        border-radius: 7px;
+        background: rgba(10, 12, 17, 0.82);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-left: 3px solid #ef4444;
+        backdrop-filter: blur(6px);
+      ">
+        <span style="
+          flex-shrink: 0;
+          font-size: 9.5px;
+          font-weight: 900;
+          letter-spacing: 1.2px;
+          padding: 3px 7px;
+          border-radius: 4px;
+          background: rgba(220, 38, 38, 0.22);
+          border: 1px solid rgba(239, 68, 68, 0.45);
+          color: #fca5a5;
+          text-transform: uppercase;
+        ">DICA TÁTICA</span>
+        <div id="cs-load-tip" style="font-size: 11.5px; color: #e2e8f0; letter-spacing: 0.2px; line-height: 1.35;"></div>
+      </div>
     </div>
   `;
 
   document.body.appendChild(el);
 
+  let tipRotateTimer = null;
+  let tipCursor = 0;
+
+  const stopTipRotation = () => {
+    if (tipRotateTimer) {
+      clearInterval(tipRotateTimer);
+      tipRotateTimer = null;
+    }
+  };
+
   return {
     element: el,
     show(preset, mapName = 'MAPA TÁTICO', modeName = 'PARTIDA', details = {}) {
       const p = preset || pickNextLoadingPreset();
-      const tintEl = el.querySelector('#cs-load-tint');
-      if (tintEl) tintEl.style.background = p.bgGradient;
+      stopTipRotation();
+
+      const bgImgEl = el.querySelector('#cs-load-bg-img');
+      if (bgImgEl && p.bgImage) {
+        bgImgEl.src = p.bgImage;
+      }
       el.style.display = 'flex';
 
       const tagEl = el.querySelector('#cs-load-tag');
@@ -418,61 +350,29 @@ export function createCSLoadingScreenOverlay() {
       const fillEl = el.querySelector('#cs-load-bar-fill');
       const pctEl = el.querySelector('#cs-load-percent');
       const statusEl = el.querySelector('#cs-load-status');
-      const skinsListEl = el.querySelector('#cs-load-skins-list');
-      const agentsListEl = el.querySelector('#cs-load-agents-list');
 
-      if (tagEl) {
-        tagEl.textContent = p.tag;
-        tagEl.style.color = p.accentColor;
-      }
+      if (tagEl) tagEl.textContent = p.tag || 'RAVEN // PARANOIA HALLOWEEN 2026';
       if (mapEl) mapEl.textContent = String(mapName).toUpperCase();
       if (modeEl) modeEl.textContent = String(modeName).toUpperCase();
-      if (tipEl) tipEl.textContent = `DICA TÁTICA: ${p.tip}`;
+
+      const allTips = [p.tip, ...PARANOIA_MATCH_TIPS.filter((t) => t !== p.tip)].filter(Boolean);
+      tipCursor = 0;
+      if (tipEl) tipEl.textContent = allTips[0] || '';
+      if (allTips.length > 1) {
+        tipRotateTimer = setInterval(() => {
+          tipCursor = (tipCursor + 1) % allTips.length;
+          if (tipEl) tipEl.textContent = allTips[tipCursor];
+        }, 3600);
+      }
+
       if (fillEl) {
         fillEl.style.width = '0%';
-        fillEl.style.background = `linear-gradient(90deg, ${p.accentColor}, #ffffff, ${p.accentColor})`;
-        fillEl.style.backgroundSize = '200% 100%';
       }
       if (pctEl) {
         pctEl.textContent = '0%';
-        pctEl.style.color = p.accentColor;
       }
       if (statusEl) {
         statusEl.textContent = details.statusText || 'Preparando operadores e texturas...';
-      }
-
-      if (skinsListEl) {
-        const skins = Array.isArray(details.featuredSkins) ? details.featuredSkins.slice(0, 3) : [];
-        skinsListEl.innerHTML = skins.length
-          ? skins.map((s) => `
-              <div style="display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:7px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);">
-                <div style="width:14px;height:30px;border-radius:4px;flex-shrink:0;background:linear-gradient(180deg,${s.primary || '#1e293b'},${s.secondary || '#334155'},${s.accent || p.accentColor});border:1px solid rgba(255,255,255,0.22);"></div>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-size:11px;font-weight:900;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.name || 'Skin Tática'}</div>
-                  <div style="font-size:9.5px;color:#cbd5e1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_describeSkinLoadingFx(s)}</div>
-                </div>
-              </div>
-            `).join('')
-          : `<div style="font-size:10.5px;color:#94a3b8;">Personalize armas e facas com efeitos 3D na Loja.</div>`;
-      }
-
-      if (agentsListEl) {
-        const agents = Array.isArray(details.featuredAgents) ? details.featuredAgents.slice(0, 2) : [];
-        agentsListEl.innerHTML = agents.length
-          ? agents.map((ag) => {
-              const pal = ag.palette || {};
-              const sideColor = ag.side === 'CT' ? '#38bdf8' : '#f59e0b';
-              return `
-                <div style="display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:7px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.08);">
-                  <div style="width:26px;height:26px;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:900;background:${pal.suit || '#1e293b'};border:1.5px solid ${pal.visor || sideColor};color:${sideColor};">${ag.side || 'OP'}</div>
-                  <div style="min-width:0;flex:1;">
-                    <div style="font-size:11px;font-weight:900;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ag.name || 'Operador'}</div>
-                    <div style="font-size:9.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${ag.desc || 'Agente especial Raven'}</div>
-                  </div>
-                </div>
-              `;
-            }).join('')
-          : `<div style="font-size:10.5px;color:#94a3b8;">Escolha entre CT e TR nas configurações da partida.</div>`;
       }
     },
     setProgress(progress01, statusText) {
@@ -485,6 +385,7 @@ export function createCSLoadingScreenOverlay() {
       if (statusEl && statusText) statusEl.textContent = statusText;
     },
     hide() {
+      stopTipRotation();
       el.style.display = 'none';
     },
   };

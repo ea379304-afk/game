@@ -20,6 +20,20 @@ val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
+val BarlowCondensedFamily = FontFamily(
+    Font(R.font.barlow_condensed, FontWeight.Normal),
+    Font(R.font.barlow_condensed, FontWeight.Medium),
+    Font(R.font.barlow_condensed, FontWeight.SemiBold),
+    Font(R.font.barlow_condensed, FontWeight.Bold),
+)
+
+val RajdhaniFamily = FontFamily(
+    Font(R.font.rajdhani, FontWeight.Normal),
+    Font(R.font.rajdhani, FontWeight.Medium),
+    Font(R.font.rajdhani, FontWeight.SemiBold),
+    Font(R.font.rajdhani, FontWeight.Bold),
+)
+
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = ChakraPetchFamily,

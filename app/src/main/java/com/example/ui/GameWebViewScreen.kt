@@ -286,6 +286,8 @@ private fun createTacticalWebView(
                         assetPath.endsWith(".wav") -> "audio/wav"
                         assetPath.endsWith(".png") -> "image/png"
                         assetPath.endsWith(".jpg") -> "image/jpeg"
+                        assetPath.endsWith(".ttf") -> "font/ttf"
+                        assetPath.endsWith(".woff2") -> "font/woff2"
                         else -> "application/octet-stream"
                     }
                     val encoding = if (mime.startsWith("text/") || mime == "application/javascript" || mime == "application/json" || mime == "image/svg+xml") "UTF-8" else null

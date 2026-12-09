@@ -49,6 +49,7 @@ import {
   isEliteRewardTrackUnlocked,
   isElitePassGoldName,
   RENAME_COOLDOWN_MS,
+  migrateRemovedAgentsInSave,
 } from './storage.js';
 import {
   ELITE_PASS_CONFIG,
@@ -386,7 +387,11 @@ export class LobbyUIController {
     });
 
     document.getElementById('btn-lobby-settings')?.addEventListener('click', () => this.openSettings(false));
-    document.getElementById('lobby-rank-badge')?.addEventListener('click', () => this._openRanksModal());
+    document.getElementById('lobby-rank-badge')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this._openRanksModal();
+    });
+    document.getElementById('lobby-profile-card')?.addEventListener('click', () => this.openSettings(false, 'profile'));
     document.getElementById('btn-close-ranks-modal')?.addEventListener('click', () => this.el.ranksModal?.classList.add('hidden'));
     document.getElementById('btn-open-ranks-from-settings')?.addEventListener('click', () => {
       this.el.settingsModal?.classList.add('hidden');
@@ -781,6 +786,7 @@ export class LobbyUIController {
           }
 
           this.save.lastCloudSyncMs = Date.now();
+          migrateRemovedAgentsInSave(this.save);
           persistSaveData(this.save, { skipCloudSync: true, preserveTimestamp: true });
           this.cb.onApplySettings?.();
           this.refreshAll();
@@ -863,7 +869,7 @@ export class LobbyUIController {
     const raijin = SKINS_CATALOG_40.find((s) => s.id === 41) || SKINS_CATALOG_40[1];
     const thunderCase = SHOP_CASES.find((c) => c.id === 'case_thunder_arcane') || SHOP_CASES[0];
     const creaturesCase = SHOP_CASES.find((c) => c.id === 'case_criaturas_it') || SHOP_CASES[SHOP_CASES.length - 1];
-    const t800 = AGENT_SKINS.find((a) => a.id === 'tr_terminator_t800') || AGENT_SKINS.find((a) => a.id === 'tr_hulk');
+    const t800 = AGENT_SKINS.find((a) => a.id === 'tr_terminator_t800') || AGENT_SKINS.find((a) => a.id === 'tr_goku');
 
     const cards = [
       {
@@ -916,6 +922,7 @@ export class LobbyUIController {
     this.el.panelInventory?.classList.toggle('hidden', tab !== 'inventory');
     this.el.panelShop?.classList.toggle('hidden', tab !== 'shop');
     document.getElementById('lobby-home-footer')?.classList.toggle('hidden', tab !== 'home');
+    document.getElementById('lobby-left-rail')?.classList.toggle('hidden', tab !== 'home');
 
     if (tab !== 'shop') this._stopDailyCountdown();
 
@@ -980,12 +987,31 @@ export class LobbyUIController {
     if (muteBtn) muteBtn.textContent = this.save.settings.muted ? '✕' : '♪';
   }
 
+  _getSelectedMapIds() {
+    const valid = new Set(MAPS_META.map((m) => m.id));
+    const prefs = this.save.matchPrefs || (this.save.matchPrefs = {});
+    const rawList = Array.isArray(prefs.mapIds) ? prefs.mapIds : [];
+    const cleaned = [...new Set(rawList.filter((id) => valid.has(id)))];
+    if (cleaned.length > 0) {
+      prefs.mapIds = cleaned;
+      prefs.mapId = cleaned[0];
+      return cleaned;
+    }
+    const fallbackId = valid.has(prefs.mapId) ? prefs.mapId : MAPS_META[0].id;
+    prefs.mapIds = [fallbackId];
+    prefs.mapId = fallbackId;
+    return prefs.mapIds;
+  }
+
   refreshHomeSummary() {
     const mode = GAME_MODES_META.find((m) => m.id === this.save.matchPrefs.gameMode) || GAME_MODES_META[0];
-    const map = MAPS_META.find((m) => m.id === this.save.matchPrefs.mapId) || MAPS_META[0];
+    const selectedIds = this._getSelectedMapIds();
+    const map = MAPS_META.find((m) => m.id === selectedIds[0]) || MAPS_META[0];
     const sideLabel = this.save.matchPrefs.side === 'CT' ? 'CT' : 'TR';
     if (this.el.homeSummary) {
-      this.el.homeSummary.textContent = `${mode.name} • ${map.name}`;
+      this.el.homeSummary.textContent = selectedIds.length > 1
+        ? `${mode.name} • ALEATÓRIO (${selectedIds.length} MAPAS)`
+        : `${mode.name} • ${map.name}`;
     }
     if (this.el.homeSideChip) {
       const ts = [5, 7, 10, 15].includes(Number(this.save.matchPrefs.teamSize)) ? Number(this.save.matchPrefs.teamSize) : 5;
@@ -997,7 +1023,15 @@ export class LobbyUIController {
     const modesWrap = document.getElementById('modal-modes-list');
     const mapsWrap = document.getElementById('modal-maps-cards');
     const optsWrap = document.getElementById('modal-match-opts');
+    const modalSub = document.getElementById('mode-map-subtitle');
     if (!modesWrap || !mapsWrap || !optsWrap) return;
+
+    const selectedMapIds = this._getSelectedMapIds();
+    if (modalSub) {
+      modalSub.textContent = selectedMapIds.length > 1
+        ? `${selectedMapIds.length} mapas selecionados • Ordem aleatória a cada partida`
+        : '1 mapa selecionado • Toque em outros mapas para jogar em ordem aleatória';
+    }
 
     modesWrap.innerHTML = '';
     for (const m of GAME_MODES_META) {
@@ -1006,11 +1040,7 @@ export class LobbyUIController {
       btn.innerHTML = `<div class="mpc-title">${m.name}</div><div class="mpc-sub">${m.sub}</div>`;
       btn.addEventListener('click', () => {
         this.save.matchPrefs.gameMode = m.id;
-        if (m.id === 'training') {
-          this.save.matchPrefs.mapId = 'training';
-        } else if (this.save.matchPrefs.mapId === 'training') {
-          this.save.matchPrefs.mapId = 'sandstone';
-        }
+        this._getSelectedMapIds();
         persistSaveData(this.save);
         this.refreshHomeSummary();
         this._renderModeMapModal();
@@ -1019,14 +1049,64 @@ export class LobbyUIController {
     }
 
     mapsWrap.innerHTML = '';
+    const mapEmblemSvg = (id, accent) => {
+      if (id === 'rust') {
+        return `<svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+          <circle cx="32" cy="32" r="28" fill="rgba(10,14,22,0.84)" stroke="${accent}" stroke-width="2.5"/>
+          <circle cx="32" cy="32" r="22" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+          <rect x="20" y="21" width="9" height="23" rx="2" fill="#e2e8f0"/>
+          <rect x="35" y="21" width="9" height="23" rx="2" fill="#cbd5e1"/>
+          <rect x="17" y="29" width="30" height="4" rx="1" fill="${accent}"/>
+          <path d="M24 19 L40 19" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+        </svg>`;
+      }
+      if (id === 'province') {
+        return `<svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+          <path d="M32 5 L55 14 V33 C55 46 44 55 32 59 C20 55 9 46 9 33 V14 Z" fill="rgba(10,14,22,0.84)" stroke="${accent}" stroke-width="2.5"/>
+          <path d="M32 14 L38 30 H26 Z" fill="#86efac"/>
+          <rect x="20" y="34" width="24" height="5" rx="2" fill="#e7d7bc"/>
+          <rect x="24" y="39" width="16" height="8" rx="1.5" fill="#38bdf8"/>
+          <circle cx="32" cy="24" r="3" fill="#fef08a"/>
+        </svg>`;
+      }
+      if (id === 'zone9') {
+        return `<svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+          <polygon points="32,5 56,18 56,46 32,59 8,46 8,18" fill="rgba(10,14,22,0.86)" stroke="${accent}" stroke-width="2.5"/>
+          <polygon points="32,14 47,23 47,41 32,50 17,41 17,23" fill="none" stroke="rgba(56,189,248,0.45)" stroke-width="1.5"/>
+          <path d="M34 17 L23 34 H32 L29 47 L42 29 H33 Z" fill="${accent}"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+        <circle cx="32" cy="32" r="28" fill="rgba(14,12,10,0.84)" stroke="${accent}" stroke-width="2.5"/>
+        <circle cx="32" cy="32" r="22" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"/>
+        <path d="M18 44 V29 C18 20 46 20 46 29 V44 H38 V33 C38 28 26 28 26 33 V44 Z" fill="#f3d8a8"/>
+        <circle cx="32" cy="20" r="4" fill="${accent}"/>
+      </svg>`;
+    };
+
     for (const mp of MAPS_META) {
+      const isActive = selectedMapIds.includes(mp.id);
       const card = document.createElement('button');
-      card.className = `widescreen-map-card ${this.save.matchPrefs.mapId === mp.id ? 'active' : ''}`;
+      card.type = 'button';
+      card.className = `widescreen-map-card ${isActive ? 'active' : ''}`;
+      card.style.setProperty('--map-accent', mp.accent);
+
       const cvs = document.createElement('canvas');
-      cvs.width = 260;
-      cvs.height = 126;
+      cvs.width = 360;
+      cvs.height = 240;
       renderMapPreviewCanvas(mp.id, cvs);
       card.appendChild(cvs);
+
+      const topBadge = document.createElement('div');
+      topBadge.className = `wmc-check ${isActive ? 'checked' : ''}`;
+      topBadge.setAttribute('aria-hidden', 'true');
+      topBadge.innerHTML = isActive ? '✓' : '';
+      card.appendChild(topBadge);
+
+      const emblem = document.createElement('div');
+      emblem.className = 'wmc-emblem';
+      emblem.innerHTML = mapEmblemSvg(mp.id, mp.accent);
+      card.appendChild(emblem);
 
       const overlay = document.createElement('div');
       overlay.className = 'wmc-overlay';
@@ -1034,7 +1114,16 @@ export class LobbyUIController {
       card.appendChild(overlay);
 
       card.addEventListener('click', () => {
-        this.save.matchPrefs.mapId = mp.id;
+        const current = this._getSelectedMapIds();
+        let next;
+        if (current.includes(mp.id)) {
+          if (current.length <= 1) return;
+          next = current.filter((id) => id !== mp.id);
+        } else {
+          next = [...current, mp.id];
+        }
+        this.save.matchPrefs.mapIds = next;
+        this.save.matchPrefs.mapId = next[0];
         persistSaveData(this.save);
         this.refreshHomeSummary();
         this._renderModeMapModal();

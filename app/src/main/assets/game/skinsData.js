@@ -226,10 +226,10 @@ export const AGENT_SKINS = [
     palette: { helmet: '#1e1b18', visor: '#38bdf8', vest: '#b91c1c', suit: '#1d4ed8', pants: '#1e40af', gloves: '#1d4ed8', gloveAccent: '#eab308', skin: '#e2b28e' }
   },
   {
-    id: 'tr_hulk', name: 'Hulk (Colosso)', side: 'TR', rarity: 'Arcane',
-    archetype: 'hulk', muscularity: 'hulk', coversHands: true, priceGold: 1380, priceCoins: 0,
-    desc: 'Gigante Esmeralda (~1.94m): escultura anatômica com trapézio alto, peitoral estriado, veias nos antebraços, rosnado feroz e calça roxa rasgada.',
-    palette: { helmet: '#171413', visor: '#5f9454', vest: '#3b5930', suit: '#527143', pants: '#4d3c6b', gloves: '#527143', gloveAccent: '#70915f', skin: '#527143' }
+    id: 'tr_goku', name: 'Goku', side: 'TR', rarity: 'Arcane',
+    archetype: 'goku', muscularity: 'athletic', coversHands: false, priceGold: 1380, priceCoins: 0,
+    desc: 'Guerreiro Saiyajin em quimono laranja e faixa azul: modelo 3D exclusivo com animações e postura de combate.',
+    palette: { helmet: '#111827', visor: '#f59e0b', vest: '#1d4ed8', suit: '#ea580c', pants: '#ea580c', gloves: '#1d4ed8', gloveAccent: '#38bdf8', skin: '#f1c29b' }
   },
   {
     id: 'ct_ironman', name: 'Homem de Ferro', side: 'CT', rarity: 'Arcane',
@@ -372,16 +372,16 @@ export const TEAM_KITS = [
     desc: 'Conjunto CT: Batman + Luvas Soberanas Ouro + Skin Aurelia Sovereign.',
   },
   {
-    id: 'kit_colosso_tr',
-    name: 'Kit Colosso & Fúria (TR)',
+    id: 'kit_goku_tr',
+    name: 'Kit Saiyajin & Fúria (TR)',
     side: 'TR',
     rarity: 'Arcane',
     priceGold: 1680,
     priceCoins: 0,
-    agentId: 'tr_hulk',
+    agentId: 'tr_goku',
     gloveId: 'glove_emerald_viper',
     weaponSkinId: 42,
-    desc: 'Conjunto TR: Hulk Musculoso + Luvas Víbora Esmeralda + Skin Voltarc Zeus (raios e trovão).',
+    desc: 'Conjunto TR: Goku + Luvas Víbora Esmeralda + Skin Voltarc Zeus (raios e trovão).',
   },
   {
     id: 'kit_rgb_pro',
@@ -568,12 +568,12 @@ export const SHOP_CASES = [
     statTrackChance: 0,
     dropRates: { Coins: 0.04, Common: 0.0, Uncommon: 0.12, Rare: 0.22, Epic: 0.24, Legendary: 0.24, Arcane: 0.14 },
     poolType: 'agents',
-    agentFilter: ['tr_dinossauro', 'tr_pennywise', 'tr_terminator_t800', 'ct_homem_de_preto', 'tr_lenhador', 'ct_pedreiro', 'tr_saw', 'tr_hulk'],
+    agentFilter: ['tr_dinossauro', 'tr_pennywise', 'tr_terminator_t800', 'ct_homem_de_preto', 'tr_lenhador', 'ct_pedreiro', 'tr_saw', 'tr_goku'],
   },
   {
     id: 'case_heroes_legends',
     name: 'Caixa Heróis & Lendas',
-    subtitle: 'Dinossauro, Palhaço IT, Hulk, Homem de Preto, Batman, Superman, Homem-Aranha, Deadpool e Homem de Ferro!',
+    subtitle: 'Dinossauro, Palhaço IT, Goku, Homem de Preto, Batman, Superman, Homem-Aranha, Deadpool e Homem de Ferro!',
     currency: 'Gold',
     cost: 240,
     statTrackChance: 0,

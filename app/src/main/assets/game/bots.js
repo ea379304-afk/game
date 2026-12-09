@@ -125,7 +125,11 @@ export class BotManager {
     const gy = getY ? getY(x, z, refY) : refY;
     if (!Number.isFinite(gy)) return false;
     if (mapObj.isGlbMap) {
-      if (mb && gy < mb.minY - 1.2) return false;
+      const useExactOobY = mapObj.mapKey === 'nuke_yard' || mapObj.mapKey === 'inferno_town' || mapObj.mapKey === 'zone9_lab';
+      const floorLimit = (useExactOobY && mb && Number.isFinite(mb.oobMinY))
+        ? mb.oobMinY
+        : (mb ? mb.minY - 1.2 : -Infinity);
+      if (mb && gy < floorLimit) return false;
       if (Number.isFinite(refY) && Math.abs(gy - refY) > maxDeltaY) return false;
     }
     if (mapObj.isActorBlockedAt && mapObj.isActorBlockedAt(x, gy, z, radius, 1.62, 0.62)) {
@@ -235,6 +239,7 @@ export class BotManager {
           team,
           slotIndex: i,
           spawnX: sx,
+          spawnY: spY,
           spawnZ: sz,
           weaponId,
           weaponSkinId: skinId,
@@ -308,7 +313,7 @@ export class BotManager {
     return merged;
   }
 
-  _createBotEntity({ id, name, team, slotIndex = 0, spawnX, spawnZ, weaponId, weaponSkinId, agentSkin, gloveSkin, difficulty, kills, deaths, money, ladderIdx, hasC4, gameMode }) {
+  _createBotEntity({ id, name, team, slotIndex = 0, spawnX, spawnY, spawnZ, weaponId, weaponSkinId, agentSkin, gloveSkin, difficulty, kills, deaths, money, ladderIdx, hasC4, gameMode }) {
     const op = buildSkinCharacter(
       agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
       gloveSkin?.id || 'glove_tactical_black',
@@ -323,7 +328,9 @@ export class BotManager {
     );
 
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
-    const gy = getY(spawnX, spawnZ, 4.0);
+    const preserveSpawnY = this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab';
+    const refY = (preserveSpawnY && Number.isFinite(spawnY)) ? spawnY + 0.25 : 4.0;
+    const gy = getY(spawnX, spawnZ, refY);
     op.group.position.set(spawnX, gy, spawnZ);
     this.scene.add(op.group);
 
@@ -370,6 +377,8 @@ export class BotManager {
       equipWeapon: op.equipWeapon,
       poseCombat: op.poseCombat,
       poseSkydiving: op.poseSkydiving,
+      poseDeath: op.poseDeath,
+      setFirstPersonHidden: op.setFirstPersonHidden,
       route,
       routeIdx: 0,
       assignedSite,
@@ -1078,18 +1087,19 @@ export class BotManager {
     const spawns = this.map.spawns[bot.team];
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     let sp = spawns[0];
+    const preserveSpawnY = this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab';
     if (spawns.length > 1) {
       const startIdx = Math.floor(Math.random() * spawns.length);
       for (let i = 0; i < spawns.length; i++) {
         const cand = spawns[(startIdx + i) % spawns.length];
-        const cy = cand.y ?? getY(cand.x, cand.z, 4.0);
+        const cy = cand.y ?? getY(cand.x, cand.z, (preserveSpawnY && Number.isFinite(cand.y)) ? cand.y + 0.25 : 4.0);
         if (!this.map.isGlbMap || this._isPointNavigable(cand.x, cy, cand.z, 0.34, 1.35)) {
           sp = cand;
           break;
         }
       }
     }
-    const gy = sp.y ?? getY(sp.x, sp.z, 4.0);
+    const gy = sp.y ?? getY(sp.x, sp.z, (preserveSpawnY && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0);
     bot.group.rotation.x = 0;
     bot.deathTilt = 0;
     bot.pos.set(sp.x, gy, sp.z);
@@ -1476,9 +1486,12 @@ export class BotManager {
     let chosenDirZ = dirZ;
 
     const isGlb = !!this.map?.isGlbMap;
+    const isProtectedGlbMap = isGlb && (this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab');
     const botRadius = isGlb ? 0.30 : 0.40;
     const maxStepUp = isGlb ? 0.65 : 0.72;
-    const minValidY = isGlb && this.map.mapBounds ? this.map.mapBounds.minY - 1.5 : -Infinity;
+    const minValidY = (isProtectedGlbMap && this.map.mapBounds && Number.isFinite(this.map.mapBounds.oobMinY))
+      ? this.map.mapBounds.oobMinY
+      : (isGlb && this.map.mapBounds ? this.map.mapBounds.minY - 1.5 : -Infinity);
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     let bestY = prevY;
     const subSteps = (isGlb && step > 0.16) ? Math.min(4, Math.ceil(step / 0.14)) : 1;
@@ -1503,6 +1516,10 @@ export class BotManager {
         const probeY = getY(_tmpV1.x, _tmpV1.z, curY);
 
         if (probeY < minValidY || probeY - curY > maxStepUp) {
+          subOk = false;
+          break;
+        }
+        if (isProtectedGlbMap && probeY > curY + 0.12 && this.map.getCeilingHeightAt && (this.map.getCeilingHeightAt(_tmpV1.x, _tmpV1.z, probeY) - probeY < 1.66)) {
           subOk = false;
           break;
         }
@@ -1559,6 +1576,10 @@ export class BotManager {
 
         const postY = getY(_tmpV1.x, _tmpV1.z, curY);
         if (postY < minValidY || postY - curY > maxStepUp) {
+          subOk = false;
+          break;
+        }
+        if (isProtectedGlbMap && postY > curY + 0.12 && this.map.getCeilingHeightAt && (this.map.getCeilingHeightAt(_tmpV1.x, _tmpV1.z, postY) - postY < 1.66)) {
           subOk = false;
           break;
         }
@@ -2425,7 +2446,8 @@ export class BotManager {
     for (let bi = 0; bi < this.bots.length; bi++) {
       const bot = this.bots[bi];
       if (!bot.alive) {
-        if (bot.deathTilt > 0 && bot.deathTilt < Math.PI / 2) {
+        const hasDeathAnim = bot.poseDeath?.();
+        if (!hasDeathAnim && bot.deathTilt > 0 && bot.deathTilt < Math.PI / 2) {
           bot.deathTilt = Math.min(Math.PI / 2, bot.deathTilt + dt * 5.2);
           bot.group.rotation.x = -bot.deathTilt;
           bot.pos.y = getY(bot.pos.x, bot.pos.z, bot.pos.y) + (bot.deathTilt / (Math.PI / 2)) * 0.16;
@@ -2457,6 +2479,28 @@ export class BotManager {
         onBotPlantC4,
         onBotDefuseC4,
       });
+      if ((this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab') && this.map.isGlbMap && this.map.mapBounds) {
+        const mb = this.map.mapBounds;
+        const oobY = Number.isFinite(mb.oobMinY) ? mb.oobMinY : mb.minY - 2.0;
+        if (
+          !Number.isFinite(bot.pos.x) || !Number.isFinite(bot.pos.y) || !Number.isFinite(bot.pos.z) ||
+          bot.pos.x < mb.minX - 0.35 || bot.pos.x > mb.maxX + 0.35 ||
+          bot.pos.z < mb.minZ - 0.35 || bot.pos.z > mb.maxZ + 0.35 ||
+          bot.pos.y < oobY
+        ) {
+          const teamSpawns = this.map.spawns?.[bot.team];
+          const sp = teamSpawns?.length ? teamSpawns[(bot.slotIndex || 0) % teamSpawns.length] : null;
+          if (sp) {
+            const safeY = sp.y ?? getY(sp.x, sp.z, (Number.isFinite(sp.y) ? sp.y + 0.25 : 4.0));
+            bot.pos.set(sp.x, safeY, sp.z);
+            bot.lastPos.copy(bot.pos);
+            bot.stuckTimer = 0;
+            bot._stuckWindowTimer = 0;
+            bot._stuckAnchorX = sp.x;
+            bot._stuckAnchorZ = sp.z;
+          }
+        }
+      }
       this._updateBotAntiStuck(bot, dt, nowSec, gameMode);
     }
 

@@ -111,6 +111,7 @@ function createDefaultSave() {
     matchPrefs: {
       side: 'TR',
       mapId: 'sandstone',
+      mapIds: ['sandstone'],
       gameMode: 'defuse',
       teamSize: 5,
       difficulty: 'normal',
@@ -218,7 +219,14 @@ export function loadSaveData() {
       .filter((x) => x && x.weaponId !== 'dagger' && !legacyKnifeRemap.has(x.weaponId))
       .map((x) => (x.weaponId === 'm9' ? { ...x, weaponId: 'm9_bayonet' } : x));
     if (merged.matchPrefs.gameMode === 'battleroyale') merged.matchPrefs.gameMode = 'defuse';
-    if (merged.matchPrefs.mapId === 'br_city') merged.matchPrefs.mapId = 'sandstone';
+    const validMapIds = new Set(['sandstone', 'rust', 'province', 'zone9']);
+    if (!validMapIds.has(merged.matchPrefs.mapId)) {
+      merged.matchPrefs.mapId = 'sandstone';
+    }
+    const rawMapIds = Array.isArray(merged.matchPrefs.mapIds) ? merged.matchPrefs.mapIds : [];
+    const cleanMapIds = [...new Set(rawMapIds.filter((id) => validMapIds.has(id)))];
+    merged.matchPrefs.mapIds = cleanMapIds.length > 0 ? cleanMapIds : [merged.matchPrefs.mapId];
+    merged.matchPrefs.mapId = merged.matchPrefs.mapIds[0];
     if (typeof merged.lastDailyCrateMs !== 'number') merged.lastDailyCrateMs = 0;
     delete merged.hudLayout.sprint;
 
@@ -227,6 +235,7 @@ export function loadSaveData() {
         merged.hudLayout[k] = { ...DEFAULT_HUD_LAYOUT[k] };
       }
     }
+    migrateRemovedAgentsInSave(merged);
     return merged;
   } catch {
     return def;
@@ -399,6 +408,32 @@ export function getEquippedSkinForWeapon(save, weaponId, team = 'TR') {
     if (item) return item;
   }
   return { uid: null, weaponId, skinId: 0, statTrack: false, statKills: 0 };
+}
+
+export function migrateRemovedAgentsInSave(save) {
+  if (!save || typeof save !== 'object') return false;
+  let changed = false;
+  if (save.equippedAgentTR === 'tr_hulk') {
+    save.equippedAgentTR = 'tr_goku';
+    changed = true;
+  }
+  if (save.equippedAgentCT === 'tr_hulk') {
+    save.equippedAgentCT = 'ct_default_patrol';
+    changed = true;
+  }
+  if (Array.isArray(save.unlockedAgentIds) && save.unlockedAgentIds.includes('tr_hulk')) {
+    save.unlockedAgentIds = Array.from(
+      new Set(save.unlockedAgentIds.map((id) => (id === 'tr_hulk' ? 'tr_goku' : id)))
+    );
+    changed = true;
+  }
+  if (Array.isArray(save.unlockedKitIds) && save.unlockedKitIds.includes('kit_colosso_tr')) {
+    save.unlockedKitIds = Array.from(
+      new Set(save.unlockedKitIds.map((id) => (id === 'kit_colosso_tr' ? 'kit_goku_tr' : id)))
+    );
+    changed = true;
+  }
+  return changed;
 }
 
 export function getEquippedAgent(save, team = 'TR') {

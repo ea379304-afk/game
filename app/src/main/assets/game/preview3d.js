@@ -4,6 +4,7 @@ import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsA
 import { createGloveHand, mountSkinOnScene, roundedBlock } from './characterModel3D.js';
 import { disposeObject3D } from './skinMaterial.js';
 import { RARITY_CONFIG } from './skinsData.js';
+import { isGokuGlbReady, onGokuGlbReady } from './gokuCharacter3D.js';
 
 const PREVIEW_W = 240;
 const PREVIEW_H = 148;
@@ -151,6 +152,7 @@ function _pumpPreviewQueue() {
 
 export function bindLazyPreview(imgEl, cacheKey, renderFn, fallbackUrl, onDone = null) {
   if (!imgEl) return fallbackUrl;
+  imgEl.dataset.previewKey = cacheKey;
   if (_cache.has(cacheKey)) {
     const cached = _cache.get(cacheKey);
     imgEl.src = cached;
@@ -268,6 +270,24 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
 
   const pal = agentSkin?.palette || { suit: '#334155', visor: '#38bdf8' };
   const fallback = () => buildFallbackGradientUrl(pal.suit, pal.visor, agentSkin?.name || 'Operador');
+  const isGoku = agentSkin?.archetype === 'goku' || agentSkin?.id === 'tr_goku';
+
+  if (isGoku && !isGokuGlbReady()) {
+    onGokuGlbReady((asset) => {
+      if (!asset) return;
+      _cache.delete(key);
+      const rendered = getAgentPreviewUrl(agentSkin, weaponId, gloveSkin);
+      if (rendered && typeof document !== 'undefined') {
+        document.querySelectorAll('img[data-preview-key]').forEach((el) => {
+          if (el.dataset.previewKey === key) {
+            el.src = rendered;
+          }
+        });
+      }
+    });
+    return fallback();
+  }
+
   if (!ensureRenderer()) {
     const url = fallback();
     _cache.set(key, url);
@@ -276,8 +296,7 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
 
   try {
     clearHolder();
-    const isHulk = agentSkin?.archetype === 'hulk' || agentSkin?.id === 'tr_hulk';
-    const wId = weaponId || (isHulk ? null : (agentSkin?.side === 'CT' ? 'm4a1' : 'akr'));
+    const wId = weaponId || (agentSkin?.side === 'CT' ? 'm4a1' : 'akr');
     const op = mountSkinOnScene(
       _holder,
       null,
@@ -294,13 +313,21 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
     );
     op.poseLobbyIdle?.(0);
     const isDino = agentSkin?.archetype === 'dinossauro' || op?.skinKey === 'dino';
-    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isHulk ? 0.24 : 0.36);
+    op.root.rotation.y = Math.PI + (isDino ? 0.68 : isGoku ? 0.34 : 0.36);
 
-    const url = frameAndRender(
-      isDino ? new THREE.Vector3(0.42, 0.18, 1.0) : new THREE.Vector3(0.22, 0.14, 1.0),
-      isDino ? new THREE.Vector3(0, 0.05, 0) : new THREE.Vector3(0, 0.24, 0),
-      isDino ? 1.02 : 0.85
-    ) || fallback();
+    const camDir = isDino
+      ? new THREE.Vector3(0.42, 0.18, 1.0)
+      : isGoku
+        ? new THREE.Vector3(0.20, 0.10, 1.0)
+        : new THREE.Vector3(0.22, 0.14, 1.0);
+    const targetBias = isDino
+      ? new THREE.Vector3(0, 0.05, 0)
+      : isGoku
+        ? new THREE.Vector3(0, 0.0, 0)
+        : new THREE.Vector3(0, 0.24, 0);
+    const fillScale = isDino ? 1.02 : isGoku ? 1.15 : 0.85;
+
+    const url = frameAndRender(camDir, targetBias, fillScale) || fallback();
     clearHolder();
     _cache.set(key, url);
     return url;

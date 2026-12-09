@@ -10,7 +10,7 @@ import {
 } from './skinMaterial.js';
 import { buildCharacterFootwear, applyCharacterOutfitDetails } from './characterDetails3D.js';
 import { createWeaponWorldMesh } from './weapons.js';
-import { buildDedicatedHulkRig } from './hulkSculpt3D.js';
+import { buildGokuCharacterRig } from './gokuCharacter3D.js';
 
 function makeMat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
@@ -98,9 +98,8 @@ export function resolveSkinKey(rawId = 'soldier') {
     tr_desert_shadow: 'tr_desert_shadow',
     ct_cobalt_breacher: 'ct_cobalt_breacher',
     tr_rust_enforcer: 'tr_rust_enforcer',
-    hulk: 'hulk',
-    tr_hulk: 'hulk',
-    bruto: 'hulk',
+    goku: 'goku',
+    tr_goku: 'goku',
     dino: 'dino',
     dinossauro: 'dino',
     tr_dinossauro: 'dino',
@@ -820,8 +819,8 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   const rawKey = resolveSkinKey(rawSkinId);
   const skinKey = rawKey === 'soldier' ? (isTR ? 'tr_default_raider' : 'ct_default_patrol') : rawKey;
 
-  if (skinKey === 'hulk') {
-    return buildDedicatedHulkRig({ options, createWeaponWorldMesh });
+  if (skinKey === 'goku') {
+    return buildGokuCharacterRig({ options, createWeaponWorldMesh });
   }
 
   const root = new THREE.Group();
@@ -902,11 +901,6 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
       helmet: pal?.helmet || 0x7f1d1d, vest: pal?.vest || 0x450a0a, visor: pal?.visor || 0xff5252,
       sx: 1.07, sz: 0.75, sw: 0.222, ch: 0.468,
       arT: 0.066, arM: 0.058, arB: 0.047, lrT: 0.089, lrM: 0.077, lrB: 0.058, hs: 1.02,
-    },
-    hulk: {
-      torso: 0x2e7d32, leg: 0x2e7d32, head: 0x2e7d32, arm: 0x2e7d32,
-      sx: 1.44, sz: 0.98, sw: 0.305, ch: 0.52,
-      arT: 0.110, arM: 0.098, arB: 0.078, lrT: 0.126, lrM: 0.112, lrB: 0.084, hs: 1.38,
     },
     dino: {
       torso: 0x15803d, leg: 0x166534, head: 0x15803d, arm: 0x15803d,
@@ -1309,7 +1303,7 @@ export function buildSkinCharacter(rawSkinId = 'soldier', gloveId = 'tactical_de
   head.castShadow = true;
   headGroup.add(head);
 
-  const isHulk = skinKey === 'hulk';
+  const isHulk = false;
   const isDino = skinKey === 'dino';
   const coversHands = !!catalogAgent?.coversHands || isHulk || isDino;
   const effectiveGloveId = skinKey === 'super_mario' ? 'white_classic' : resolvedGloveId;

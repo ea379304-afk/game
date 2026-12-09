@@ -14,9 +14,10 @@ import {
   TacticalBallisticsController,
 } from './tacticalWeaponsAndBallistics.js';
 import { mountSkinOnScene, createGloveHand } from './characterModel3D.js';
+import { preloadGokuGlb, isGokuGlbReady } from './gokuCharacter3D.js';
 import { disposeObject3D, updateAnimatedSkinMaterials } from './skinMaterial.js';
 import { AGENT_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
-import { buildMap, MAPS_META, preloadFirstMapGlb, preloadProvinceMapGlb, resolveCSMapId } from './map.js';
+import { buildMap, MAPS_META, preloadFirstMapGlb, preloadProvinceMapGlb, preloadRustMapGlb, preloadZone9MapGlb, resolveCSMapId } from './map.js';
 import { TacticalAudio } from './audio.js';
 import { CombatSystem, resolveHorizontalCollision, resolveDynamicSeparation, hasLineOfSight } from './combat.js';
 import { BotManager } from './bots.js';
@@ -308,8 +309,14 @@ class StandoffEngine {
     this._rebuildLobbyStageActor();
     this._syncLobbyMusic();
     preloadFirstMapGlb();
-    if (resolveCSMapId(this.save?.matchPrefs?.mapId) === 'inferno_town') {
+    preloadGokuGlb();
+    const initialMapKey = resolveCSMapId(this.save?.matchPrefs?.mapId);
+    if (initialMapKey === 'inferno_town') {
       preloadProvinceMapGlb();
+    } else if (initialMapKey === 'nuke_yard') {
+      preloadRustMapGlb();
+    } else if (initialMapKey === 'zone9_lab') {
+      preloadZone9MapGlb();
     }
 
     this.lastTime = performance.now();
@@ -528,12 +535,9 @@ class StandoffEngine {
       } else if (cfg.mode === 'agent' && cfg.agentSkin) {
         const ag = cfg.agentSkin;
         const side = cfg.kitSide || ag.side || 'CT';
-        const isHulkAgent = ag.archetype === 'hulk' || ag.id === 'tr_hulk';
-        const wId = (isHulkAgent && !cfg.weaponItem)
-          ? null
-          : side === 'CT'
-            ? (this.save.equippedLobbyWeaponCT || 'm4a1')
-            : (this.save.equippedLobbyWeaponTR || 'akr');
+        const wId = side === 'CT'
+          ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+          : (this.save.equippedLobbyWeaponTR || 'akr');
         const op = mountSkinOnScene(
           this.lobbyScene,
           null,
@@ -613,12 +617,9 @@ class StandoffEngine {
       const team = ag.side === 'CT' ? 'CT' : 'T';
       const sideKey = team === 'CT' ? 'CT' : 'TR';
       const glove = getEquippedGlove(this.save, team);
-      const isHulkAgent = ag.archetype === 'hulk' || ag.id === 'tr_hulk';
-      const wId = isHulkAgent
-        ? null
-        : sideKey === 'CT'
-          ? (this.save.equippedLobbyWeaponCT || 'm4a1')
-          : (this.save.equippedLobbyWeaponTR || 'akr');
+      const wId = sideKey === 'CT'
+        ? (this.save.equippedLobbyWeaponCT || 'm4a1')
+        : (this.save.equippedLobbyWeaponTR || 'akr');
       this._applyLobbyWeather(hasDarkStormEquipped(this.save, team));
       const op = mountSkinOnScene(
         this.lobbyScene,
@@ -764,13 +765,49 @@ class StandoffEngine {
   // =========================================================================
   // TRANSITION: LOBBY <-> MATCH WITH VARIED CS:GO LOADING & SHOULDER STANCE
   // =========================================================================
+  _pickNextSelectedMapId() {
+    const valid = new Set(MAPS_META.map((m) => m.id));
+    const prefs = this.save?.matchPrefs || {};
+    const rawList = Array.isArray(prefs.mapIds) ? prefs.mapIds : [];
+    let pool = [...new Set(rawList.filter((id) => valid.has(id)))];
+    if (pool.length === 0) {
+      const single = valid.has(prefs.mapId) ? prefs.mapId : MAPS_META[0].id;
+      pool = [single];
+    }
+    if (pool.length === 1) {
+      this._randomMapQueue = [];
+      this._lastPlayedMapId = pool[0];
+      return pool[0];
+    }
+    const poolSet = new Set(pool);
+    this._randomMapQueue = (this._randomMapQueue || []).filter((id) => poolSet.has(id));
+    if (this._randomMapQueue.length === 0) {
+      const shuffled = [...pool];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      if (shuffled.length > 1 && shuffled[0] === this._lastPlayedMapId) {
+        const swapIdx = 1 + Math.floor(Math.random() * (shuffled.length - 1));
+        [shuffled[0], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[0]];
+      }
+      this._randomMapQueue = shuffled;
+    }
+    const nextMapId = this._randomMapQueue.shift();
+    this._lastPlayedMapId = nextMapId;
+    return nextMapId;
+  }
+
   startMatchFromPrefs() {
     if (this._startingMatch) return;
     this._startingMatch = true;
     this.endMatchOverlay?.close();
     this.hud.hideBanner();
-    const prefs = this.save.matchPrefs;
-    const mapMeta = MAPS_META.find((m) => m.id === prefs.mapId) || MAPS_META[0];
+    const basePrefs = this.save.matchPrefs;
+    const chosenMapId = this._pickNextSelectedMapId();
+    this.activeMatchMapId = chosenMapId;
+    const prefs = { ...basePrefs, mapId: chosenMapId };
+    const mapMeta = MAPS_META.find((m) => m.id === chosenMapId) || MAPS_META[0];
     const modeNames = {
       defuse: 'DESARME',
       tdm: 'MATA-MATA',
@@ -829,12 +866,24 @@ class StandoffEngine {
     const runAsyncLoad = async () => {
       try {
         await new Promise((r) => setTimeout(r, 80));
-        if (resolveCSMapId(prefs.mapId) === 'dust_mirage') {
+        if (resolveCSMapId(chosenMapId) === 'dust_mirage') {
           this.csLoadingOverlay.setProgress(0.32, 'Carregando cenário Sandstone 3D e colisões...');
           await preloadFirstMapGlb();
-        } else if (resolveCSMapId(prefs.mapId) === 'inferno_town') {
+        } else if (resolveCSMapId(chosenMapId) === 'inferno_town') {
           this.csLoadingOverlay.setProgress(0.32, `Carregando cenário ${mapMeta.name} 3D e colisões...`);
           await preloadProvinceMapGlb();
+        } else if (resolveCSMapId(chosenMapId) === 'nuke_yard') {
+          this.csLoadingOverlay.setProgress(0.32, `Carregando cenário ${mapMeta.name} 3D e colisões...`);
+          await preloadRustMapGlb();
+        } else if (resolveCSMapId(chosenMapId) === 'zone9_lab') {
+          this.csLoadingOverlay.setProgress(0.32, `Carregando cenário ${mapMeta.name} 3D e colisões...`);
+          await preloadZone9MapGlb();
+        }
+        if (!isGokuGlbReady()) {
+          await Promise.race([
+            preloadGokuGlb(),
+            new Promise((r) => setTimeout(r, 2500)),
+          ]);
         }
         this.csLoadingOverlay.setProgress(0.66, 'Construindo mapa 3D tático e pontos de cobertura...');
         await new Promise((r) => setTimeout(r, 60));
@@ -1419,7 +1468,14 @@ class StandoffEngine {
     const computeTeamBox = (teamKey, color) => {
       const pts = [];
       const spawns = this.map?.spawns?.[teamKey] || [];
-      for (const sp of spawns) pts.push({ x: sp.x, z: sp.z, y: getY(sp.x, sp.z, 2.5) });
+      const preserveSpawnY = this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab';
+      for (const sp of spawns) {
+        pts.push({
+          x: sp.x,
+          z: sp.z,
+          y: (preserveSpawnY && Number.isFinite(sp.y)) ? sp.y : getY(sp.x, sp.z, 2.5),
+        });
+      }
       if (this.player?.team === teamKey) {
         pts.push({ x: this.player.pos.x, z: this.player.pos.z, y: this.player.pos.y });
       }
@@ -1473,9 +1529,10 @@ class StandoffEngine {
     }
     const getY = this.map.getGroundHeightAt || this.map.getGroundHeight;
     const pSpawns = this.map.spawns?.[this.player.team] || [];
+    const preserveSpawnY = this.map.mapKey === 'inferno_town' || this.map.mapKey === 'nuke_yard' || this.map.mapKey === 'zone9_lab';
     if (pSpawns.length && this.player.alive) {
       const sp = pSpawns[0];
-      const refY = (this.map.mapKey === 'inferno_town' && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
+      const refY = (preserveSpawnY && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
       const gy = getY(sp.x, sp.z, refY);
       this.player.pos.set(sp.x, gy, sp.z);
       this.player.velX = 0;
@@ -1492,7 +1549,7 @@ class StandoffEngine {
       const teamSpawns = this.map.spawns?.[b.team] || [];
       if (b.alive && teamSpawns.length) {
         const sp = teamSpawns[(b.slotIndex + (b.team === this.player.team ? 1 : 0)) % teamSpawns.length];
-        const refY = (this.map.mapKey === 'inferno_town' && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
+        const refY = (preserveSpawnY && Number.isFinite(sp.y)) ? sp.y + 0.25 : 4.0;
         const by = getY(sp.x, sp.z, refY);
         b.pos.set(sp.x, by, sp.z);
         b.route = this.botManager._buildRoute(b.team, b.assignedSite || 'A', b.slotIndex || 0, mode, b.role);
@@ -1559,7 +1616,7 @@ class StandoffEngine {
     const shotsFired = this.player?.shotsFired || 0;
     const shotsHit = this.player?.shotsHit || 0;
     const accuracyPercent = shotsFired > 0 ? Math.min(100, Math.round((shotsHit / shotsFired) * 100)) : 0;
-    const mapMeta = MAPS_META.find((m) => m.id === this.save.matchPrefs.mapId);
+    const mapMeta = MAPS_META.find((m) => m.id === (this.activeMatchMapId || this.save.matchPrefs.mapId));
     this.hud.hideBanner();
     this._lastSummaryStats = {
       victory,
@@ -2031,8 +2088,13 @@ class StandoffEngine {
   _restoreAllBotHeads() {
     if (!this.botManager?.bots) return;
     for (const b of this.botManager.bots) {
-      if (b.headMesh?.parent) b.headMesh.parent.visible = true;
-      else if (b.headMesh) b.headMesh.visible = true;
+      if (b.setFirstPersonHidden) {
+        b.setFirstPersonHidden(false);
+      } else if (b.headMesh?.parent) {
+        b.headMesh.parent.visible = true;
+      } else if (b.headMesh) {
+        b.headMesh.visible = true;
+      }
     }
   }
 
@@ -2972,7 +3034,8 @@ class StandoffEngine {
           this.spectateBotId = specBot.id;
           for (const b of this.botManager.bots) {
             const hide = b === specBot;
-            if (b.headMesh?.parent) b.headMesh.parent.visible = !hide;
+            if (b.setFirstPersonHidden) b.setFirstPersonHidden(hide);
+            else if (b.headMesh?.parent) b.headMesh.parent.visible = !hide;
             else if (b.headMesh) b.headMesh.visible = !hide;
             if (hide && b.teamArrow) b.teamArrow.visible = false;
           }
@@ -3128,6 +3191,7 @@ class StandoffEngine {
     this.player.velZ = (this.player.velZ || 0) + (targetVZ - (this.player.velZ || 0)) * blend;
 
     const isGlb = !!this.map?.isGlbMap;
+    const isProtectedGlbMap = isGlb && (this.map?.mapKey === 'nuke_yard' || this.map?.mapKey === 'inferno_town' || this.map?.mapKey === 'zone9_lab');
     const playerRadius = isGlb ? 0.30 : 0.42;
     const MAX_STEP_UP = isGlb ? 0.65 : 0.62;
     const colHeight = isSliding ? 1.0 : (this.player.crouching ? 1.15 : 1.68);
@@ -3144,6 +3208,7 @@ class StandoffEngine {
       const stepDX = moveDX / subSteps;
       const stepDZ = moveDZ / subSteps;
       const subPrevPos = { x: 0, y: 0, z: 0 };
+      const effectiveStepUp = (isProtectedGlbMap && !this.player.grounded) ? 0.22 : MAX_STEP_UP;
       for (let s = 0; s < subSteps; s++) {
         const subPrevX = this.player.pos.x;
         const subPrevZ = this.player.pos.z;
@@ -3154,7 +3219,7 @@ class StandoffEngine {
         this.player.pos.x += stepDX;
         this.player.pos.z += stepDZ;
         const probeY = getY(this.player.pos.x, this.player.pos.z, curFeetY);
-        const stepElevationY = (probeY > curFeetY && (probeY - curFeetY) <= MAX_STEP_UP)
+        const stepElevationY = (probeY > curFeetY && (probeY - curFeetY) <= effectiveStepUp)
           ? probeY
           : curFeetY;
         resolveHorizontalCollision(
@@ -3172,8 +3237,13 @@ class StandoffEngine {
         if (postProbeY - curFeetY > MAX_STEP_UP) {
           this.player.pos.x = subPrevX;
           this.player.pos.z = subPrevZ;
-        } else if (postProbeY > curFeetY && (postProbeY - curFeetY) <= MAX_STEP_UP && (this.player.velY || 0) <= 0.1) {
-          this.player.pos.y = postProbeY;
+        } else if (postProbeY > curFeetY && (postProbeY - curFeetY) <= effectiveStepUp && (this.player.velY || 0) <= 0.1) {
+          if (isProtectedGlbMap && this.map.getCeilingHeightAt && (this.map.getCeilingHeightAt(this.player.pos.x, this.player.pos.z, postProbeY) - postProbeY < colHeight)) {
+            this.player.pos.x = subPrevX;
+            this.player.pos.z = subPrevZ;
+          } else {
+            this.player.pos.y = postProbeY;
+          }
         }
       }
     } else {
@@ -3217,7 +3287,8 @@ class StandoffEngine {
     }
 
     const gy = getY(this.player.pos.x, this.player.pos.z, preGravY);
-    if (isGlb && gy > preGravY + MAX_STEP_UP) {
+    const vertStepCap = isProtectedGlbMap ? (this.player.grounded ? MAX_STEP_UP : 0.22) : MAX_STEP_UP;
+    if (isGlb && gy > preGravY + vertStepCap) {
       this.player.grounded = false;
     } else if (this.player.pos.y <= gy) {
       this.player.pos.y = gy;
@@ -3227,9 +3298,18 @@ class StandoffEngine {
       this.player.grounded = false;
     }
 
-    if (isGlb && this.map.mapBounds && this.player.pos.y < this.map.mapBounds.minY - 3.0) {
+    const mb = this.map.mapBounds;
+    const oobFloorY = (isProtectedGlbMap && mb && Number.isFinite(mb.oobMinY)) ? mb.oobMinY : (mb ? mb.minY - 3.0 : -Infinity);
+    const isOutOfProtectedBounds = isProtectedGlbMap && mb && (
+      !Number.isFinite(this.player.pos.x) || !Number.isFinite(this.player.pos.y) || !Number.isFinite(this.player.pos.z) ||
+      this.player.pos.x < mb.minX - 0.5 || this.player.pos.x > mb.maxX + 0.5 ||
+      this.player.pos.z < mb.minZ - 0.5 || this.player.pos.z > mb.maxZ + 0.5 ||
+      this.player.pos.y < oobFloorY
+    );
+    if ((isGlb && mb && this.player.pos.y < oobFloorY) || isOutOfProtectedBounds) {
       const fallbackSpawn = this.map.spawns?.[this.player.team]?.[0] || { x: 0, z: 0 };
-      const safeY = getY(fallbackSpawn.x, fallbackSpawn.z, 4.0);
+      const safeRefY = (isProtectedGlbMap && Number.isFinite(fallbackSpawn.y)) ? fallbackSpawn.y + 0.25 : 4.0;
+      const safeY = getY(fallbackSpawn.x, fallbackSpawn.z, safeRefY);
       this.player.pos.set(fallbackSpawn.x, safeY, fallbackSpawn.z);
       this.player.velX = 0;
       this.player.velY = 0;
