@@ -6,7 +6,6 @@ import {
   isolateMaterials,
   resetManualBoneOffsets,
   stabilizeLeftArmRig,
-  normalizeLimbAndHandFibers,
   purgeLegacyCharactersAndBots,
   loadGlbCached,
   resolveWeaponPreset,
@@ -1051,6 +1050,8 @@ function _alignForearmTwistToHand(foreArm, handBone, targetHandWorldQuat, foreRe
 export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh, onModelMounted = null } = {}) {
   purgeLegacyCharactersAndBots(null);
   const root = new THREE.Group();
+  // The IK helpers reuse the module-level quaternion during the elbow solve.
+  const socketTargetWorld = new THREE.Quaternion();
   root.name = 'newOperator_cyberpunk_v1';
 
   const deathPivot = new THREE.Group();
@@ -1814,7 +1815,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     deathPivot.updateMatrixWorld(true);
     deathPivot.getWorldQuaternion(_qRoot);
     _qWeaponW.setFromEuler(_eWeapon);
-    _qTargetWorld.multiplyQuaternions(_qRoot, _qWeaponW).normalize();
+    socketTargetWorld.multiplyQuaternions(_qRoot, _qWeaponW).normalize();
 
     const rightArmDriven = (bones.rightArm && drivenBonesSet.has(bones.rightArm))
       || (bones.rightForeArm && drivenBonesSet.has(bones.rightForeArm))
@@ -1823,7 +1824,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     if (!rightArmDriven) {
       if (hasRightSocketCalibrated && bones.rightHand) {
         // Back off wrist target from desired grip center using calibrated palm offset inside weaponSocket
-        _vPalmWorld.copy(_rightPalmOffsetLocal).applyQuaternion(_qTargetWorld);
+        _vPalmWorld.copy(_rightPalmOffsetLocal).applyQuaternion(socketTargetWorld);
         deathPivot.localToWorld(_vRightGripW);
         _vWristTarget.copy(_vRightGripW).sub(_vPalmWorld);
 
@@ -1840,7 +1841,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           );
         }
         // Lock real bones.rightHand orientation deterministically -> carries weaponSocket + equipped mesh!
-        _qHandTargetW.copy(rightSocketBaseQuat).invert().premultiply(_qTargetWorld);
+        _qHandTargetW.copy(rightSocketBaseQuat).invert().premultiply(socketTargetWorld);
         _setBoneWorldQuaternion(bones.rightHand, _qHandTargetW);
         _alignForearmTwistToHand(
           bones.rightForeArm,
@@ -1851,7 +1852,6 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           isLobby ? 0.68 : 0.55
         );
         if (isLobby) {
-          normalizeLimbAndHandFibers(clonedScene, 'lobby');
           _alignWeaponInSocket(true);
         }
 
@@ -1874,7 +1874,6 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
         weaponSocket.rotation.copy(_eWeapon);
       }
     } else if (isLobby) {
-      normalizeLimbAndHandFibers(clonedScene, 'lobby');
       _alignWeaponInSocket(true);
     }
 
@@ -1906,8 +1905,8 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
         if (hasLeftSocketCalibrated) {
           _eWeapon.set(0.08, -0.22, 0.18, 'YXZ');
           _qOrient.setFromEuler(_eWeapon);
-          _qTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
-          _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(_qTargetWorld);
+          socketTargetWorld.multiplyQuaternions(_qRoot, _qOrient).normalize();
+          _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(socketTargetWorld);
           _setBoneWorldQuaternion(bones.leftHand, _qHandTargetW);
           _alignForearmTwistToHand(
             bones.leftForeArm,
@@ -1931,8 +1930,8 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
               _eWeapon.set(0.09, -1.16, 1.32, 'YXZ');
             }
             _qOrient.setFromEuler(_eWeapon);
-            _qTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
-            _vPalmWorld.copy(_leftPalmCupLocal).applyQuaternion(_qTargetWorld);
+            socketTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
+            _vPalmWorld.copy(_leftPalmCupLocal).applyQuaternion(socketTargetWorld);
           } else {
             _vPalmWorld.set(0, 0, 0);
           }
@@ -1950,7 +1949,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
             leftLen2
           );
           if (hasLeftSocketCalibrated) {
-            _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(_qTargetWorld);
+            _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(socketTargetWorld);
             _setBoneWorldQuaternion(bones.leftHand, _qHandTargetW);
             _alignForearmTwistToHand(
               bones.leftForeArm,
@@ -1983,8 +1982,8 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           if (hasLeftSocketCalibrated) {
             _eWeapon.set(0.10, -0.78, 0.92, 'YXZ');
             _qOrient.setFromEuler(_eWeapon);
-            _qTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
-            _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(_qTargetWorld);
+            socketTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
+            _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(socketTargetWorld);
             _setBoneWorldQuaternion(bones.leftHand, _qHandTargetW);
             _alignForearmTwistToHand(
               bones.leftForeArm,
@@ -2006,8 +2005,8 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
             _eWeapon.set(0.09, -1.16, 1.32, 'YXZ');
           }
           _qOrient.setFromEuler(_eWeapon);
-          _qTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
-          _vPalmWorld.copy(_leftPalmCupLocal).applyQuaternion(_qTargetWorld);
+          socketTargetWorld.multiplyQuaternions(_qWeaponW, _qOrient).normalize();
+          _vPalmWorld.copy(_leftPalmCupLocal).applyQuaternion(socketTargetWorld);
         } else {
           _vPalmWorld.set(0, 0, 0);
         }
@@ -2040,7 +2039,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           leftLen2
         );
         if (hasLeftSocketCalibrated) {
-          _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(_qTargetWorld);
+          _qHandTargetW.copy(leftSocketBaseQuat).invert().premultiply(socketTargetWorld);
           _setBoneWorldQuaternion(bones.leftHand, _qHandTargetW);
           _alignForearmTwistToHand(
             bones.leftForeArm,
@@ -2054,16 +2053,8 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
           _applyRootAxisDelta(bones.leftHand, root, _axisY, isLobby ? -0.28 : -0.18);
           _applyRootAxisDelta(bones.leftHand, root, _axisZ, 0.48);
         }
-        if (isLobby) {
-          normalizeLimbAndHandFibers(clonedScene, 'lobby');
-        }
         _applyFingerCurl(bones.leftFingers, leftCurlAxes, isPistol ? 0.88 : 0.78);
       }
-    }
-
-    if (isLobby) {
-      normalizeLimbAndHandFibers(clonedScene, 'lobby');
-      _alignWeaponInSocket(true);
     }
 
     // 7. Grounded leg stride, slide, crouch, jump & sprint articulation (boots stay planted at y = 0)
@@ -2310,12 +2301,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
     weaponAttachment: {
       update(_dt) {
         if (!clonedScene) return;
-        if (!firstPersonEnabled && lastWasLobby) {
-          normalizeLimbAndHandFibers(clonedScene, 'lobby');
-          _alignWeaponInSocket(true);
-        } else {
-          _alignWeaponInSocket(false);
-        }
+        _alignWeaponInSocket(!firstPersonEnabled && lastWasLobby);
       },
     },
     getWeaponMesh: () => currentWeaponMesh,
