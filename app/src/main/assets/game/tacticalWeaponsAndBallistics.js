@@ -30,8 +30,8 @@ export const AK47_GLB_CONFIG = {
   timeoutMs: 18000,
   targetLength: 0.94,
   firstPerson: {
-    scale: 0.94,
-    position: { x: 0.0, y: -0.008, z: -0.008 },
+    scale: 1.0,
+    position: { x: 0.0, y: 0.0, z: 0.0 },
     rotation: { x: 0.0, y: 0.0, z: 0.0 },
   },
   inspect: {
@@ -606,6 +606,7 @@ function _computeAk47Alignment(rawScene, animations = []) {
     // Orient barrel tip toward -Z and buttstock toward +Z using world-Y rotation (immune to XYZ gimbal lock)
     const { box, pts, namedMuzzleZ, namedStockZ } = sample;
     const lenZ = Math.max(0.001, box.max.z - box.min.z);
+    const midZ = (box.min.z + box.max.z) * 0.5;
     let flipForward = false;
 
     if (namedMuzzleZ.length > 0 && namedStockZ.length > 0) {
@@ -613,27 +614,61 @@ function _computeAk47Alignment(rawScene, animations = []) {
       const avgStk = namedStockZ.reduce((a, b) => a + b, 0) / namedStockZ.length;
       if (avgMuz > avgStk) flipForward = true;
     } else {
-      const cutFront = box.min.z + lenZ * 0.12;
-      const cutBack = box.max.z - lenZ * 0.12;
-      let minZLo = Infinity, minZHi = -Infinity;
-      let maxZLo = Infinity, maxZHi = -Infinity;
+      // Multi-signal detection for unnamed or differently rigged AK GLBs:
+      // 1) Front 24% (barrel tip + front sight) vs Rear 24% (thick sloped buttstock) cross-section & mass
+      // 2) Skeletal magazine/trigger Z position relative to midpoint (mag & trigger always sit toward rear half; long barrel extends ahead)
+      const cutFront = box.min.z + lenZ * 0.24;
+      const cutBack = box.max.z - lenZ * 0.24;
+      let minZMinX = Infinity, minZMaxX = -Infinity, minZMinY = Infinity, minZMaxY = -Infinity, minZCount = 0;
+      let maxZMinX = Infinity, maxZMaxX = -Infinity, maxZMinY = Infinity, maxZMaxY = -Infinity, maxZCount = 0;
       for (let i = 0; i < pts.length; i += 3) {
+        const px = pts[i];
         const py = pts[i + 1];
         const pz = pts[i + 2];
         if (pz <= cutFront) {
-          if (py < minZLo) minZLo = py;
-          if (py > minZHi) minZHi = py;
+          if (px < minZMinX) minZMinX = px;
+          if (px > minZMaxX) minZMaxX = px;
+          if (py < minZMinY) minZMinY = py;
+          if (py > minZMaxY) minZMaxY = py;
+          minZCount++;
         }
         if (pz >= cutBack) {
-          if (py < maxZLo) maxZLo = py;
-          if (py > maxZHi) maxZHi = py;
+          if (px < maxZMinX) maxZMinX = px;
+          if (px > maxZMaxX) maxZMaxX = px;
+          if (py < maxZMinY) maxZMinY = py;
+          if (py > maxZMaxY) maxZMaxY = py;
+          maxZCount++;
         }
       }
-      const spanMinZ = (minZHi > minZLo) ? (minZHi - minZLo) : 0;
-      const spanMaxZ = (maxZHi > maxZLo) ? (maxZHi - maxZLo) : 0;
-      // Thin barrel tip is narrower vertically than tall buttstock plate
-      if (spanMinZ > 0 && spanMaxZ > 0 && spanMinZ > spanMaxZ * 1.18) {
+      const areaMinZ = (minZMaxY > minZMinY && minZMaxX > minZMinX)
+        ? (minZMaxY - minZMinY) * Math.max(0.01, minZMaxX - minZMinX)
+        : 0;
+      const areaMaxZ = (maxZMaxY > maxZMinY && maxZMaxX > maxZMinX)
+        ? (maxZMaxY - maxZMinY) * Math.max(0.01, maxZMaxX - maxZMinX)
+        : 0;
+
+      const magBone = _findNodeByRegex(probeWrap, /^magazine_02$|magazine|trigger_03|trigger|grip/i);
+      let magBias = 0;
+      if (magBone) {
+        probeWrap.updateMatrixWorld(true);
+        const mz = magBone.getWorldPosition(new THREE.Vector3()).z;
+        if (Number.isFinite(mz)) {
+          // If gun faces -Z, barrel extends further toward minZ than stock toward maxZ, so mag sits closer to maxZ (mz > midZ - lenZ*0.08).
+          // If reversed (+Z forward), mag sits closer to minZ (mz < midZ - lenZ*0.02).
+          magBias = (midZ - mz) / lenZ; // positive if mag/trigger is toward minZ -> barrel pointing +Z -> flip!
+        }
+      }
+
+      if (magBias > 0.05) {
         flipForward = true;
+      } else if (magBias < -0.05) {
+        flipForward = false;
+      } else if (areaMinZ > 0 && areaMaxZ > 0) {
+        const minScore = areaMinZ * (0.6 + minZCount / Math.max(1, pts.length / 3));
+        const maxScore = areaMaxZ * (0.6 + maxZCount / Math.max(1, pts.length / 3));
+        if (minScore > maxScore * 1.12) {
+          flipForward = true;
+        }
       }
     }
 
@@ -671,7 +706,7 @@ function _computeAk47Alignment(rawScene, animations = []) {
         muzRefSum += py;
         muzRefCnt++;
       }
-      if (pz >= preMidZ - preLenZ * 0.20 && pz <= preMidZ + preLenZ * 0.22) {
+      if (pz >= preMidZ - preLenZ * 0.22 && pz <= preMidZ + preLenZ * 0.24) {
         if (py < bodyMinY) bodyMinY = py;
         if (py > bodyMaxY) bodyMaxY = py;
       }
@@ -681,7 +716,7 @@ function _computeAk47Alignment(rawScene, animations = []) {
       const barrelRefY = muzRefSum / muzRefCnt;
       const upSpan = bodyMaxY - barrelRefY;
       const downSpan = barrelRefY - bodyMinY;
-      if (upSpan > downSpan * 1.35) {
+      if (upSpan > downSpan * 1.15) {
         isUpsideDown = true;
       }
     }
@@ -691,7 +726,7 @@ function _computeAk47Alignment(rawScene, animations = []) {
       probeWrap.updateMatrixWorld(true);
       const sy = shutterNode.getWorldPosition(new THREE.Vector3()).y;
       const my = magNode.getWorldPosition(new THREE.Vector3()).y;
-      if (Number.isFinite(sy) && Number.isFinite(my) && sy < my - 0.001) {
+      if (Number.isFinite(sy) && Number.isFinite(my) && sy < my - 0.005) {
         isUpsideDown = true;
       }
     }
@@ -1975,6 +2010,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
 
   const sideSkinnedMats = [skinMat];
   let akGlbController = null;
+  let akFallbackGroup = null;
   let unsubAk47Ready = null;
   const onModelMountedCallbacks = new Set();
   if (typeof options.onModelMounted === 'function') {
@@ -1982,14 +2018,104 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
   }
 
   // ===========================================================================
-  // 1. AK-47 / AKM — Exclusivamente modelo animado ak_47.glb (sem fallback primitivo)
+  // 1. AK-47 / AKM — Fallback imediato detalhado + troca automática para ak_47.glb
   // ===========================================================================
   if (spec.id === 'ak47') {
+    if (!isAk47GlbReady()) {
+      akFallbackGroup = new THREE.Group();
+      akFallbackGroup.name = 'ak47_immediate_fallback';
+
+      const akRec = new THREE.Mesh(
+        createExtrudedProfile(
+          [
+            [-0.01, -0.020],
+            [-0.01, 0.044],
+            [0.24, 0.046],
+            [0.26, 0.036],
+            [0.26, -0.018],
+            [0.01, -0.022],
+          ],
+          0.036,
+          0.004
+        ),
+        skinMat
+      );
+      akFallbackGroup.add(akRec);
+
+      const akStock = new THREE.Mesh(
+        createExtrudedProfile(
+          [
+            [-0.235, -0.082],
+            [-0.235, -0.004],
+            [-0.005, 0.032],
+            [-0.005, -0.016],
+          ],
+          0.030,
+          0.004
+        ),
+        skin.numericId > 0 ? skinMat : woodMat
+      );
+      akFallbackGroup.add(akStock);
+
+      const akHandguard = new THREE.Mesh(
+        createExtrudedProfile(
+          [
+            [0.26, -0.014],
+            [0.26, 0.038],
+            [0.45, 0.036],
+            [0.45, -0.012],
+          ],
+          0.032,
+          0.005
+        ),
+        skin.numericId > 0 ? skinMat : woodMat
+      );
+      akFallbackGroup.add(akHandguard);
+
+      const akBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.011, 0.44, 12), darkMetal);
+      akBarrel.rotation.x = Math.PI * 0.5;
+      akBarrel.position.set(0, 0.018, -0.48);
+      akFallbackGroup.add(akBarrel);
+
+      const akGasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0085, 0.16, 10), gunmetal);
+      akGasTube.rotation.x = Math.PI * 0.5;
+      akGasTube.position.set(0, 0.036, -0.41);
+      akFallbackGroup.add(akGasTube);
+
+      const akFrontSight = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.032, 0.022), darkMetal);
+      akFrontSight.position.set(0, 0.034, -0.63);
+      akFallbackGroup.add(akFrontSight);
+
+      const akGrip = new THREE.Mesh(new THREE.CapsuleGeometry(0.016, 0.095, 6, 10), polymer);
+      akGrip.rotation.x = 0.28;
+      akGrip.position.set(0, -0.068, -0.055);
+      akFallbackGroup.add(akGrip);
+
+      const akMag = new THREE.Mesh(
+        createExtrudedProfile(
+          [
+            [0.145, -0.018],
+            [0.195, -0.018],
+            [0.235, -0.175],
+            [0.205, -0.190],
+            [0.165, -0.175],
+            [0.138, -0.045],
+          ],
+          0.025,
+          0.003
+        ),
+        darkMetal
+      );
+      akFallbackGroup.add(akMag);
+      applyUnifiedWeaponSkinUVs(akFallbackGroup, [skinMat]);
+      root.add(akFallbackGroup);
+    }
+
     muzzlePoint.position.set(0, 0.018, -0.70);
     ejectPos.set(0.028, 0.034, -0.195);
     leftGripAnchor.set(-0.008, -0.036, -0.40);
     rightGripAnchor.set(0.015, -0.056, -0.055);
-    adsPose = { x: 0.0, y: -0.055, z: -0.22, rx: 0, ry: 0 };
+    adsPose = { x: 0.0, y: -0.062, z: -0.25, rx: 0, ry: 0 };
 
   // ===========================================================================
   // 2. M4A1-S & M16A2 — Silhuetas autênticas diferenciadas (Carabina tática
@@ -2336,8 +2462,8 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     leftGripAnchor.set(-0.008, -0.036, isM16 ? -0.45 : -0.40);
     rightGripAnchor.set(0.015, -0.054, -0.056);
     adsPose = isM16
-      ? { x: 0.0, y: -0.106, z: -0.21, rx: 0, ry: 0 }
-      : { x: 0.0, y: -0.098, z: -0.22, rx: 0, ry: 0 };
+      ? { x: 0.0, y: -0.085, z: -0.28, rx: 0, ry: 0 }
+      : { x: 0.0, y: -0.084, z: -0.26, rx: 0, ry: 0 };
 
   // ===========================================================================
   // 3. AWM SNIPER — Chassi Thumbhole AI, cano canelado (fluted), freio de boca
@@ -2688,7 +2814,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.034, 0.038, -0.12);
     leftGripAnchor.set(-0.008, -0.042, -0.35);
     rightGripAnchor.set(0.015, -0.048, -0.042);
-    adsPose = { x: 0.0, y: -0.100, z: -0.22, rx: 0, ry: 0 };
+    adsPose = { x: 0.0, y: -0.096, z: -0.29, rx: 0, ry: 0 };
 
   // ===========================================================================
   // 4. DESERT EAGLE MARK XIX .50 AE — Cano fixo poligonal massivo com trilho
@@ -2976,7 +3102,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.026, 0.046, -0.158);
     rightGripAnchor.set(0.017, -0.062, -0.080);
     leftGripAnchor.set(-0.020, -0.078, -0.090);
-    adsPose = { x: 0.0, y: -0.068, z: -0.24, rx: 0.005, ry: 0 };
+    adsPose = { x: 0.0, y: -0.066, z: -0.25, rx: 0.005, ry: 0 };
 
   // ===========================================================================
   // 5. USP-S TÁTICO (HK USP-45 — Slide angular chanfrado, trava S/F com pontos
@@ -3132,7 +3258,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.022, 0.042, -0.150);
     rightGripAnchor.set(0.015, -0.056, -0.082);
     leftGripAnchor.set(-0.018, -0.072, -0.090);
-    adsPose = { x: 0.0, y: -0.064, z: -0.23, rx: 0.005, ry: 0 };
+    adsPose = { x: 0.0, y: -0.062, z: -0.24, rx: 0.005, ry: 0 };
 
   // ===========================================================================
   // 6. G22 (Glock 22 Gen5 — Slide chanfrado, pino de segurança, gatilho c/ trava)
@@ -3249,7 +3375,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.022, 0.042, -0.145);
     rightGripAnchor.set(0.015, -0.056, -0.082);
     leftGripAnchor.set(-0.018, -0.070, -0.090);
-    adsPose = { x: 0.0, y: -0.062, z: -0.23, rx: 0.005, ry: 0 };
+    adsPose = { x: 0.0, y: -0.059, z: -0.24, rx: 0.005, ry: 0 };
 
   // ===========================================================================
   // 7. MP7A1 PDW
@@ -3384,7 +3510,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.025, 0.032, -0.180);
     leftGripAnchor.set(-0.014, -0.065, -0.312);
     rightGripAnchor.set(0.015, -0.056, -0.115);
-    adsPose = { x: 0.0, y: -0.072, z: -0.22, rx: 0, ry: 0 };
+    adsPose = { x: 0.0, y: -0.068, z: -0.25, rx: 0, ry: 0 };
 
   // ===========================================================================
   // 8. FN P90 BULLPUP (Chassi thumbhole, carregador superior transparente, mira reflex circular)
@@ -3523,7 +3649,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.026, 0.024, -0.180);
     leftGripAnchor.set(-0.012, -0.050, -0.285);
     rightGripAnchor.set(0.015, -0.046, -0.135);
-    adsPose = { x: 0.0, y: -0.094, z: -0.22, rx: 0, ry: 0 };
+    adsPose = { x: 0.0, y: -0.112, z: -0.26, rx: 0, ry: 0 };
 
   // ===========================================================================
   // 9. SM1014 / BENELLI M4 (Escopeta tática)
@@ -3675,7 +3801,7 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     ejectPos.set(0.026, 0.026, -0.185);
     leftGripAnchor.set(-0.008, -0.036, -0.42);
     rightGripAnchor.set(0.015, -0.056, -0.038);
-    adsPose = { x: 0.0, y: -0.064, z: -0.24, rx: 0, ry: 0 };
+    adsPose = { x: 0.0, y: -0.057, z: -0.27, rx: 0, ry: 0 };
   }
 
   // Normaliza UVs apenas para armas procedurais (nunca sobrescreve UVs do ak_47.glb)
@@ -3691,14 +3817,21 @@ export function buildDetailedWeaponMesh(weaponId = 'ak47', skinId = 0, options =
     const hasCustomSkin = skin.numericId > 0;
     const attachAk47Glb = (gltfData) => {
       if (!gltfData?.scene || isDisposed || root.userData?._disposed || akGlbController) return false;
+      if (akFallbackGroup) {
+        if (akFallbackGroup.parent) akFallbackGroup.parent.remove(akFallbackGroup);
+        try { disposeObject3D(akFallbackGroup); } catch {}
+        akFallbackGroup = null;
+      }
       const ctrl = instantiateAk47Glb(gltfData, viewMode, skinMat, hasCustomSkin);
       akGlbController = ctrl;
       root.add(ctrl.instance);
 
       const align = gltfData.alignment;
-      if (align?.muzzlePos) muzzlePoint.position.copy(align.muzzlePos);
-      if (align?.rightGripAnchor) rightGripAnchor.copy(align.rightGripAnchor);
-      if (align?.leftGripAnchor) leftGripAnchor.copy(align.leftGripAnchor);
+      const sc = ctrl.instance.scale.x || 1;
+      const off = ctrl.instance.position;
+      if (align?.muzzlePos) muzzlePoint.position.copy(align.muzzlePos).multiplyScalar(sc).add(off);
+      if (align?.rightGripAnchor) rightGripAnchor.copy(align.rightGripAnchor).multiplyScalar(sc).add(off);
+      if (align?.leftGripAnchor) leftGripAnchor.copy(align.leftGripAnchor).multiplyScalar(sc).add(off);
 
       root.userData.ak47GlbLoaded = true;
       root.userData.ak47GlbNode = ctrl.instance;
@@ -4163,16 +4296,12 @@ export class TacticalBallisticsController {
 
     if (this.isReloading) {
       this.reloadTimer -= dt;
-      if (this.activeWeaponRig?.magGroup) {
-        const prog = 1 - Math.max(0, this.reloadTimer / this.activeWeaponRig.spec.reloadTime);
-        const dirSign = this.activeWeaponRig.spec?.id === 'p90' ? 1 : -1;
-        this.activeWeaponRig.magGroup.position.y = dirSign * Math.sin(prog * Math.PI) * 0.14;
-      }
       if (this.reloadTimer <= 0) {
         this.isReloading = false;
         this.ammoInMag = this.activeWeaponRig.spec.magSize;
         if (this.activeWeaponRig?.magGroup) {
-          this.activeWeaponRig.magGroup.position.y = 0;
+          this.activeWeaponRig.magGroup.position.set(0, 0, 0);
+          this.activeWeaponRig.magGroup.visible = true;
         }
         if (this.onAmmoChange) {
           this.onAmmoChange(this.ammoInMag, this.activeWeaponRig.spec.magSize, false);

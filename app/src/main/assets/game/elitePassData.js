@@ -49,8 +49,8 @@ export const AVATARS_CATALOG = [
   },
   {
     id: 13,
-    key: 'avatar_valkyrie_wing',
-    name: 'Asa de Valquíria',
+    key: 'avatar_raven_tactical',
+    name: 'Asa Estratégica',
     passExclusive: true,
     rarity: 'Legendary',
     bg: '#081b2e',
@@ -114,7 +114,7 @@ export const ELITE_PASS_TIERS = [
   {
     tier: 6, xpRequired: 2400,
     free: { type: 'weapon_skin', weaponId: 'mp7', skinId: 86, statTrack: false, label: 'MP7 Carbono Âmbar', rarity: 'Epic' },
-    paid: { type: 'agent', agentId: 'ct_valkyrie_prime', label: 'Agente Valquíria Prime (CT)', rarity: 'Legendary' },
+    paid: { type: 'coins', amount: 1200, label: '1.200 Coins Táticos', rarity: 'Legendary' },
   },
   {
     tier: 7, xpRequired: 2880,
@@ -136,11 +136,11 @@ export const ELITE_PASS_TIERS = [
     free: { type: 'avatar', avatarKey: 'avatar_wolf_crest', label: 'Avatar Alcateia Ônix', rarity: 'Epic' },
     paid: {
       type: 'bundle',
-      label: 'Baioneta M9 Rubi Dracônico + Asa Valquíria',
+      label: 'Baioneta M9 Rubi Dracônico + Asa Estratégica',
       rarity: 'Legendary',
       items: [
         { type: 'weapon_skin', weaponId: 'm9_bayonet', skinId: 88, statTrack: true },
-        { type: 'avatar', avatarKey: 'avatar_valkyrie_wing' },
+        { type: 'avatar', avatarKey: 'avatar_raven_tactical' },
       ],
     },
   },
@@ -167,7 +167,7 @@ export const ELITE_PASS_TIERS = [
   {
     tier: 15, xpRequired: 6720,
     free: { type: 'gold', amount: 85, label: '85 Golds', rarity: 'Epic' },
-    paid: { type: 'agent', agentId: 'tr_oni_samurai', label: 'Agente Oni Samurai (TR)', rarity: 'Arcane' },
+    paid: { type: 'gold', amount: 220, label: '220 Golds Protocolo Corvo', rarity: 'Arcane' },
   },
   {
     tier: 16, xpRequired: 7200,
@@ -194,10 +194,10 @@ export const ELITE_PASS_TIERS = [
     free: { type: 'weapon_skin', weaponId: 'm9_bayonet', skinId: 86, statTrack: true, label: 'M9 Bayonet Carbono Âmbar', rarity: 'Legendary' },
     paid: {
       type: 'bundle',
-      label: 'Phantom Specter + AKR & Karambit Corvo Ápice',
+      label: 'AKR & Karambit Corvo Ápice + 180 Golds',
       rarity: 'Arcane',
       items: [
-        { type: 'agent', agentId: 'ct_phantom_specter' },
+        { type: 'gold', amount: 180 },
         { type: 'weapon_skin', weaponId: 'akr', skinId: 92, statTrack: true },
         { type: 'weapon_skin', weaponId: 'karambit', skinId: 92, statTrack: true },
       ],

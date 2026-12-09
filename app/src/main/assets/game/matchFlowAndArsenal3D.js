@@ -124,15 +124,14 @@ export function applyShoulderStancePose(rig, weaponObj, stance = 'shoulder_guard
     leftArm.glove?.setGrip?.(0.84);
   }
 
-  // Encaixa a arma apoiada no ombro direito
   if (weaponObj) {
     weaponObj.visible = true;
     const mountParent = rightArm?.handMount || rightArm?.end || rig.chest || rig.root;
     if (weaponObj.parent !== mountParent) {
       mountParent.add(weaponObj);
     }
-    weaponObj.position.set(0.02, -0.16, 0.24);
-    weaponObj.rotation.set(0.18, Math.PI, stance === 'shoulder_canted' ? -0.22 : -0.08);
+    weaponObj.position.set(0.02, -0.16, -0.18);
+    weaponObj.rotation.set(0.12, 0, stance === 'shoulder_canted' ? -0.22 : -0.08);
   }
 }
 
@@ -1005,7 +1004,7 @@ export class KnifeEquipAnimator {
       }
 
       if (this.knifeRig.leftHandlePivot && this.knifeRig.rightHandlePivot) {
-        const fan = Math.sin(t * Math.PI * 2.5) * 1.12 * (1 - t * 0.35);
+        const fan = Math.abs(Math.sin(t * Math.PI * 2.5)) * 1.18 * (1 - t * 0.30);
         this.knifeRig.leftHandlePivot.rotation.x = fan;
         this.knifeRig.rightHandlePivot.rotation.x = -fan;
       }

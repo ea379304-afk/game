@@ -1632,15 +1632,15 @@ function _buildLegacyGeometricFallbackUnused(skinKey, catalogAgent, resolvedGlov
       currentWeaponMesh.visible = true;
       const mode = currentWeaponMesh.userData?.handMode || 'rifle';
       if (mode === 'pistol') {
-        weaponMount.position.set(-0.11, 0.03 + breath * 0.004, 0.27);
-        weaponMount.rotation.set(-0.22 + breath * 0.015, 0.28, 0.04);
+        weaponMount.position.set(-0.08, 0.04 + breath * 0.004, 0.265);
+        weaponMount.rotation.set(-0.20 + breath * 0.015, 0.44, 0.04);
       } else if (mode === 'knife' || mode === 'nade') {
-        weaponMount.position.set(-0.19, 0.03 + breath * 0.004, 0.27);
-        weaponMount.rotation.set(-0.10 + breath * 0.012, 0.22, -0.08);
+        weaponMount.position.set(-0.17, 0.03 + breath * 0.004, 0.27);
+        weaponMount.rotation.set(-0.08 + breath * 0.012, 0.24, -0.06);
       } else {
-        // Rifle/SMG/AWM posicionado claramente à frente do colete sem encostar no tórax
-        weaponMount.position.set(-0.10, -0.01 + breath * 0.004, 0.255);
-        weaponMount.rotation.set(0.24 + breath * 0.012, 0.88, -0.10);
+        // Rifle/SMG/AWM na diagonal baixa sobre o peito (coronha encaixada no ombro direito)
+        weaponMount.position.set(-0.04, 0.01 + breath * 0.004, 0.255);
+        weaponMount.rotation.set(0.32 + breath * 0.012, 1.04, -0.08);
       }
     }
     alignArmsToCurrentWeapon(breath);
@@ -1665,14 +1665,14 @@ function _buildLegacyGeometricFallbackUnused(skinKey, catalogAgent, resolvedGlov
       currentWeaponMesh.visible = true;
       const mode = currentWeaponMesh.userData?.handMode || 'rifle';
       if (mode === 'pistol') {
-        weaponMount.position.set(-0.04, (aiming ? 0.11 : 0.08) + recoil * 0.012, 0.26 - recoil * 0.03);
-        weaponMount.rotation.set(-0.02 - recoil * 0.18, 0.06, 0);
+        weaponMount.position.set(-0.05, (aiming ? 0.11 : 0.08) + recoil * 0.012, 0.26 - recoil * 0.03);
+        weaponMount.rotation.set(-0.02 - recoil * 0.18, aiming ? 0.02 : 0.08, 0);
       } else if (mode === 'knife' || mode === 'nade') {
         weaponMount.position.set(-0.16, 0.06 + recoil * 0.012, 0.26 - recoil * 0.03);
-        weaponMount.rotation.set(-0.10 - recoil * 0.45, 0.14, -0.06);
+        weaponMount.rotation.set(-0.10 - recoil * 0.45, 0.12, -0.06);
       } else {
         weaponMount.position.set(-0.09, (aiming ? 0.09 : 0.06) + recoil * 0.012, 0.225 - recoil * 0.03);
-        weaponMount.rotation.set(-0.02 - recoil * 0.14, aiming ? 0.24 : 0.34, 0);
+        weaponMount.rotation.set(-0.02 - recoil * 0.14, aiming ? 0.08 : 0.22, 0);
       }
     }
     alignArmsToCurrentWeapon(0);

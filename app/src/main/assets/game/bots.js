@@ -3,6 +3,7 @@ import { WEAPONS, ARMS_RACE_LADDER } from './weapons.js';
 import { buildSkinCharacter } from './characters.js';
 import { AGENT_SKINS, GLOVE_SKINS, SKINS_CATALOG_40 } from './skinsData.js';
 import { disposeObject3D } from './skinMaterial.js';
+import { purgeLegacyCharactersAndBots } from './fps-rig-ak47-fix.js';
 import {
   hasLineOfSight,
   intersectRayColliders,
@@ -100,6 +101,8 @@ export class BotManager {
       walkPhase: 0,
       speed: 0,
       crouching: false,
+      sprinting: false,
+      sliding: false,
       aiming: false,
       recoil: 0,
       reloading: false,
@@ -107,6 +110,7 @@ export class BotManager {
       grounded: true,
       vy: 0,
       aimPitch: 0,
+      lean: 0,
       hitReact: 0,
       dt: 0.016,
     };
@@ -158,6 +162,8 @@ export class BotManager {
     args.walkPhase = walkPhase;
     args.speed = bot._currentSpeed;
     args.crouching = !!crouching;
+    args.sprinting = !crouching && !aiming && grounded && bot._currentSpeed > 4.6;
+    args.sliding = false;
     args.aiming = !!aiming;
     args.recoil = recoil || 0;
     args.reloading = reloading;
@@ -165,6 +171,7 @@ export class BotManager {
     args.grounded = grounded;
     args.vy = vy;
     args.aimPitch = aimPitch;
+    args.lean = 0;
     args.hitReact = bot.hitPulse || 0;
     args.dt = safeDt;
     try {
@@ -222,6 +229,7 @@ export class BotManager {
     this.teamIntel.CT.threatPos = null;
     this.teamIntel.CT.threatTime = -30;
     this.teamIntel.CT.clearedZones.clear();
+    purgeLegacyCharactersAndBots(this.scene);
   }
 
   spawnTeams({
@@ -234,6 +242,7 @@ export class BotManager {
     ctAgentSkin,
     trAgentSkin,
   }) {
+    purgeLegacyCharactersAndBots(this.scene);
     this.clearBots();
     const rawSize = Math.round(Number(teamSize) || 5);
     const effectiveSize = Math.max(5, Math.min(15, rawSize));
@@ -249,10 +258,12 @@ export class BotManager {
       return copy;
     };
 
-    const ctPool = shuffle(AGENT_SKINS.filter((a) => a.side === 'CT' && (!ctAgentSkin || a.id !== ctAgentSkin.id)));
-    const trPool = shuffle(AGENT_SKINS.filter((a) => a.side === 'TR' && (!trAgentSkin || a.id !== trAgentSkin.id)));
-    const fullCtFallback = shuffle(AGENT_SKINS.filter((a) => a.side === 'CT'));
-    const fullTrFallback = shuffle(AGENT_SKINS.filter((a) => a.side === 'TR'));
+    const activeAgent = AGENT_SKINS[0] || {
+      id: 'cyberpunk_operator_v1',
+      name: 'Operador Novo Base',
+      side: 'BOTH',
+      archetype: 'cyberpunk_operator_v1',
+    };
     const glovePool = shuffle(GLOVE_SKINS);
     const botSeedOffset = Math.floor(Math.random() * 100);
 
@@ -261,7 +272,6 @@ export class BotManager {
     const createRoster = (team, count, names) => {
       const spawns = this.map?.spawns?.[team];
       if (!spawns || !spawns.length) return;
-      const primaryPool = team === 'CT' ? (ctPool.length ? ctPool : fullCtFallback) : (trPool.length ? trPool : fullTrFallback);
       for (let i = 0; i < count; i++) {
         const slotIdx = i + (team === playerTeam ? 1 : 0);
         const sp = spawns[slotIdx % spawns.length];
@@ -297,7 +307,7 @@ export class BotManager {
         const ladderIdx = prev ? (prev.ladderIdx || 0) : 0;
         const weaponId = this._pickBotWeapon(team, roundNumber, gameMode, ladderIdx);
         const skinId = 1 + ((Math.floor(Math.random() * SKINS_CATALOG_40.length) + i * 5 + botSeedOffset) % SKINS_CATALOG_40.length);
-        const agent = primaryPool[i % primaryPool.length];
+        const agent = activeAgent;
         const gloveSkin = glovePool[(i + (team === 'CT' ? 1 : 3)) % glovePool.length];
 
         const bot = this._createBotEntity({
@@ -404,7 +414,7 @@ export class BotManager {
     };
 
     const op = buildSkinCharacter(
-      agentSkin?.id || (team === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+      'cyberpunk_operator_v1',
       gloveSkin?.id || 'glove_tactical_black',
       {
         team,

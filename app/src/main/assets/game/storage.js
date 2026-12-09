@@ -96,9 +96,9 @@ function createDefaultSave() {
     // Players begin with 0 purchased cosmetics and earn/buy over time
     unlockedWeaponSkins: [],
     equippedWeaponSkins: { CT: {}, TR: {} },
-    unlockedAgentIds: [],
-    equippedAgentCT: 'ct_default_patrol',
-    equippedAgentTR: 'tr_default_raider',
+    unlockedAgentIds: ['cyberpunk_operator_v1'],
+    equippedAgentCT: 'cyberpunk_operator_v1',
+    equippedAgentTR: 'cyberpunk_operator_v1',
     unlockedGloveIds: [],
     equippedGloveCT: 'glove_tactical_black',
     equippedGloveTR: 'glove_tactical_black',
@@ -178,8 +178,8 @@ export function loadSaveData() {
     if (typeof merged.accountUid !== 'string') merged.accountUid = merged.googleAccount?.uid || '';
     if (typeof merged.updatedAtMs !== 'number') merged.updatedAtMs = 0;
     if (typeof merged.lastCloudSyncMs !== 'number') merged.lastCloudSyncMs = 0;
-    if (!merged.equippedAgentCT) merged.equippedAgentCT = 'ct_default_patrol';
-    if (!merged.equippedAgentTR) merged.equippedAgentTR = 'tr_default_raider';
+    if (merged.equippedAgentCT !== 'cyberpunk_operator_v1') merged.equippedAgentCT = 'cyberpunk_operator_v1';
+    if (merged.equippedAgentTR !== 'cyberpunk_operator_v1') merged.equippedAgentTR = 'cyberpunk_operator_v1';
     if (!merged.equippedGloveCT) merged.equippedGloveCT = 'glove_tactical_black';
     if (!merged.equippedGloveTR) merged.equippedGloveTR = 'glove_tactical_black';
     if (!['m4a1', 'akr', 'm16', 'awm', 'mp7', 'p90', 'sm1014', 'deagle', 'usp', 'g22', ...KNIFE_WEAPON_IDS].includes(merged.equippedLobbyWeaponCT)) {
@@ -413,32 +413,35 @@ export function getEquippedSkinForWeapon(save, weaponId, team = 'TR') {
 export function migrateRemovedAgentsInSave(save) {
   if (!save || typeof save !== 'object') return false;
   let changed = false;
-  if (save.equippedAgentTR === 'tr_hulk') {
-    save.equippedAgentTR = 'tr_goku';
+  if (save.equippedAgentTR !== 'cyberpunk_operator_v1') {
+    save.equippedAgentTR = 'cyberpunk_operator_v1';
     changed = true;
   }
-  if (save.equippedAgentCT === 'tr_hulk') {
-    save.equippedAgentCT = 'ct_default_patrol';
+  if (save.equippedAgentCT !== 'cyberpunk_operator_v1') {
+    save.equippedAgentCT = 'cyberpunk_operator_v1';
     changed = true;
   }
-  if (Array.isArray(save.unlockedAgentIds) && save.unlockedAgentIds.includes('tr_hulk')) {
-    save.unlockedAgentIds = Array.from(
-      new Set(save.unlockedAgentIds.map((id) => (id === 'tr_hulk' ? 'tr_goku' : id)))
-    );
+  const cleanAgents = (Array.isArray(save.unlockedAgentIds) ? save.unlockedAgentIds : []).filter(
+    (id) => id === 'cyberpunk_operator_v1'
+  );
+  if (!cleanAgents.includes('cyberpunk_operator_v1')) cleanAgents.unshift('cyberpunk_operator_v1');
+  if (
+    !Array.isArray(save.unlockedAgentIds) ||
+    save.unlockedAgentIds.length !== cleanAgents.length ||
+    save.unlockedAgentIds.some((id, idx) => id !== cleanAgents[idx])
+  ) {
+    save.unlockedAgentIds = cleanAgents;
     changed = true;
   }
-  if (Array.isArray(save.unlockedKitIds) && save.unlockedKitIds.includes('kit_colosso_tr')) {
-    save.unlockedKitIds = Array.from(
-      new Set(save.unlockedKitIds.map((id) => (id === 'kit_colosso_tr' ? 'kit_goku_tr' : id)))
-    );
+  if (Array.isArray(save.unlockedKitIds) && save.unlockedKitIds.length > 0) {
+    save.unlockedKitIds = [];
     changed = true;
   }
   return changed;
 }
 
-export function getEquippedAgent(save, team = 'TR') {
-  const id = team === 'CT' ? save.equippedAgentCT : save.equippedAgentTR;
-  return AGENT_SKINS.find((a) => a.id === id) || AGENT_SKINS.find((a) => a.side === (team === 'CT' ? 'CT' : 'TR'));
+export function getEquippedAgent(_save, _team = 'TR') {
+  return AGENT_SKINS[0];
 }
 
 export function getEquippedGlove(save, team = 'TR') {

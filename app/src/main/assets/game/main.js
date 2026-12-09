@@ -1368,12 +1368,14 @@ class StandoffEngine {
     if (!this.player) return;
     const cosmeticTeam = this._getCosmeticTeam();
     const agent = getEquippedAgent(this.save, cosmeticTeam);
+    const gloveSkin = getEquippedGlove(this.save, cosmeticTeam);
     const wId = this.player.activeSlot === 4 ? 'nade' : (this.player.slots[this.player.activeSlot] || 'karambit');
     const sk = getEquippedSkinForWeapon(this.save, wId, cosmeticTeam);
     this.playerGokuRig = buildGokuCharacterRig({
       options: {
         team: this.player.team,
         agentSkin: agent,
+        gloveSkin,
         weaponId: wId,
         weaponSkinId: sk.skinId,
         isStatTrack: sk.statTrack,
@@ -3061,11 +3063,16 @@ class StandoffEngine {
       this.playerGokuRig.updateAnimation?.(dt, {
         speed: this.player.lastMoveSpeed || 0,
         isGrounded: !!this.player.grounded,
+        vy: this.player.velY || 0,
         isCrouching: !!this.player.crouching,
+        isSliding: (this.player.slideTimer || 0) > 0,
+        isSprinting: !!(this.player.sprinting && !this.player.crouching && !this.player.scoped),
+        isAiming: !!this.player.scoped,
         isReloading: (this.player.reloadTimer || 0) > 0,
         reloadProgress,
         isDead: !this.player.alive,
         aimPitch: this.player.pitch || 0,
+        lean: this.player.leanLerp || 0,
       });
     }
     this._updateWeaponAnimations(dt);
@@ -3796,7 +3803,7 @@ class StandoffEngine {
           if (this.weaponRig.leftArm) {
             this.weaponRig.leftArm.poseToWrist(
               new THREE.Vector3(anchor.x + 0.015, anchor.y - 0.15 + pushUp * 0.14, -0.195 + (1 - pushUp) * 0.08),
-              { pitch: 0.12, yaw: 0.10, roll: 0.15 }
+              { poseMode: 'mag', blendWeight: pushUp * 0.85 }
             );
             this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.78, index: 0.76, middle: 0.82, ring: 0.88, pinky: 0.90 });
           }
@@ -3813,7 +3820,7 @@ class StandoffEngine {
             const lift = Math.sin(mp * Math.PI);
             this.weaponRig.leftArm.poseToWrist(
               new THREE.Vector3(anchor.x - lift * 0.05, 0.08 + lift * 0.10, -0.22 + lift * 0.08),
-              { pitch: -0.10, yaw: 0.12, roll: 0.18 }
+              { poseMode: 'mag', blendWeight: lift * 0.85 }
             );
             this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.78, index: 0.78, middle: 0.82, ring: 0.86, pinky: 0.90 });
           }
@@ -3847,7 +3854,7 @@ class StandoffEngine {
             );
             this.weaponRig.leftArm.setFingerPose(gfc?.pinch || { thumb: 0.80, index: 0.82, middle: 0.86, ring: 0.90, pinky: 0.92 });
           }
-          if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
+          if (this.weaponRig.magMesh && !(this.weaponRig.detailedRig?.hasActiveGlbMixer?.())) {
             const slopeZ = isPistol ? 0.24 : 0.05;
             if (mp < 0.42) {
               const distOut = (mp / 0.42) * 0.26;
@@ -3881,7 +3888,7 @@ class StandoffEngine {
           this._cockPlayedInReload = true;
           this.audio.playCock?.();
         }
-        if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
+        if (this.weaponRig.magMesh && !(this.weaponRig.detailedRig?.hasActiveGlbMixer?.())) {
           this.weaponRig.magMesh.position.copy(magRest);
           this.weaponRig.magMesh.visible = true;
         }
@@ -3938,7 +3945,7 @@ class StandoffEngine {
       }
       }
     } else {
-      if (this.weaponRig.magMesh && !this.weaponRig.detailedRig) {
+      if (this.weaponRig.magMesh && !(this.weaponRig.detailedRig?.hasActiveGlbMixer?.())) {
         this.weaponRig.magMesh.position.copy(magRest);
         this.weaponRig.magMesh.visible = true;
       }
@@ -4049,12 +4056,12 @@ class StandoffEngine {
     const defFpZ = isRifleCat ? 0.08 : (wCat === 'pistol' ? 0.06 : 0.05);
     const hipBaseX = (isRifleCat ? 0.21 : 0.23) + ((fpPreset?.position?.[0] ?? defFpX) - defFpX);
     const hipBaseY = (isRifleCat ? -0.20 : -0.21) + ((fpPreset?.position?.[1] ?? defFpY) - defFpY);
-    const hipBaseZ = (isRifleCat ? -0.29 : -0.30) - ((fpPreset?.position?.[2] ?? defFpZ) - defFpZ);
+    const hipBaseZ = (isRifleCat ? -0.345 : (wCat === 'pistol' ? -0.33 : -0.31)) - ((fpPreset?.position?.[2] ?? defFpZ) - defFpZ);
     const baseX = hipBaseX + (pose.x - hipBaseX) * this.adsLerp;
     const baseY = hipBaseY + (pose.y - hipBaseY) * this.adsLerp;
     const baseZ = hipBaseZ + (pose.z - hipBaseZ) * this.adsLerp;
-    const hipRx = isRifleCat ? 0.016 : 0.010;
-    const hipRy = isRifleCat ? 0.048 : 0.032;
+    const hipRx = isRifleCat ? 0.012 : 0.010;
+    const hipRy = isRifleCat ? 0.040 : 0.028;
     const hipRz = isRifleCat ? -0.026 : -0.015;
     const adsRx = hipRx + ((pose.rx || 0) - hipRx) * this.adsLerp;
     const adsRy = hipRy + ((pose.ry || 0) - hipRy) * this.adsLerp;

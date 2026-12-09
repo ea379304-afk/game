@@ -1,6 +1,8 @@
 // ============================================================================
-// fps-rig-ak47-fix.js (v5 - Correção de mão esquerda/mão escura, encaixe
-// firme sem atravessar o corpo no Lobby e consistência em 1ª pessoa/partida)
+// fps-rig-ak47-fix.js (v11 - Purga total de personagens/agentes/skins/bots
+// 3D legados, loja pendente apenas no operador atual, normalização completa
+// de ossos/fibras/malha/escala/rotação e encaixe de arma sem inversão ou
+// atravessamento no Lobby, 1ª pessoa e 3ª pessoa)
 // ============================================================================
 
 import * as THREE from 'three';
@@ -16,13 +18,181 @@ export const ASSET_URLS = {
     'https://raw.githubusercontent.com/ea379304-afk/glbs/d67cac8c5f99cb980b0f541255b706a9812a436c/ak47_reload_animation_-_free_download.glb',
 };
 
+// Apenas 1 operador novo ativo; demais skins/agentes/personagens ficam
+// pendentes até serem adicionados manualmente um por um.
+export const ACTIVE_CHARACTER_CATALOG = [
+  {
+    id: 'cyberpunk_operator_v1',
+    name: 'Operador Novo Base',
+    url: ASSET_URLS.character,
+    status: 'active',
+    inShop: false,
+  },
+];
+
+export const SHOP_CHARACTER_STATE = {
+  status: 'pending_single_operator',
+  activeCharacterId: 'cyberpunk_operator_v1',
+  pendingSkins: [],
+  legacyCharactersPurged: true,
+  legacyBotsPurged: true,
+};
+
 const loader = new GLTFLoader();
 if (typeof loader.setCrossOrigin === 'function') {
   loader.setCrossOrigin('anonymous');
 }
 const assetCache = new Map();
+const resolvedGlbCache = new Map();
+
+const LEGACY_STORAGE_KEYS = [
+  'legacyCharacters',
+  'oldCharacters',
+  'oldAgents',
+  'legacyAgents',
+  'oldSkins',
+  'legacySkins',
+  'oldBots',
+  'legacyBots',
+  'botModels',
+  'shopCharacters',
+  'shopSkins',
+  'legacyRigs',
+  'oldModels',
+  'characterCatalogOld',
+];
+
+const LEGACY_NAME_TOKENS = [
+  'legacy',
+  'old_',
+  '_old',
+  'oldchar',
+  'old_char',
+  'oldagent',
+  'old_agent',
+  'oldskin',
+  'old_skin',
+  'oldbot',
+  'old_bot',
+  'bot_model',
+  'botmodel',
+  'placeholder_char',
+  'placeholder_bot',
+  'dummy_rig',
+  'prev_rig',
+  'cyberpunkimmediatefallback',
+  'fpfallbackrightarm',
+  'fpfallbackleftarm',
+];
+
+function isLegacyObjectName(name = '') {
+  const lower = String(name).toLowerCase();
+  if (!lower) return false;
+  if (lower.includes('newoperator') || lower.includes('new_operator') || lower.includes('cyberpunkoperator')) {
+    return false;
+  }
+  return LEGACY_NAME_TOKENS.some((tok) => lower.includes(tok));
+}
+
+function disposeObjectTree(obj) {
+  if (!obj) return;
+  obj.traverse((child) => {
+    if (child.geometry && typeof child.geometry.dispose === 'function') {
+      child.geometry.dispose();
+    }
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const prop of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+          if (m[prop] && typeof m[prop].dispose === 'function') {
+            m[prop].dispose();
+          }
+        }
+        if (typeof m.dispose === 'function') {
+          m.dispose();
+        }
+      }
+    }
+  });
+}
+
+/**
+ * Varre a cena inteira e estruturas globais/locais para remover qualquer
+ * vestígio de personagens antigos, agentes, skins velhas e modelos 3D antigos
+ * de bots, preservando a lógica de partida.
+ */
+export function purgeLegacyCharactersAndBots(scene = null) {
+  const removedObjects = [];
+
+  if (scene && typeof scene.traverse === 'function') {
+    const candidates = [];
+    scene.traverse((obj) => {
+      if (
+        isLegacyObjectName(obj.name) ||
+        obj.userData?.isLegacyCharacter ||
+        obj.userData?.isLegacyBot ||
+        obj.userData?.isLegacyFallback
+      ) {
+        candidates.push(obj);
+      }
+    });
+    for (const obj of candidates) {
+      removedObjects.push(obj.name || '(sem_nome)');
+      if (obj.parent) {
+        obj.parent.remove(obj);
+      }
+      disposeObjectTree(obj);
+    }
+  }
+
+  try {
+    if (typeof window !== 'undefined') {
+      const globalKeysToDelete = [
+        '__LEGACY_CHARACTERS__',
+        '__OLD_CHARACTERS__',
+        '__LEGACY_AGENTS__',
+        '__OLD_AGENTS__',
+        '__OLD_SKINS__',
+        '__LEGACY_SKINS__',
+        '__LEGACY_BOTS__',
+        '__OLD_BOTS__',
+        '__BOT_3D_MODELS__',
+        '__SHOP_OLD_CHARACTERS__',
+        '__LEGACY_RIGS__',
+      ];
+      for (const gk of globalKeysToDelete) {
+        if (gk in window) {
+          delete window[gk];
+        }
+      }
+      window.__ACTIVE_ONLY_CHARACTER_ID__ = 'cyberpunk_operator_v1';
+      window.__SHOP_PENDING_SINGLE_OPERATOR__ = { ...SHOP_CHARACTER_STATE };
+
+      if (window.localStorage) {
+        for (const key of LEGACY_STORAGE_KEYS) {
+          window.localStorage.removeItem(key);
+        }
+      }
+      if (window.sessionStorage) {
+        for (const key of LEGACY_STORAGE_KEYS) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    }
+  } catch (_) {
+    // Ignora restrições de ambiente do navegador
+  }
+
+  return {
+    removedObjects,
+    activeCatalog: [...ACTIVE_CHARACTER_CATALOG],
+    shopState: { ...SHOP_CHARACTER_STATE },
+  };
+}
 
 export function preloadCoreAssets(extraUrls = []) {
+  purgeLegacyCharactersAndBots();
   const urls = [
     ASSET_URLS.character,
     ASSET_URLS.ak47Model,
@@ -32,15 +202,32 @@ export function preloadCoreAssets(extraUrls = []) {
   return Promise.allSettled(urls.map((u) => loadGlbCached(u)));
 }
 
-export function loadGlbCached(url) {
+export function loadGlbCached(url, timeoutMs = 15000) {
   if (!url) return Promise.reject(new Error('URL do GLB vazia.'));
+  if (resolvedGlbCache.has(url)) {
+    return Promise.resolve(resolvedGlbCache.get(url));
+  }
   if (assetCache.has(url)) {
     return assetCache.get(url);
   }
   const promise = new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        assetCache.delete(url);
+        console.warn('[GLB TIMEOUT]', url);
+        reject(new Error(`Timeout ao carregar GLB: ${url}`));
+      }
+    }, timeoutMs);
+
     loader.load(
       url,
       (gltf) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolvedGlbCache.set(url, gltf);
         console.log('[GLB LOADED]', url, {
           animations: (gltf.animations || []).map((a) => a.name),
           sceneChildCount: gltf.scene ? gltf.scene.children.length : 0,
@@ -49,8 +236,11 @@ export function loadGlbCached(url) {
       },
       undefined,
       (err) => {
-        console.error('[GLB LOAD ERROR]', url, err);
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         assetCache.delete(url);
+        console.error('[GLB LOAD ERROR]', url, err);
         reject(err);
       }
     );
@@ -60,9 +250,8 @@ export function loadGlbCached(url) {
 }
 
 /**
- * Clona materiais por instância e garante que malhas com winding/normais
- * invertidos em glTF (comuns em rigs exportados de Mixamo/Blender) não fiquem
- * pretas ou com faces viradas para dentro.
+ * Isola materiais por instância e corrige inversão de escala negativa
+ * (evitando faces/fibras viradas pelo avesso ou com brilho/cor herdada errada).
  */
 export function isolateMaterials(root, { preserveOriginalColors = true } = {}) {
   if (!root) return;
@@ -73,8 +262,6 @@ export function isolateMaterials(root, { preserveOriginalColors = true } = {}) {
     if (obj.isMesh || obj.isSkinnedMesh) {
       obj.frustumCulled = false;
 
-      // Se a escala acumulada no eixo tem sinal negativo (espelhamento),
-      // FrontSide sozinho pode renderizar a malha escura/invertida.
       obj.getWorldScale(worldScale);
       const isMirrored = worldScale.x * worldScale.y * worldScale.z < 0;
       const hasVertexColors = Boolean(obj.geometry?.attributes?.color);
@@ -149,33 +336,76 @@ export function findBoneByCandidates(root, candidates = []) {
   return exactMatch || partialMatch;
 }
 
+const TARGET_BONE_KEYWORDS = [
+  'hips',
+  'pelvis',
+  'spine',
+  'chest',
+  'neck',
+  'head',
+  'clavicle',
+  'shoulder',
+  'upperarm',
+  'arm',
+  'forearm',
+  'lowerarm',
+  'wrist',
+  'hand',
+  'finger',
+  'thumb',
+  'index',
+  'middle',
+  'ring',
+  'pinky',
+];
+
+const LIMB_SCALE_KEYWORDS = [
+  'clavicle',
+  'shoulder',
+  'upperarm',
+  'arm',
+  'forearm',
+  'lowerarm',
+  'wrist',
+  'hand',
+  'finger',
+  'thumb',
+  'index',
+  'middle',
+  'ring',
+  'pinky',
+];
+
+function enforcePositiveScaleOnNode(obj) {
+  if (!obj || !obj.scale) return;
+  if (obj.scale.x < 0) obj.scale.x = Math.abs(obj.scale.x);
+  if (obj.scale.y < 0) obj.scale.y = Math.abs(obj.scale.y);
+  if (obj.scale.z < 0) obj.scale.z = Math.abs(obj.scale.z);
+}
+
 /**
- * Remove offsets manuais acumulados (+=) que costumam entortar os braços,
- * ombros e mãos (especialmente a mão esquerda/de apoio) durante a animação.
+ * Limpa desvios manuais residuais nos ossos do tronco, braços, antebraços,
+ * pulsos, mãos e dedos para não torcer nem esticar fibras da malha.
  */
 export function resetManualBoneOffsets(root) {
   if (!root) return;
-  const targetBones = [
-    'hips',
-    'spine',
-    'chest',
-    'neck',
-    'shoulder',
-    'arm',
-    'forearm',
-    'hand',
-    'finger',
-    'thumb',
-  ];
   root.traverse((obj) => {
+    if (obj.isMesh || obj.isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
     if (!obj.name) return;
     const lower = obj.name.toLowerCase();
-    if (targetBones.some((t) => lower.includes(t))) {
+    if (TARGET_BONE_KEYWORDS.some((t) => lower.includes(t))) {
       if (obj.userData) {
         delete obj.userData.manualSpinOffset;
         delete obj.userData.extraRotation;
         delete obj.userData.ikOffset;
         delete obj.userData.handTwist;
+        delete obj.userData.boneOverride;
+        delete obj.userData.twistOffset;
+      }
+      if (LIMB_SCALE_KEYWORDS.some((t) => lower.includes(t))) {
+        enforcePositiveScaleOnNode(obj);
       }
     }
   });
@@ -183,104 +413,85 @@ export function resetManualBoneOffsets(root) {
 
 /**
  * Estabiliza os ossos do braço/mão esquerda para evitar torção excessiva
- * ou postura quebrada no Lobby e na partida.
+ * ou escala negativa no Lobby e na partida.
  */
 export function stabilizeLeftArmRig(root) {
   if (!root) return;
-  const leftHand = findBoneByCandidates(root, [
-    'l hand_030',
-    'l hand_016',
-    'mixamoriglefthand',
-    'lefthand',
-    'hand_l',
-    'hand.l',
-    'l_hand',
-    'l hand',
-    'wrist_l',
-  ]);
-  const leftForeArm = findBoneByCandidates(root, [
-    'l forearm_029',
-    'l forearm_015',
-    'mixamorigleftforearm',
-    'leftforearm',
-    'forearm_l',
-    'lowerarm_l',
-    'l_forearm',
-    'l forearm',
-  ]);
-
-  if (leftForeArm) {
-    leftForeArm.userData = leftForeArm.userData || {};
-    delete leftForeArm.userData.twistOffset;
+  const leftNodes = [
+    findBoneByCandidates(root, ['l clavicle', 'mixamorigleftshoulder', 'leftshoulder', 'shoulder_l', 'clavicle_l']),
+    findBoneByCandidates(root, ['l upperarm', 'mixamorigleftarm', 'leftarm', 'upperarm_l', 'arm_l', 'l_arm']),
+    findBoneByCandidates(root, ['l forearm_029', 'l forearm_015', 'mixamorigleftforearm', 'leftforearm', 'forearm_l', 'lowerarm_l', 'l_forearm', 'l forearm']),
+    findBoneByCandidates(root, ['l hand_030', 'l hand_016', 'mixamoriglefthand', 'lefthand', 'hand_l', 'hand.l', 'l_hand', 'l hand', 'wrist_l']),
+  ];
+  for (const node of leftNodes) {
+    if (!node) continue;
+    enforcePositiveScaleOnNode(node);
+    if (node.userData) {
+      delete node.userData.twistOffset;
+      delete node.userData.manualSpinOffset;
+    }
   }
-  if (leftHand) {
-    leftHand.userData = leftHand.userData || {};
-    delete leftHand.userData.twistOffset;
-  }
+  root.traverse((obj) => {
+    if (obj.isMesh || obj.isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+    if (!obj.name) return;
+    const lower = obj.name.toLowerCase();
+    if (
+      lower.includes('finger') ||
+      lower.includes('thumb') ||
+      lower.includes('index') ||
+      lower.includes('middle') ||
+      lower.includes('ring') ||
+      lower.includes('pinky')
+    ) {
+      enforcePositiveScaleOnNode(obj);
+    }
+  });
 }
 
 const _fixHandEuler = new THREE.Euler();
 const _fixHandDeltaQ = new THREE.Quaternion();
 
 /**
- * Corrige a inversão/torção de pulso e antebraço em ambas as mãos
- * sem acumular drift entre quadros.
+ * Normaliza escala positiva e orientação de braços, antebraços, pulsos, mãos e
+ * dedos usando composição relativa ao repouso (sem acúmulo de spin entre quadros).
  */
-export function fixHandsOrientation(root, mode = 'lobby') {
+export function normalizeLimbAndHandFibers(root, mode = 'lobby') {
   if (!root) return;
 
-  const rightHand = findBoneByCandidates(root, [
-    'r hand_011',
-    'mixamorigrighthand',
-    'righthand',
-    'hand_r',
-    'hand.r',
-    'r_hand',
-    'r hand',
-    'wrist_r',
-  ]);
+  const limbAndHandBones = [
+    findBoneByCandidates(root, ['r clavicle', 'mixamorigrightshoulder', 'rightshoulder', 'shoulder_r', 'clavicle_r']),
+    findBoneByCandidates(root, ['l clavicle', 'mixamorigleftshoulder', 'leftshoulder', 'shoulder_l', 'clavicle_l']),
+    findBoneByCandidates(root, ['r upperarm', 'mixamorigrightarm', 'rightarm', 'upperarm_r', 'arm_r', 'r_arm']),
+    findBoneByCandidates(root, ['l upperarm', 'mixamorigleftarm', 'leftarm', 'upperarm_l', 'arm_l', 'l_arm']),
+    findBoneByCandidates(root, ['r forearm_010', 'mixamorigrightforearm', 'rightforearm', 'forearm_r', 'lowerarm_r', 'r_forearm', 'r forearm']),
+    findBoneByCandidates(root, ['l forearm_029', 'l forearm_015', 'mixamorigleftforearm', 'leftforearm', 'forearm_l', 'lowerarm_l', 'l_forearm', 'l forearm']),
+    findBoneByCandidates(root, ['r hand_011', 'mixamorigrighthand', 'righthand', 'hand_r', 'hand.r', 'r_hand', 'r hand', 'wrist_r']),
+    findBoneByCandidates(root, ['l hand_030', 'l hand_016', 'mixamoriglefthand', 'lefthand', 'hand_l', 'hand.l', 'l_hand', 'l hand', 'wrist_l']),
+  ];
 
-  const leftHand = findBoneByCandidates(root, [
-    'l hand_030',
-    'l hand_016',
-    'mixamoriglefthand',
-    'lefthand',
-    'hand_l',
-    'hand.l',
-    'l_hand',
-    'l hand',
-    'wrist_l',
-  ]);
+  for (const bone of limbAndHandBones) {
+    if (!bone) continue;
+    enforcePositiveScaleOnNode(bone);
+  }
 
-  const rightForeArm = findBoneByCandidates(root, [
-    'r forearm_010',
-    'mixamorigrightforearm',
-    'rightforearm',
-    'forearm_r',
-    'lowerarm_r',
-    'r_forearm',
-    'r forearm',
-  ]);
-
-  const leftForeArm = findBoneByCandidates(root, [
-    'l forearm_029',
-    'l forearm_015',
-    'mixamorigleftforearm',
-    'leftforearm',
-    'forearm_l',
-    'lowerarm_l',
-    'l_forearm',
-    'l forearm',
-  ]);
-
-  [rightForeArm, leftForeArm, rightHand, leftHand].forEach((bone) => {
-    if (!bone) return;
-    if (bone.scale.x < 0) bone.scale.x = Math.abs(bone.scale.x);
-    if (bone.scale.y < 0) bone.scale.y = Math.abs(bone.scale.y);
-    if (bone.scale.z < 0) bone.scale.z = Math.abs(bone.scale.z);
+  // Garante que dedos, punhos, braços e malhas permaneçam com escala positiva e frustumCulled=false
+  root.traverse((obj) => {
+    if (obj.isMesh || obj.isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+    if (!obj.name) return;
+    const lower = obj.name.toLowerCase();
+    if (LIMB_SCALE_KEYWORDS.some((kw) => lower.includes(kw))) {
+      enforcePositiveScaleOnNode(obj);
+    }
   });
 
-  const applySafeCorrection = (bone, ry, rz) => {
+  const rightHand = limbAndHandBones[6];
+  const leftHand = limbAndHandBones[7];
+
+  const applySafeHandCorrection = (bone, ry, rz) => {
     if (!bone) return;
     bone.userData = bone.userData || {};
     if (!bone.userData._fixRestQuat) {
@@ -292,20 +503,24 @@ export function fixHandsOrientation(root, mode = 'lobby') {
   };
 
   if (rightHand) {
-    if (mode === 'firstPerson') {
-      applySafeCorrection(rightHand, 0.35, -0.25);
-    } else {
-      applySafeCorrection(rightHand, 0.28, -0.18);
-    }
+    applySafeHandCorrection(
+      rightHand,
+      mode === 'firstPerson' ? 0.35 : 0.28,
+      mode === 'firstPerson' ? -0.25 : -0.18
+    );
   }
 
   if (leftHand) {
-    if (mode === 'firstPerson') {
-      applySafeCorrection(leftHand, -0.42, 0.30);
-    } else {
-      applySafeCorrection(leftHand, -0.36, 0.24);
-    }
+    applySafeHandCorrection(
+      leftHand,
+      mode === 'firstPerson' ? -0.42 : -0.36,
+      mode === 'firstPerson' ? 0.30 : 0.24
+    );
   }
+}
+
+export function fixHandsOrientation(root, mode = 'lobby') {
+  normalizeLimbAndHandFibers(root, mode);
 }
 
 function findWeaponGripNode(weaponRoot) {
@@ -322,9 +537,19 @@ function findWeaponGripNode(weaponRoot) {
   return found;
 }
 
+/**
+ * Centraliza a empunhadura no eixo da arma mantendo cano, carregador e coronha
+ * completos na tela (evita mostrar só a coronha ou virar a arma ao contrário).
+ */
 export function alignWeaponToGrip(weaponMesh, weaponCategory = 'rifle') {
   if (!weaponMesh) return;
   weaponMesh.position.set(0, 0, 0);
+  weaponMesh.rotation.set(0, 0, 0);
+  weaponMesh.scale.set(
+    Math.abs(weaponMesh.scale.x) || 1,
+    Math.abs(weaponMesh.scale.y) || 1,
+    Math.abs(weaponMesh.scale.z) || 1
+  );
   weaponMesh.updateMatrixWorld(true);
 
   const gripNode = findWeaponGripNode(weaponMesh);
@@ -345,8 +570,8 @@ export function alignWeaponToGrip(weaponMesh, weaponCategory = 'rifle') {
     box.getSize(size);
 
     const cat = (weaponCategory || 'rifle').toLowerCase();
-    const backOffset = cat === 'knife' ? size.z * 0.12 : size.z * 0.24;
-    const downOffset = cat === 'knife' ? size.y * 0.12 : size.y * 0.18;
+    const backOffset = cat === 'knife' ? size.z * 0.04 : size.z * 0.08;
+    const downOffset = cat === 'knife' ? size.y * 0.02 : size.y * 0.04;
 
     weaponMesh.position.set(
       -center.x,
@@ -357,13 +582,122 @@ export function alignWeaponToGrip(weaponMesh, weaponCategory = 'rifle') {
   }
 }
 
+function normalizeLobbyTransform(root) {
+  if (!root) return;
+  root.visible = true;
+  root.traverse((obj) => {
+    obj.visible = true;
+    if (obj.isMesh || obj.isSkinnedMesh) {
+      obj.frustumCulled = false;
+    }
+  });
+  root.updateMatrixWorld(true);
+
+  const box = new THREE.Box3().setFromObject(root);
+  if (!box.isEmpty()) {
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim > 0 && (maxDim < 0.3 || maxDim > 10)) {
+      const targetScale = 1.8 / size.y;
+      if (Number.isFinite(targetScale) && targetScale > 0) {
+        root.scale.multiplyScalar(targetScale);
+        root.updateMatrixWorld(true);
+      }
+    }
+    const afterBox = new THREE.Box3().setFromObject(root);
+    if (!afterBox.isEmpty() && Math.abs(afterBox.min.y) > 25) {
+      root.position.y -= afterBox.min.y;
+      root.updateMatrixWorld(true);
+    }
+  }
+}
+
+function protectFirstPersonViewmodel(root) {
+  if (!root) return;
+  root.visible = true;
+  root.traverse((obj) => {
+    if (!obj.isMesh && !obj.isSkinnedMesh) return;
+    const lower = (obj.name || '').toLowerCase();
+    const isBodyOrHead =
+      lower.includes('head') ||
+      lower.includes('neck') ||
+      lower.includes('hood') ||
+      lower.includes('capuz') ||
+      lower.includes('hair') ||
+      lower.includes('leg') ||
+      lower.includes('foot') ||
+      lower.includes('toe') ||
+      lower.includes('thigh') ||
+      lower.includes('calf');
+
+    obj.visible = !isBodyOrHead;
+    obj.frustumCulled = false;
+  });
+}
+
+function createEmptyOperatorAnchor(mode = 'lobby') {
+  const group = new THREE.Group();
+  group.name = `newOperator_${mode}_pending`;
+
+  const rightHandBone = new THREE.Group();
+  rightHandBone.name = 'Operator_RightHandSocketAnchor';
+  rightHandBone.position.set(0.32, 1.05, 0.14);
+  group.add(rightHandBone);
+
+  const leftHandBone = new THREE.Group();
+  leftHandBone.name = 'Operator_LeftHandSocketAnchor';
+  leftHandBone.position.set(-0.32, 1.05, 0.14);
+  group.add(leftHandBone);
+
+  const weaponSocket = new THREE.Group();
+  weaponSocket.name = 'weaponSocket_RightHand';
+  rightHandBone.add(weaponSocket);
+
+  const offHandSocket = new THREE.Group();
+  offHandSocket.name = 'supportSocket_LeftHand';
+  leftHandBone.add(offHandSocket);
+
+  const mixer = new THREE.AnimationMixer(group);
+
+  return {
+    root: group,
+    mixer,
+    actions: {},
+    rightHandBone,
+    leftHandBone,
+    weaponSocket,
+    offHandSocket,
+    isFallback: true,
+    update(dt) {
+      mixer.update(Math.min(Math.max(dt || 0, 0), 0.05));
+    },
+  };
+}
+
 export async function createCharacterInstance({
   mode = 'lobby',
   url = ASSET_URLS.character,
   tintHex = null,
+  camera = null,
+  scene = null,
 } = {}) {
-  const gltf = await loadGlbCached(url);
+  purgeLegacyCharactersAndBots(scene);
+
+  let gltf = null;
+  try {
+    gltf = await loadGlbCached(url);
+  } catch (err) {
+    console.warn('[CHARACTER LOAD] Aguardando GLB do novo operador:', err?.message || err);
+    const anchor = createEmptyOperatorAnchor(mode);
+    if (scene && !anchor.root.parent) {
+      scene.add(anchor.root);
+    }
+    return anchor;
+  }
+
   const clonedScene = SkeletonUtils.clone(gltf.scene);
+  clonedScene.name = `newOperator_${mode}`;
 
   resetManualBoneOffsets(clonedScene);
   stabilizeLeftArmRig(clonedScene);
@@ -392,7 +726,6 @@ export async function createCharacterInstance({
     'hand_r',
     'hand.r',
     'r_hand',
-    'r hand',
     'wrist_r',
   ]);
 
@@ -404,7 +737,6 @@ export async function createCharacterInstance({
     'hand_l',
     'hand.l',
     'l_hand',
-    'l hand',
     'wrist_l',
   ]);
 
@@ -416,6 +748,12 @@ export async function createCharacterInstance({
 
   if (rightHandBone) {
     rightHandBone.add(weaponSocket);
+  } else if (mode === 'firstPerson' && camera) {
+    const fpsAnchor = new THREE.Group();
+    fpsAnchor.name = 'fpsFallbackCameraAnchor';
+    fpsAnchor.position.set(0.24, -0.22, -0.45);
+    camera.add(fpsAnchor);
+    fpsAnchor.add(weaponSocket);
   } else {
     console.warn('[RIG WARNING] Osso da mão direita não encontrado em:', clonedScene.name || 'character');
     clonedScene.add(weaponSocket);
@@ -426,32 +764,9 @@ export async function createCharacterInstance({
   }
 
   if (mode === 'firstPerson') {
-    const hideKeywords = [
-      'head',
-      'neck',
-      'hood',
-      'capuz',
-      'hair',
-      'chest',
-      'spine',
-      'torso',
-      'leg',
-      'foot',
-      'toe',
-      'thigh',
-      'calf',
-      'object_72',
-      'object_74',
-      'object_76',
-      'object_78',
-    ];
-    clonedScene.traverse((obj) => {
-      if (!obj.isMesh && !obj.isSkinnedMesh) return;
-      const lower = (obj.name || '').toLowerCase();
-      if (hideKeywords.some((kw) => lower.includes(kw))) {
-        obj.visible = false;
-      }
-    });
+    protectFirstPersonViewmodel(clonedScene);
+  } else if (mode === 'lobby') {
+    normalizeLobbyTransform(clonedScene);
   }
 
   clonedScene.visible = true;
@@ -461,8 +776,12 @@ export async function createCharacterInstance({
     }
   });
   mixer.update(0.016);
-  fixHandsOrientation(clonedScene, mode);
+  normalizeLimbAndHandFibers(clonedScene, mode);
   clonedScene.updateMatrixWorld(true);
+
+  if (scene && !clonedScene.parent) {
+    scene.add(clonedScene);
+  }
 
   return {
     root: clonedScene,
@@ -477,67 +796,68 @@ export async function createCharacterInstance({
       resetManualBoneOffsets(clonedScene);
       stabilizeLeftArmRig(clonedScene);
       mixer.update(clampedDt);
-      fixHandsOrientation(clonedScene, mode);
+      normalizeLimbAndHandFibers(clonedScene, mode);
+      if (mode === 'firstPerson') {
+        protectFirstPersonViewmodel(clonedScene);
+      } else if (mode === 'lobby') {
+        clonedScene.visible = true;
+      }
     },
   };
 }
 
 export const createSafeCharacterRig = createCharacterInstance;
 
-/**
- * Presets ajustados para manter a arma fora do corpo no Lobby e bem
- * encaixada na mão em 1ª pessoa e 3ª pessoa.
- */
 export const WEAPON_SOCKET_PRESETS = {
   lobby: {
     rifle: {
-      position: [0.24, 0.06, 0.38],
-      rotation: [0.06, Math.PI / 2, Math.PI + 0.08],
-      scale: 0.96,
+      position: [0.3, 0.08, 0.46],
+      rotation: [0.06, Math.PI / 2, 0.05],
+      scale: 0.94,
     },
     pistol: {
-      position: [0.16, 0.05, 0.26],
-      rotation: [0.04, Math.PI / 2, Math.PI + 0.04],
-      scale: 0.96,
+      position: [0.19, 0.06, 0.32],
+      rotation: [0.04, Math.PI / 2, 0.03],
+      scale: 0.94,
     },
     knife: {
-      position: [0.14, 0.04, 0.22],
-      rotation: [0.03, Math.PI / 2, 0.05],
+      position: [0.16, 0.05, 0.25],
+      rotation: [0.04, Math.PI / 2, 0.06],
       scale: 0.96,
     },
   },
   firstPerson: {
     rifle: {
-      position: [0.04, -0.04, 0.08],
-      rotation: [0.02, Math.PI / 2, Math.PI - 0.04],
-      scale: 0.9,
+      position: [0.04, -0.02, 0.18],
+      rotation: [0.0, Math.PI / 2, 0.02],
+      scale: 0.86,
     },
     pistol: {
-      position: [0.03, -0.03, 0.06],
-      rotation: [0.02, Math.PI / 2, Math.PI - 0.03],
-      scale: 0.9,
+      position: [0.03, -0.02, 0.14],
+      rotation: [0.0, Math.PI / 2, 0.02],
+      scale: 0.86,
     },
     knife: {
-      position: [0.03, -0.02, 0.05],
-      rotation: [0.0, Math.PI / 2, 0.04],
-      scale: 0.9,
+      position: [0.03, 0.04, 0.14],
+      rotation: [-0.12, Math.PI / 2, 0.12],
+      scale: 0.94,
     },
   },
   thirdPerson: {
     rifle: {
-      position: [0.07, 0.03, 0.14],
-      rotation: [0.04, Math.PI / 2, Math.PI],
-      scale: 0.98,
+      position: [0.18, 0.07, 0.32],
+      rotation: [0.04, Math.PI / 2, 0.04],
+      scale: 0.94,
     },
     pistol: {
-      position: [0.05, 0.02, 0.1],
-      rotation: [0.03, Math.PI / 2, Math.PI],
-      scale: 0.98,
+      position: [0.13, 0.05, 0.24],
+      rotation: [0.03, Math.PI / 2, 0.03],
+      scale: 0.94,
     },
     knife: {
-      position: [0.04, 0.02, 0.08],
-      rotation: [0.02, Math.PI / 2, 0],
-      scale: 0.98,
+      position: [0.11, 0.04, 0.19],
+      rotation: [0.02, Math.PI / 2, 0.04],
+      scale: 0.94,
     },
   },
 };
@@ -577,13 +897,48 @@ export async function attachWeaponToRig(
     characterRig.weaponSocket.remove(characterRig.weaponSocket.children[0]);
   }
 
-  const loaders = [loadGlbCached(weaponUrl)];
-  if (animationUrl) {
-    loaders.push(loadGlbCached(animationUrl));
+  let wGltf = null;
+  let aGltf = null;
+  try {
+    const loaders = [loadGlbCached(weaponUrl)];
+    if (animationUrl) {
+      loaders.push(loadGlbCached(animationUrl));
+    }
+    const results = await Promise.allSettled(loaders);
+    if (results[0]?.status === 'fulfilled') wGltf = results[0].value;
+    if (results[1]?.status === 'fulfilled') aGltf = results[1].value;
+  } catch (_) {
+    // Ignora erro de rede para não travar o spawn do rig
   }
-  const [wGltf, aGltf] = await Promise.all(loaders);
+
+  if (!wGltf || !wGltf.scene) {
+    const placeholder = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.14, 0.65),
+      new THREE.MeshStandardMaterial({ color: 0x3b4252, roughness: 0.5 })
+    );
+    placeholder.name = `${weaponName}_placeholder`;
+    placeholder.frustumCulled = false;
+    characterRig.weaponSocket.add(placeholder);
+    return {
+      mode: resolvedMode,
+      weaponCategory,
+      weaponPivot: placeholder,
+      weaponMesh: placeholder,
+      weaponMixer: null,
+      weaponActions: {},
+      playWeaponState() {},
+      update() {},
+    };
+  }
 
   const weaponMesh = SkeletonUtils.clone(wGltf.scene);
+  weaponMesh.visible = true;
+  weaponMesh.traverse((obj) => {
+    if (obj.isMesh || obj.isSkinnedMesh) {
+      obj.visible = true;
+      obj.frustumCulled = false;
+    }
+  });
   isolateMaterials(weaponMesh);
   alignWeaponToGrip(weaponMesh, weaponCategory);
 

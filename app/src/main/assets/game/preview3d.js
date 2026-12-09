@@ -361,7 +361,7 @@ export function getAgentPreviewUrl(agentSkin, weaponId = null, gloveSkin = null)
     const op = mountSkinOnScene(
       _holder,
       null,
-      agentSkin?.id || (agentSkin?.side === 'CT' ? 'ct_default_patrol' : 'tr_default_raider'),
+      'cyberpunk_operator_v1',
       gloveSkin?.id || 'tactical_default',
       {
         team: agentSkin?.side === 'CT' ? 'CT' : 'T',
@@ -424,15 +424,6 @@ export function getCasePreviewUrl(caseObj) {
     } else if (id.includes('knife')) {
       accentHex = '#ff1744';
       bodyHex = '#260812';
-    } else if (id.includes('criaturas')) {
-      accentHex = '#84cc16';
-      bodyHex = '#142612';
-    } else if (id.includes('profissoes')) {
-      accentHex = '#f97316';
-      bodyHex = '#1e293b';
-    } else if (id.includes('heroes')) {
-      accentHex = '#ec407a';
-      bodyHex = '#1f1635';
     } else if (id.includes('gloves')) {
       accentHex = '#22c55e';
       bodyHex = '#0f2419';

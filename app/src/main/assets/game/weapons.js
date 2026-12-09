@@ -184,7 +184,7 @@ export const WEAPONS = {
     automatic: false,
     scopeMode: 'ads',
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.062, z: -0.23, rx: 0.005, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.059, z: -0.24, rx: 0.005, ry: 0.0 },
     desc: 'Pistola leve com carregador de 20 balas.',
   },
   usp: {
@@ -210,7 +210,7 @@ export const WEAPONS = {
     automatic: false,
     scopeMode: 'ads',
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.062, z: -0.23, rx: 0.005, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.062, z: -0.24, rx: 0.005, ry: 0.0 },
     desc: 'Pistola CT silenciada de precisão cirúrgica.',
   },
   deagle: {
@@ -236,7 +236,7 @@ export const WEAPONS = {
     automatic: false,
     scopeMode: 'ads',
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.064, z: -0.24, rx: 0.005, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.066, z: -0.25, rx: 0.005, ry: 0.0 },
     desc: 'Calibre .50 pesado. Letal com tiro na cabeça.',
   },
 
@@ -265,7 +265,7 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 44,
     killReward: 600,
-    adsPose: { x: 0.0, y: -0.072, z: -0.22, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.068, z: -0.25, rx: 0.0, ry: 0.0 },
     desc: 'SMG compacta com alta cadência e mira 2x.',
   },
   p90: {
@@ -292,7 +292,7 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 44,
     killReward: 450,
-    adsPose: { x: 0.0, y: -0.094, z: -0.22, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.112, z: -0.26, rx: 0.0, ry: 0.0 },
     desc: 'Submetralhadora com pente de 50 projéteis.',
   },
 
@@ -322,7 +322,7 @@ export const WEAPONS = {
     automatic: false,
     scopeMode: 'ads',
     killReward: 900,
-    adsPose: { x: 0.0, y: -0.064, z: -0.24, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.057, z: -0.27, rx: 0.0, ry: 0.0 },
     desc: 'Escopeta tática letal apenas a curta distância.',
   },
 
@@ -351,7 +351,7 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 38,
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.055, z: -0.22, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.062, z: -0.25, rx: 0.0, ry: 0.0 },
     desc: 'AK-47 de alto impacto com mira 2x. 1 tiro na cabeça letal.',
   },
   m4a1: {
@@ -378,7 +378,7 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 38,
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.098, z: -0.22, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.084, z: -0.26, rx: 0.0, ry: 0.0 },
     desc: 'Carabina tática silenciada com mira 2x e recuo suave.',
   },
   m16: {
@@ -405,7 +405,7 @@ export const WEAPONS = {
     scopeMode: '2x',
     scopeFov: 36,
     killReward: 300,
-    adsPose: { x: 0.0, y: -0.106, z: -0.21, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.085, z: -0.28, rx: 0.0, ry: 0.0 },
     desc: 'Rifle com mira integrada 2x e excelente precisão.',
   },
 
@@ -435,7 +435,7 @@ export const WEAPONS = {
     scopeMode: '6x',
     scopeFov: 14,
     killReward: 100,
-    adsPose: { x: 0.0, y: -0.100, z: -0.22, rx: 0.0, ry: 0.0 },
+    adsPose: { x: 0.0, y: -0.096, z: -0.29, rx: 0.0, ry: 0.0 },
     desc: 'Luneta 6x de precisão extrema. Abate com 1 disparo.',
   },
 };
@@ -770,8 +770,8 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
     // - Karambit: lâmina curva apontando para frente e levemente para baixo (sem bater no antebraço)
     // - Bayonet/Butterfly: lâmina apontando para frente e para cima fora do punho
     const isKarambit = weaponId === 'karambit';
-    knifeHolder.position.set(0.014, isKarambit ? -0.012 : -0.010, -0.092);
-    knifeHolder.rotation.set(isKarambit ? (Math.PI * 0.14) : (-Math.PI * 0.28), Math.PI, isKarambit ? 0.06 : -0.05);
+    knifeHolder.position.set(0.014, isKarambit ? -0.010 : -0.008, -0.092);
+    knifeHolder.rotation.set(isKarambit ? (Math.PI * 0.08) : (Math.PI * 0.16), Math.PI, isKarambit ? 0.06 : -0.04);
     knifeHolder.add(builtKnife.mesh);
     weaponRoot.add(knifeHolder);
     knifeRig = builtKnife;
@@ -782,8 +782,8 @@ function buildSculptedWeaponGeometry(weaponId, skinId = 0, isStatTrack = false, 
         handleR: builtKnife.rightHandlePivot,
       };
     }
-    rightGripAnchor.set(0.014, isKarambit ? -0.012 : -0.010, -0.092);
-    muzzlePos.set(0, 0.22, -0.10);
+    rightGripAnchor.set(0.014, isKarambit ? -0.010 : -0.008, -0.092);
+    muzzlePos.set(0, 0.14, -0.22);
   } else if (weaponId === 'g22') {
     // =========================================================================
     // G22 (GLOCK 22 GEN5 — Rounded chamfered slide, trigger safety, mag release)
@@ -3710,7 +3710,7 @@ export function createC4ViewModel(charPalette = null, gloveSkin = null, agentSki
 
   root.add(c4Group);
 
-  const { leftArm, rightArm } = createCyberpunkFirstPersonArmPair('c4');
+  const { leftArm, rightArm } = createCyberpunkFirstPersonArmPair('c4', { agentSkin, gloveSkin });
   leftArm.poseToWrist(new THREE.Vector3(-0.068, -0.06, -0.29));
   rightArm.poseToWrist(new THREE.Vector3(0.045, -0.02, -0.25));
   root.add(leftArm.armRoot, rightArm.armRoot);
@@ -3797,7 +3797,7 @@ export function createDefuserViewModel(charPalette = null, gloveSkin = null, age
   }
 
   root.add(unit);
-  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair('defuser');
+  const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair('defuser', { agentSkin, gloveSkin });
   rightArm.poseToWrist(new THREE.Vector3(0.06, -0.065, -0.24));
   leftArm.poseToWrist(new THREE.Vector3(-0.07, -0.08, -0.28));
   root.add(rightArm.armRoot, leftArm.armRoot);

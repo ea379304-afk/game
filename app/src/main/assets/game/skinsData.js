@@ -156,287 +156,38 @@ export const GLOVE_SKINS = [
 ];
 
 export const AGENT_SKINS = [
-  // ==================== TÁTICOS CT & TR ====================
   {
-    id: 'ct_default_patrol', name: 'Patrol Officer', side: 'CT', rarity: 'Common',
-    archetype: 'tactical_ct', muscularity: 'standard', priceGold: 0, priceCoins: 0,
-    desc: 'Operador padrão das forças contraterroristas.',
-    palette: { helmet: '#2b4c7e', visor: '#4fc3f7', vest: '#1e293b', suit: '#334155', pants: '#273447', gloves: '#1e293b', gloveAccent: '#4fc3f7', skin: '#d8a682' }
-  },
-  {
-    id: 'tr_default_raider', name: 'Sandstone Raider', side: 'TR', rarity: 'Common',
-    archetype: 'tactical_tr', muscularity: 'standard', priceGold: 0, priceCoins: 0,
-    desc: 'Insurgente padrão com balaclava e colete leve.',
-    palette: { helmet: '#8c6d3f', visor: '#ff9800', vest: '#4e342e', suit: '#6d4c41', pants: '#4a372d', gloves: '#3e2723', gloveAccent: '#f59e0b', skin: '#cfa07b' }
-  },
-  {
-    id: 'ct_urban_tactical', name: 'Urban Tactical', side: 'CT', rarity: 'Common',
-    archetype: 'urban_swat', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Uniforme urbano cinza-aço de invasão rápida.',
-    palette: { helmet: '#374151', visor: '#93c5fd', vest: '#1f2937', suit: '#4b5563', pants: '#374151', gloves: '#111827', gloveAccent: '#60a5fa', skin: '#d8a682' }
-  },
-  {
-    id: 'tr_desert_shadow', name: 'Desert Shadow', side: 'TR', rarity: 'Uncommon',
-    archetype: 'desert_nomad', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Especialista do deserto em tons ocre e carbono.',
-    palette: { helmet: '#a16207', visor: '#fde047', vest: '#292524', suit: '#785c3a', pants: '#57432a', gloves: '#1c1917', gloveAccent: '#fbbf24', skin: '#c99772' }
-  },
-  {
-    id: 'ct_cobalt_breacher', name: 'Cobalt Breacher', side: 'CT', rarity: 'Rare',
-    archetype: 'cobalt_breacher', muscularity: 'athletic', priceGold: 1, priceCoins: 0,
-    desc: 'Blindagem reforçada azul cobalto para entrada tática.',
-    palette: { helmet: '#1565c0', visor: '#80d8ff', vest: '#0d47a1', suit: '#1e293b', pants: '#172554', gloves: '#1e3a8a', gloveAccent: '#38bdf8', skin: '#d8a682' }
-  },
-  {
-    id: 'tr_rust_enforcer', name: 'Rust Enforcer', side: 'TR', rarity: 'Rare',
-    archetype: 'rust_enforcer', muscularity: 'athletic', priceGold: 1, priceCoins: 0,
-    desc: 'Combatente da refinaria com máscara e visor rubro.',
-    palette: { helmet: '#7f1d1d', visor: '#ff5252', vest: '#450a0a', suit: '#292524', pants: '#1c1917', gloves: '#450a0a', gloveAccent: '#ef4444', skin: '#cfa07b' }
-  },
-
-  // ==================== MARVEL & DC HEROES / VILLAINS ====================
-  {
-    id: 'tr_deadpool', name: 'Deadpool', side: 'TR', rarity: 'Legendary',
-    archetype: 'deadpool', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Mercenário Tagarela: traje vermelho e preto com katanas nas costas e máscara expressiva.',
-    palette: { helmet: '#b91c1c', visor: '#ffffff', vest: '#18181b', suit: '#dc2626', pants: '#991b1b', gloves: '#18181b', gloveAccent: '#dc2626', skin: '#d8a682' }
-  },
-  {
-    id: 'ct_spiderman', name: 'Homem-Aranha', side: 'CT', rarity: 'Epic',
-    archetype: 'spiderman', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Herói ágil em uniforme vermelho e azul com teias desenhadas e lentes brancas.',
-    palette: { helmet: '#dc2626', visor: '#ffffff', vest: '#1d4ed8', suit: '#ef4444', pants: '#1d4ed8', gloves: '#dc2626', gloveAccent: '#1d4ed8', skin: '#d8a682' }
-  },
-  {
-    id: 'tr_symbiote', name: 'Aranha Simbionte (Preto)', side: 'TR', rarity: 'Legendary',
-    archetype: 'symbiote', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Traje simbionte negro brilhante com grande aranha branca no peito e olhos afilados.',
-    palette: { helmet: '#0b0b0f', visor: '#f8fafc', vest: '#14141c', suit: '#0f0f15', pants: '#0a0a0f', gloves: '#09090d', gloveAccent: '#ffffff', skin: '#111111' }
-  },
-  {
-    id: 'ct_batman', name: 'Batman', side: 'CT', rarity: 'Legendary',
-    archetype: 'batman', muscularity: 'heavy_muscle', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Cavaleiro das Trevas: capuz com orelhas, capa escura, emblema no peito e cinto dourado.',
-    palette: { helmet: '#18181b', visor: '#f8fafc', vest: '#27272a', suit: '#3f3f46', pants: '#27272a', gloves: '#18181b', gloveAccent: '#eab308', skin: '#d8a682' }
-  },
-  {
-    id: 'ct_superman', name: 'Superman', side: 'CT', rarity: 'Legendary',
-    archetype: 'superman', muscularity: 'heavy_muscle', priceGold: 1, priceCoins: 0,
-    desc: 'Homem de Aço: musculatura atlética, brasão S no peito, capa vermelha e cinto dourado.',
-    palette: { helmet: '#1e1b18', visor: '#38bdf8', vest: '#b91c1c', suit: '#1d4ed8', pants: '#1e40af', gloves: '#1d4ed8', gloveAccent: '#eab308', skin: '#e2b28e' }
-  },
-  {
-    id: 'tr_goku', name: 'Cyberpunk', side: 'TR', rarity: 'Arcane',
-    archetype: 'goku', muscularity: 'athletic', coversHands: false, priceGold: 1, priceCoins: 0,
-    desc: 'Agente Cyber Mercenário: modelo 3D exclusivo cyberpunk com esqueleto animado e empunhadura tática.',
-    palette: { helmet: '#181c24', visor: '#00e5ff', vest: '#111827', suit: '#181c24', pants: '#0f172a', gloves: '#181c24', gloveAccent: '#00e5ff', skin: '#d8a682' }
-  },
-  {
-    id: 'ct_ironman', name: 'Homem de Ferro', side: 'CT', rarity: 'Arcane',
-    archetype: 'ironman', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Armadura metálica vermelho e ouro com Reator Arc ciano luminoso no tórax.',
-    palette: { helmet: '#b91c1c', visor: '#38bdf8', vest: '#facc15', suit: '#991b1b', pants: '#991b1b', gloves: '#b91c1c', gloveAccent: '#38bdf8', skin: '#d8a682' }
-  },
-  {
-    id: 'ct_flash', name: 'Flash', side: 'CT', rarity: 'Epic',
-    archetype: 'flash', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Velocista Escarlate com asas douradas no capuz e emblema de raio no peito.',
-    palette: { helmet: '#dc2626', visor: '#fef08a', vest: '#facc15', suit: '#b91c1c', pants: '#b91c1c', gloves: '#dc2626', gloveAccent: '#facc15', skin: '#e2b28e' }
-  },
-  {
-    id: 'tr_joker', name: 'Coringa (Príncipe)', side: 'TR', rarity: 'Epic',
-    archetype: 'joker', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Vilão de terno roxo, colete verde, cabelos verdes e maquiagem clássica.',
-    palette: { helmet: '#16a34a', visor: '#fef08a', vest: '#15803d', suit: '#6b21a8', pants: '#581c87', gloves: '#581c87', gloveAccent: '#22c55e', skin: '#f1f5f9' }
-  },
-  {
-    id: 'tr_deathstroke', name: 'Exterminador (Slade)', side: 'TR', rarity: 'Rare',
-    archetype: 'deathstroke', muscularity: 'heavy_muscle', priceGold: 1, priceCoins: 0,
-    desc: 'Armadura tática laranja e grafite com máscara bicolor e espada tática nas costas.',
-    palette: { helmet: '#ea580c', visor: '#111827', vest: '#1e293b', suit: '#334155', pants: '#1e293b', gloves: '#ea580c', gloveAccent: '#f97316', skin: '#d8a682' }
-  },
-  {
-    id: 'tr_terminator_t800', name: 'Exterminador (T-800)', side: 'TR', rarity: 'Arcane',
-    archetype: 't800', muscularity: 'heavy_muscle', priceGold: 1, priceCoins: 0,
-    desc: 'Ciborgue implacável: jaqueta de couro preta com zíperes, calça preta, botas pesadas e rosto danificado com metal cromado e olho vermelho.',
-    palette: { helmet: '#18181b', visor: '#ff1744', vest: '#09090b', suit: '#111114', pants: '#09090b', gloves: '#111114', gloveAccent: '#cbd5e1', skin: '#cfa07b' }
-  },
-
-  // ==================== TEMAS ESPECIAIS SOLICITADOS ====================
-  {
-    id: 'tr_saw', name: 'Billy (Jogos Mortais)', side: 'TR', rarity: 'Epic',
-    archetype: 'saw', muscularity: 'standard', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Terno preto elegante, camisa branca, gravata borboleta vermelha e máscara com espirais.',
-    palette: { helmet: '#111115', visor: '#dc2626', vest: '#18181b', suit: '#141418', pants: '#0f0f13', gloves: '#f1f5f9', gloveAccent: '#ef4444', skin: '#f8fafc' }
-  },
-  {
-    id: 'tr_lacasa', name: 'Assaltante (La Casa de Papel)', side: 'TR', rarity: 'Rare',
-    archetype: 'lacasa', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Macacão vermelho com capuz e a clássica máscara branca de bigode curvado.',
-    palette: { helmet: '#dc2626', visor: '#1e293b', vest: '#18181b', suit: '#dc2626', pants: '#b91c1c', gloves: '#18181b', gloveAccent: '#ef4444', skin: '#f8fafc' }
-  },
-  {
-    id: 'ct_mario', name: 'Super Mario', side: 'CT', rarity: 'Rare',
-    archetype: 'mario', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Boné vermelho com emblema M, macacão azul com botões dourados, bigode e luvas brancas.',
-    palette: { helmet: '#dc2626', visor: '#38bdf8', vest: '#1d4ed8', suit: '#dc2626', pants: '#1d4ed8', gloves: '#f8fafc', gloveAccent: '#facc15', skin: '#e8b896' }
-  },
-  {
-    id: 'ct_chaves', name: 'Chaves (Vila)', side: 'CT', rarity: 'Rare',
-    archetype: 'chaves', muscularity: 'standard', priceGold: 1, priceCoins: 0,
-    desc: 'Gorro xadrez com abas, camiseta listrada clássica, suspensórios laranja e tênis de pano.',
-    palette: { helmet: '#3f6212', visor: '#d97706', vest: '#ea580c', suit: '#d6c3a5', pants: '#5c4028', gloves: '#9a7b5c', gloveAccent: '#ea580c', skin: '#e6b892' }
-  },
-  {
-    id: 'tr_pennywise', name: 'Palhaço IT (A Coisa)', side: 'TR', rarity: 'Legendary',
-    archetype: 'pennywise', muscularity: 'athletic', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Palhaço macabro vitoriano com gola plissada, pompons vermelhos, maquiagem branca, testa alta e cabelo ruivo lateral.',
-    palette: { helmet: '#dc2626', visor: '#f59e0b', vest: '#94a3b8', suit: '#cbd5e1', pants: '#94a3b8', gloves: '#f8fafc', gloveAccent: '#dc2626', skin: '#f8fafc' }
-  },
-
-  // ==================== NOVAS SKINS: DINOSSAURO, PROFISSÕES & HOMEM DE PRETO ====================
-  {
-    id: 'tr_dinossauro', name: 'Dinossauro Predador', side: 'TR', rarity: 'Arcane',
-    archetype: 'dinossauro', muscularity: 'heavy_muscle', coversHands: true, priceGold: 1, priceCoins: 0,
-    desc: 'Predador pré-histórico completo com focinho 3D, dentes afiados, placas dorsais, garras e rabo longo articulado.',
-    palette: { helmet: '#14532d', visor: '#f59e0b', vest: '#bef264', suit: '#15803d', pants: '#166534', gloves: '#14532d', gloveAccent: '#facc15', skin: '#15803d', belly: '#d9f99d' }
-  },
-  {
-    id: 'ct_pedreiro', name: 'Pedreiro (Obra)', side: 'CT', rarity: 'Rare',
-    archetype: 'pedreiro', muscularity: 'athletic', priceGold: 1, priceCoins: 0,
-    desc: 'Capacete amarelo com óculos, colete refletivo laranja, cinto com martelo e colher de pedreiro e botina de obra.',
-    palette: { helmet: '#facc15', visor: '#38bdf8', vest: '#ea580c', suit: '#2563eb', pants: '#475569', gloves: '#92400e', gloveAccent: '#facc15', skin: '#c9916b' }
-  },
-  {
-    id: 'ct_mecanico', name: 'Mecânico de Oficina', side: 'CT', rarity: 'Uncommon',
-    archetype: 'mecanico', muscularity: 'athletic', priceGold: 1, priceCoins: 0,
-    desc: 'Macacão azul manchado de graxa, boné de oficina, luvas nitrílicas e chave inglesa cromada no cinto.',
-    palette: { helmet: '#1e3a8a', visor: '#38bdf8', vest: '#0f172a', suit: '#1d4ed8', pants: '#1e3a8a', gloves: '#18181b', gloveAccent: '#f97316', skin: '#d4a37f' }
-  },
-  {
-    id: 'tr_lenhador', name: 'Lenhador Bruto', side: 'TR', rarity: 'Rare',
-    archetype: 'lenhador', muscularity: 'heavy_muscle', priceGold: 1, priceCoins: 0,
-    desc: 'Camisa flanela xadrez vermelha, barba cheia 3D, gorro de lã, suspensórios de couro e machado nas costas.',
-    palette: { helmet: '#b91c1c', visor: '#1c1917', vest: '#451a03', suit: '#dc2626', pants: '#1e3a8a', gloves: '#78350f', gloveAccent: '#d97706', skin: '#d8a682' }
-  },
-  {
-    id: 'ct_homem_de_preto', name: 'Homem de Preto (Terno)', side: 'CT', rarity: 'Epic',
-    archetype: 'homem_de_preto', muscularity: 'athletic', priceGold: 1, priceCoins: 0,
-    desc: 'Agente secreto em terno preto sob medida, gravata slim, camisa branca, ponto eletrônico e óculos escuros.',
-    palette: { helmet: '#09090b', visor: '#020617', vest: '#09090b', suit: '#111827', pants: '#09090b', gloves: '#111827', gloveAccent: '#e2e8f0', skin: '#e0b08d' }
-  },
-  // ==================== PERSONAGENS EXCLUSIVOS PASSE DE ELITE ====================
-  {
-    id: 'ct_valkyrie_prime', name: 'Valquíria Prime (Passe)', side: 'CT', rarity: 'Legendary',
-    archetype: 'valkyrie_prime', muscularity: 'athletic', passExclusive: true, priceGold: 0, priceCoins: 0,
-    desc: 'Exclusivo Passe de Elite: exoesqueleto branco-titânio com ombreiras aladas e visor holográfico ciano.',
-    palette: { helmet: '#e2e8f0', visor: '#38bdf8', vest: '#0f172a', suit: '#f1f5f9', pants: '#1e293b', gloves: '#0f172a', gloveAccent: '#38bdf8', skin: '#e2b28e' }
-  },
-  {
-    id: 'tr_oni_samurai', name: 'Oni Samurai (Passe)', side: 'TR', rarity: 'Arcane',
-    archetype: 'oni_samurai', muscularity: 'athletic', coversHands: true, passExclusive: true, priceGold: 0, priceCoins: 0,
-    desc: 'Exclusivo Passe de Elite: armadura samurai cibernética vermelha, máscara Oni dourada e katana nas costas.',
-    palette: { helmet: '#991b1b', visor: '#22d3ee', vest: '#18181b', suit: '#7f1d1d', pants: '#18181b', gloves: '#18181b', gloveAccent: '#fbbf24', skin: '#cfa07b' }
-  },
-  {
-    id: 'ct_phantom_specter', name: 'Phantom Specter (Passe)', side: 'CT', rarity: 'Arcane',
-    archetype: 'phantom_specter', muscularity: 'athletic', coversHands: true, passExclusive: true, priceGold: 0, priceCoins: 0,
-    desc: 'Exclusivo Nível 20 do Passe: manto tático preto e ouro com capuz blindado e máscara luminosa âmbar.',
-    palette: { helmet: '#09090b', visor: '#fbbf24', vest: '#1c1917', suit: '#111827', pants: '#09090b', gloves: '#09090b', gloveAccent: '#fbbf24', skin: '#d8a682' }
+    id: 'cyberpunk_operator_v1',
+    name: 'Operador Novo Base',
+    side: 'BOTH',
+    rarity: 'Common',
+    archetype: 'cyberpunk_operator_v1',
+    muscularity: 'athletic',
+    isStarterDefault: true,
+    priceGold: 0,
+    priceCoins: 0,
+    inShop: false,
+    desc: 'Operador tático padrão 3D ativo. Loja de personagens pendente no operador único atual enquanto novos modelos são adicionados um por um.',
+    palette: {
+      helmet: '#1b2330',
+      visor: '#38bdf8',
+      vest: '#171d27',
+      suit: '#263142',
+      pants: '#1e293b',
+      gloves: '#111827',
+      gloveAccent: '#38bdf8',
+      armor: '#171d27',
+      skin: '#d8a682',
+    },
   },
 ];
 
-export const TEAM_KITS = [
-  {
-    id: 'kit_avengers_ct',
-    name: 'Kit Heróis Marvel (CT)',
-    side: 'CT',
-    rarity: 'Arcane',
-    priceGold: 1650,
-    priceCoins: 0,
-    agentId: 'ct_ironman',
-    gloveId: 'glove_thunder_bolt',
-    weaponSkinId: 41,
-    desc: 'Conjunto completo CT: Homem de Ferro + Luvas Trovão Azul + Skin Tempestade Raijin (com raios e trovão).',
-  },
-  {
-    id: 'kit_justice_ct',
-    name: 'Kit Cavaleiro & Aço (CT)',
-    side: 'CT',
-    rarity: 'Legendary',
-    priceGold: 1200,
-    priceCoins: 0,
-    agentId: 'ct_batman',
-    gloveId: 'glove_royal_gold',
-    weaponSkinId: 38,
-    desc: 'Conjunto CT: Batman + Luvas Soberanas Ouro + Skin Aurelia Sovereign.',
-  },
-  {
-    id: 'kit_goku_tr',
-    name: 'Kit Cyberpunk & Fúria (TR)',
-    side: 'TR',
-    rarity: 'Arcane',
-    priceGold: 1680,
-    priceCoins: 0,
-    agentId: 'tr_goku',
-    gloveId: 'glove_emerald_viper',
-    weaponSkinId: 42,
-    desc: 'Conjunto TR: Cyberpunk + Luvas Víbora Esmeralda + Skin Voltarc Zeus (raios e trovão).',
-  },
-  {
-    id: 'kit_rgb_pro',
-    name: 'Kit Neon Chroma RGB (CT)',
-    side: 'CT',
-    rarity: 'Arcane',
-    priceGold: 1750,
-    priceCoins: 0,
-    agentId: 'ct_cobalt_breacher',
-    gloveId: 'glove_chroma_rgb',
-    weaponSkinId: 46,
-    desc: 'Conjunto RGB: Cobalt Breacher + Luvas Chroma RGB + Skin Omega Chroma RGB animada.',
-  },
-  {
-    id: 'kit_storm_tr',
-    name: 'Kit Tempestade Negra (TR)',
-    side: 'TR',
-    rarity: 'Arcane',
-    priceGold: 1850,
-    priceCoins: 0,
-    agentId: 'tr_symbiote',
-    gloveId: 'glove_dark_storm',
-    weaponSkinId: 47,
-    desc: 'Conjunto Clima Mítico: Aranha Simbionte + Luvas Tempestade Negra + Skin Tempestade Sombria!',
-  },
-  {
-    id: 'kit_heist_tr',
-    name: 'Kit Assalto & Terror (TR)',
-    side: 'TR',
-    rarity: 'Epic',
-    priceGold: 740,
-    priceCoins: 0,
-    agentId: 'tr_lacasa',
-    gloveId: 'glove_crimson_web',
-    weaponSkinId: 19,
-    desc: 'Conjunto TR: Assaltante La Casa de Papel + Luvas Teia Carmesim + Skin Crimson Stripe.',
-  },
-  {
-    id: 'kit_nostalgia_ct',
-    name: 'Kit Clássicos da Vila (CT)',
-    side: 'CT',
-    rarity: 'Rare',
-    priceGold: 520,
-    priceCoins: 11000,
-    agentId: 'ct_chaves',
-    gloveId: 'glove_desert_sand',
-    weaponSkinId: 12,
-    desc: 'Conjunto CT divertido: Chaves + Luvas Deserto Nomad + Skin Copper Pipe.',
-  },
-];
+export const TEAM_KITS = [];
 
 export const DAILY_CRATE_CONFIG = {
   id: 'case_daily_24h',
   name: 'Recompensa Diária 24h',
-  subtitle: 'Resgate grátis a cada 24 horas: Gold, Coins ou skins de armas, luvas e operadores!',
+  subtitle: 'Resgate grátis a cada 24 horas: Gold, Coins, skins de armas e luvas!',
   cooldownMs: 24 * 60 * 60 * 1000,
   dropRates: { Coins: 0.30, Common: 0.24, Uncommon: 0.20, Rare: 0.14, Epic: 0.07, Legendary: 0.035, Arcane: 0.015 },
 };
@@ -537,50 +288,6 @@ export const SHOP_CASES = [
     poolType: 'symphony_mix',
   },
 
-  // --- CAIXAS DE PERSONAGENS & HERÓIS ---
-  {
-    id: 'case_agents_pop',
-    name: 'Caixa Clássicos & Assalto',
-    subtitle: 'Operadores táticos, Mecânico, Pedreiro, Lenhador, La Casa de Papel, Chaves, Mario e Jogos Mortais.',
-    currency: 'SilverCoins',
-    cost: 2200,
-    statTrackChance: 0,
-    dropRates: { Coins: 0.10, Common: 0.24, Uncommon: 0.24, Rare: 0.26, Epic: 0.12, Legendary: 0.03, Arcane: 0.01 },
-    poolType: 'agents',
-  },
-  {
-    id: 'case_profissoes_crew',
-    name: 'Caixa Profissões & Terno',
-    subtitle: 'Focada em Pedreiro, Mecânico, Lenhador e Homem de Preto (Terno) com chance alta!',
-    currency: 'SilverCoins',
-    cost: 2600,
-    statTrackChance: 0,
-    dropRates: { Coins: 0.08, Common: 0.12, Uncommon: 0.30, Rare: 0.30, Epic: 0.17, Legendary: 0.03, Arcane: 0.0 },
-    poolType: 'agents',
-    agentFilter: ['ct_mecanico', 'ct_pedreiro', 'tr_lenhador', 'ct_homem_de_preto', 'ct_urban_tactical', 'tr_desert_shadow'],
-  },
-  {
-    id: 'case_criaturas_it',
-    name: 'Caixa Dinossauro & IT',
-    subtitle: 'Especial para dropar Dinossauro Predador, Palhaço IT (A Coisa), Homem de Preto e Lenhador!',
-    currency: 'Gold',
-    cost: 280,
-    statTrackChance: 0,
-    dropRates: { Coins: 0.04, Common: 0.0, Uncommon: 0.12, Rare: 0.22, Epic: 0.24, Legendary: 0.24, Arcane: 0.14 },
-    poolType: 'agents',
-    agentFilter: ['tr_dinossauro', 'tr_pennywise', 'tr_terminator_t800', 'ct_homem_de_preto', 'tr_lenhador', 'ct_pedreiro', 'tr_saw', 'tr_goku'],
-  },
-  {
-    id: 'case_heroes_legends',
-    name: 'Caixa Heróis & Lendas',
-    subtitle: 'Dinossauro, Palhaço IT, Cyberpunk, Homem de Preto, Batman, Superman, Homem-Aranha, Deadpool e Homem de Ferro!',
-    currency: 'Gold',
-    cost: 240,
-    statTrackChance: 0,
-    dropRates: { Coins: 0.05, Common: 0.05, Uncommon: 0.10, Rare: 0.20, Epic: 0.25, Legendary: 0.22, Arcane: 0.13 },
-    poolType: 'agents',
-  },
-
   // --- CAIXA DE LUVAS & CAIXA MISTA ---
   {
     id: 'case_gloves_pro',
@@ -595,7 +302,7 @@ export const SHOP_CASES = [
   {
     id: 'case_mega_arsenal',
     name: 'Mega Caixa Arsenal (Coins)',
-    subtitle: 'Caixa mista comprada com Coins: pode dropar Armas, Luvas ou Roupas de Operador!',
+    subtitle: 'Caixa mista comprada com Coins: pode dropar Armas e Luvas raras!',
     currency: 'SilverCoins',
     cost: 3400,
     statTrackChance: 0.18,
@@ -661,8 +368,9 @@ export function openCase(caseObj, weaponSkins = SKINS_CATALOG_40, agentSkins = A
 
   let effectivePoolType = caseObj.poolType;
   if (effectivePoolType === 'daily_mix') {
-    const r = Math.random();
-    effectivePoolType = r < 0.55 ? 'weapons' : r < 0.80 ? 'gloves' : 'agents';
+    effectivePoolType = Math.random() < 0.72 ? 'weapons' : 'gloves';
+  } else if (effectivePoolType === 'agents') {
+    effectivePoolType = 'weapons';
   } else if (effectivePoolType === 'rgb_mix') {
     if (Math.random() < 0.25 && (rolledRarity === 'Arcane' || rolledRarity === 'Epic')) {
       const rgbGlove = purchasableGloves.find((g) => g.hasRgbEffect) || purchasableGloves[0];
@@ -711,23 +419,6 @@ export function openCase(caseObj, weaponSkins = SKINS_CATALOG_40, agentSkins = A
       weaponId: chosenWeapon.id,
       weaponName: chosenWeapon.name,
       statTrack: Math.random() < (caseObj.statTrackChance || 0.25),
-    };
-  }
-
-  if (effectivePoolType === 'agents') {
-    const filteredAgents = Array.isArray(caseObj.agentFilter) && caseObj.agentFilter.length
-      ? purchasableAgents.filter((a) => caseObj.agentFilter.includes(a.id))
-      : purchasableAgents;
-    const pool = filteredAgents.length ? filteredAgents : purchasableAgents;
-    let candidates = pool.filter((a) => a.rarity === rolledRarity);
-    if (!candidates.length) candidates = pool;
-    const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-    return {
-      itemCategory: 'agent_skin',
-      rarity: chosen.rarity,
-      item: chosen,
-      weaponId: null,
-      statTrack: false,
     };
   }
 
