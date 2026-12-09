@@ -5,7 +5,7 @@ import {
   createC4LcdTexture,
 } from './skinMaterial.js';
 import { SKINS_CATALOG_40 } from './skinsData.js';
-import { createCyberpunkFirstPersonArmPair } from './gokuCharacter3D.js';
+import { createCyberpunkFirstPersonArmPair, getCompactAkGripProfile } from './gokuCharacter3D.js';
 import { ALL_KNIVES_CATALOG, buildKnifeMesh } from './matchFlowAndArsenal3D.js';
 import { buildDetailedWeaponMesh, DETAILED_WEAPON_IDS } from './tacticalWeaponsAndBallistics.js';
 
@@ -3445,6 +3445,15 @@ export function createWeaponViewModel(
     handMode = sculpted.handMode;
   }
 
+  const compactAkPose = getCompactAkGripProfile(weaponId, agentSkin);
+  const applySupportGrip = () => {
+    if (compactAkPose && weaponRoot.userData?.ak47GlbLoaded) {
+      leftGripAnchor.y += compactAkPose.supportGripY;
+      leftGripAnchor.z += compactAkPose.supportGripZ;
+    }
+  };
+  applySupportGrip();
+
   const { rightArm, leftArm } = createCyberpunkFirstPersonArmPair(handMode, { agentSkin, gloveSkin });
 
   const isSuppressed = weaponId === 'usp' || weaponId === 'm4a1';
@@ -3455,6 +3464,7 @@ export function createWeaponViewModel(
     detailedRig.onModelMounted(() => {
       rightGripAnchor.copy(detailedRig.rightGripAnchor);
       leftGripAnchor.copy(detailedRig.leftGripAnchor);
+      applySupportGrip();
       muzzlePos.copy(detailedRig.muzzlePoint.position);
       flash.group.position.copy(muzzlePos);
       rightArm.attachWeaponToSocket(weaponRoot, {

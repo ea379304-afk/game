@@ -809,6 +809,23 @@ function _isDefaultAgentSkin(agentSkin) {
   return !id || id === 'cyberpunk_operator_v1';
 }
 
+// Compact presentation profile for the original Raven operator and AK model.
+const COMPACT_AK_POSE = Object.freeze({
+  lobbyRightX: 0.19,
+  lobbyRightY: 1.17,
+  lobbyRightZ: -0.275,
+  lobbyPitch: 0.01,
+  lobbyYaw: 0.37,
+  supportGripY: 0.004,
+  supportGripZ: 0.032,
+});
+
+export function getCompactAkGripProfile(weaponId, agentSkin) {
+  return _isDefaultAgentSkin(agentSkin) && (weaponId === 'akr' || weaponId === 'ak47')
+    ? COMPACT_AK_POSE
+    : null;
+}
+
 function _isDefaultGloveSkin(gloveSkin) {
   const id = gloveSkin?.id || '';
   return !id || id === 'tactical_default' || id === 'glove_tactical_black';
@@ -1115,6 +1132,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
   let leftLen2 = 0.245;
 
   let currentWeaponMesh = null;
+  let compactAkPose = null;
   let currentHandMode = 'rifle';
   let currentRightGripLocal = new THREE.Vector3(0, -0.04, 0.02);
   let currentLeftGripLocal = new THREE.Vector3(0, -0.02, -0.24);
@@ -1195,6 +1213,10 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       currentLeftGripLocal.copy(lg);
     } else {
       currentLeftGripLocal.set(0, -0.02, -0.24);
+    }
+    if (isLobbyPose && compactAkPose && currentWeaponMesh.userData?.ak47GlbLoaded) {
+      currentLeftGripLocal.y += compactAkPose.supportGripY;
+      currentLeftGripLocal.z += compactAkPose.supportGripZ;
     }
     currentHandMode = currentWeaponMesh.userData?.handMode || 'rifle';
     const cat = _getCategorySocketPose(currentHandMode, false, !!isLobbyPose);
@@ -1746,11 +1768,12 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
       } else {
         // Pegada tática natural no Lobby: antebraço alinhado sem dobrar o pulso para trás
         _vRightGripW.set(
-          0.22 + (px - 0.18) + shiftWave * 0.008,
-          1.12 + (py - 0.04) + breath * 0.008,
-          -0.34 - (pz - 0.28) - breath * 0.004
+          (compactAkPose?.lobbyRightX ?? 0.22) + (px - 0.18) + shiftWave * 0.008,
+          (compactAkPose?.lobbyRightY ?? 1.12) + (py - 0.04) + breath * 0.008,
+          (compactAkPose?.lobbyRightZ ?? -0.34) - (pz - 0.28) - breath * 0.004
         );
-        _eWeapon.set(-0.04 + breath * 0.012, 0.30 + shiftWave * 0.018, -0.02 + shiftWave * 0.012, 'YXZ');
+        _eWeapon.set((compactAkPose?.lobbyPitch ?? -0.04) + breath * 0.012,
+          (compactAkPose?.lobbyYaw ?? 0.30) + shiftWave * 0.018, -0.02 + shiftWave * 0.012, 'YXZ');
       }
     } else {
       const wCat = isKnifeOrNade ? 'knife' : (isPistol ? 'pistol' : 'rifle');
@@ -2140,6 +2163,7 @@ export function buildCyberpunkCharacterRig({ options = {}, createWeaponWorldMesh
         try { prevW?.userData?.detailedRig?.dispose?.(); } catch {}
       }
       currentWeaponMesh = null;
+      compactAkPose = getCompactAkGripProfile(weaponId, options.agentSkin);
       wasReloadingState = false;
       if (!weaponId || typeof createWeaponWorldMesh !== 'function') return null;
       currentWeaponMesh = createWeaponWorldMesh(weaponId, skinId, isStatTrack, statCount);
